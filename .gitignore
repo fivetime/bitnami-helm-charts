@@ -3,3 +3,6 @@
 .vscode
 .DS_Store
 bitnami/*/charts/
+
+# Claude Code personal settings
+.claude/settings.local.json

@@ -95,6 +95,10 @@ defaultMountImage:
 ## @param sidecars.csiResizerImage.repository [default: REPOSITORY_NAME] csi-resizer image repository
 ## @param sidecars.csiResizerImage.tag csi-resizer image tag
 ## @param sidecars.csiResizerImage.digest csi-resizer image digest
+## @param sidecars.csiSnapshotterImage.registry [default: REGISTRY_NAME] csi-snapshotter image registry (used when `snapshot.enabled=true`)
+## @param sidecars.csiSnapshotterImage.repository [default: REPOSITORY_NAME] csi-snapshotter image repository
+## @param sidecars.csiSnapshotterImage.tag csi-snapshotter image tag
+## @param sidecars.csiSnapshotterImage.digest csi-snapshotter image digest
 ##
 sidecars:
   livenessProbeImage:
@@ -116,6 +120,11 @@ sidecars:
     registry: registry.k8s.io
     repository: sig-storage/csi-resizer
     tag: v2.3.1
+    digest: ""
+  csiSnapshotterImage:
+    registry: registry.k8s.io
+    repository: sig-storage/csi-snapshotter
+    tag: v8.7.1
     digest: ""
 
 ## @param kubeletDir kubelet root directory (adjust for k0s/microk8s/etc.)

@@ -62,6 +62,18 @@ rules:
   - apiGroups: [snapshot.storage.k8s.io]
     resources: [volumesnapshots/status, volumesnapshotcontents/status]
     verbs: [update, patch]
+  # csi-snapshotter v8 enables the GA VolumeGroupSnapshot feature by default. JuiceFS does not
+  # implement group snapshots; these rules only keep the sidecar from hitting RBAC errors if the
+  # VolumeGroupSnapshot CRDs are installed (without them it logs a warning and carries on).
+  - apiGroups: [groupsnapshot.storage.k8s.io]
+    resources: [volumegroupsnapshotclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [groupsnapshot.storage.k8s.io]
+    resources: [volumegroupsnapshotcontents]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [groupsnapshot.storage.k8s.io]
+    resources: [volumegroupsnapshotcontents/status]
+    verbs: [update, patch]
   {{- end }}
   - apiGroups: [""]
     resources: [events]

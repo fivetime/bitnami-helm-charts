@@ -137,7 +137,28 @@ Set `kubeletDir` to match your distribution (e.g. `/var/lib/k0s/kubelet` for k0s
 
 ### Snapshots
 
-`snapshot.enabled=true` adds the `csi-snapshotter` sidecar and RBAC. It requires the external snapshot CRDs and controller installed cluster-wide.
+`snapshot.enabled=true` adds the `csi-snapshotter` sidecar to the controller pod, plus the snapshot RBAC. JuiceFS implements snapshots with `juicefs clone`: creating, restoring and deleting a snapshot each run a Job in the controller's namespace.
+
+Requirements:
+
+- The `snapshot.storage.k8s.io/v1` CRDs and a snapshot-controller (v8.x) installed cluster-wide.
+- A `VolumeSnapshotClass` for `csi.juicefs.com` that references the volume's JuiceFS secret, e.g.:
+
+```yaml
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: juicefs-snapshot-class
+driver: csi.juicefs.com
+deletionPolicy: Delete
+parameters:
+  csi.storage.k8s.io/snapshotter-secret-name: juicefs-secret
+  csi.storage.k8s.io/snapshotter-secret-namespace: juicefs-system
+```
+
+Restore by creating a PVC whose `dataSource` is the `VolumeSnapshot`. See the [JuiceFS snapshot guide](https://juicefs.com/docs/csi/guide/snapshot/).
+
+The csi-snapshotter v8 sidecar enables Volume Group Snapshots by default. JuiceFS does not support them; without the VolumeGroupSnapshot CRDs the sidecar only logs a warning at startup.
 
 ## Parameters
 
@@ -181,6 +202,7 @@ Set `kubeletDir` to match your distribution (e.g. `/var/lib/k0s/kubelet` for k0s
 | `sidecars.nodeDriverRegistrarImage.*` | node-driver-registrar sidecar image | `registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.1` |
 | `sidecars.csiProvisionerImage.*` | csi-provisioner sidecar image (used when `controller.provisioner=false`) | `registry.k8s.io/sig-storage/csi-provisioner:v6.4.1` |
 | `sidecars.csiResizerImage.*` | csi-resizer sidecar image | `registry.k8s.io/sig-storage/csi-resizer:v2.3.1` |
+| `sidecars.csiSnapshotterImage.*` | csi-snapshotter sidecar image (used when `snapshot.enabled=true`) | `registry.k8s.io/sig-storage/csi-snapshotter:v8.7.1` |
 | `kubeletDir` | kubelet root directory (adjust for k0s/microk8s/etc.) | `/var/lib/kubelet` |
 | `jfsMountDir` | Host directory where JuiceFS mount points live | `/var/lib/juicefs/volume` |
 | `jfsConfigDir` | Host directory for JuiceFS client config | `/var/lib/juicefs/config` |
@@ -291,6 +313,10 @@ Per-entry `storageClasses[*]` keys: `name`, `enabled`, `reclaimPolicy` (default 
 - **Mount pod not re-pulling an updated `:main` image** — `IfNotPresent` reuses the cached image for a mutable tag. Pin an immutable (sha/version) tag.
 
 ## Upgrading
+
+### To 1.2.0
+
+`snapshot.enabled=true` previously only added RBAC: the `csi-snapshotter` sidecar it documented was never rendered, so VolumeSnapshots stayed unprocessed. The controller now runs `registry.k8s.io/sig-storage/csi-snapshotter:v8.7.1` (configurable via `sidecars.csiSnapshotterImage`) when snapshots are enabled, and the RBAC gains the `groupsnapshot.storage.k8s.io` rules the v8 sidecar expects. Nothing changes when `snapshot.enabled=false` (the default).
 
 ### To 1.1.0
 

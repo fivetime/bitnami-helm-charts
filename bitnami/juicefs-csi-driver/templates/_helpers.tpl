@@ -30,7 +30,7 @@ Render a sidecar image (livenessprobe, node-driver-registrar, provisioner, resiz
 Return the proper Docker Image Registry Secret Names
 */}}
 {{- define "juicefs-csi.imagePullSecrets" -}}
-{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.image .Values.sidecars.livenessProbeImage .Values.sidecars.nodeDriverRegistrarImage .Values.sidecars.csiProvisionerImage .Values.sidecars.csiResizerImage) "context" $) -}}
+{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.image .Values.sidecars.livenessProbeImage .Values.sidecars.nodeDriverRegistrarImage .Values.sidecars.csiProvisionerImage .Values.sidecars.csiResizerImage .Values.sidecars.csiSnapshotterImage) "context" $) -}}
 {{- end -}}
 
 {{/*

@@ -88,7 +88,7 @@ diagnosticMode:
 image:
   registry: docker.io
   repository: powerdns/pdns-auth-50
-  tag: 5.0.2
+  tag: 5.0.10
   digest: ""
   pullPolicy: IfNotPresent
   ## Optionally specify an array of imagePullSecrets.

@@ -315,7 +315,7 @@ geoipVolume:
 |------|------|--------|
 | `image.registry` | 镜像仓库 | `docker.io` |
 | `image.repository` | 镜像名称 | `powerdns/pdns-auth-50` |
-| `image.tag` | 镜像标签 | `5.0.2` |
+| `image.tag` | 镜像标签 | `5.0.10` |
 | `image.digest` | 镜像摘要 (覆盖 tag) | `""` |
 | `image.pullPolicy` | 镜像拉取策略 | `IfNotPresent` |
 | `image.pullSecrets` | 镜像拉取密钥 | `[]` |

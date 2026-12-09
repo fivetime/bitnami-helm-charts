@@ -13,6 +13,41 @@ metadata:
   annotations: {{- toYaml .Values.commonAnnotations | nindent 4 }}
   {{- end }}
 data:
+  citus-extension-update.sh: |
+    #!/bin/bash
+    # postStart hook: once PostgreSQL accepts TCP connections (i.e. the real server, not the
+    # initdb-time temporary one), bring the citus extension in every database up to the version
+    # of the Citus binaries in this image. Citus refuses most operations while the loaded library
+    # and the installed extension versions differ, so this is required after an image upgrade.
+    # It never fails the hook: a failing postStart would kill the container.
+    timeout=${CITUS_EXTENSION_UPDATE_TIMEOUT:-600}
+    end=$((SECONDS + timeout))
+    until pg_isready -h localhost -p 5432 -U postgres >/dev/null 2>&1; do
+      if [ "${SECONDS}" -ge "${end}" ]; then
+        echo "citus-extension-update: PostgreSQL not ready after ${timeout}s, skipping"
+        exit 0
+      fi
+      sleep 2
+    done
+    for db in $(psql -U postgres -d postgres -Atc "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate"); do
+      row=$(psql -U postgres -d "${db}" -Atc "SELECT e.extversion || ' ' || a.default_version FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname WHERE e.extname = 'citus'") || continue
+      [ -n "${row}" ] || continue
+      installed=${row% *}
+      available=${row#* }
+      if [ "${installed}" != "${available}" ]; then
+        echo "citus-extension-update: ${db}: citus ${installed} -> ${available}"
+        # RAISE LOG/WARNING lands in the PostgreSQL server log (the container log); the kubelet
+        # does not keep a postStart hook's own output.
+        if psql -U postgres -d "${db}" -v ON_ERROR_STOP=1 -c "ALTER EXTENSION citus UPDATE;"; then
+          psql -U postgres -d "${db}" -qc "DO \$\$ BEGIN RAISE LOG 'citus-extension-update: % citus ${installed} -> ${available}', current_database(); END \$\$;"
+        else
+          echo "citus-extension-update: ${db}: ALTER EXTENSION citus UPDATE failed"
+          psql -U postgres -d "${db}" -qc "DO \$\$ BEGIN RAISE WARNING 'citus-extension-update: % ALTER EXTENSION citus UPDATE (${installed} -> ${available}) failed', current_database(); END \$\$;"
+        fi
+      fi
+    done
+    exit 0
+
   init-citus.sh: |
     #!/bin/bash
     set -e

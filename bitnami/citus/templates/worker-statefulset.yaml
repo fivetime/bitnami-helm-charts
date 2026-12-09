@@ -237,8 +237,8 @@ spec:
           {{- end }}
           {{- end }}
           resources: {{- include "citus.worker.resources" . | nindent 12 }}
-          {{- if .Values.worker.lifecycleHooks }}
-          lifecycle: {{- toYaml .Values.worker.lifecycleHooks | nindent 12 }}
+          {{- with (include "citus.lifecycle" (dict "hooks" .Values.worker.lifecycleHooks "context" $)) }}
+          {{- . | nindent 10 }}
           {{- end }}
           volumeMounts:
             - name: data
@@ -246,6 +246,9 @@ spec:
             - name: scripts
               mountPath: /docker-entrypoint-initdb.d/init-citus.sh
               subPath: init-citus.sh
+            - name: scripts
+              mountPath: /opt/citus/citus-extension-update.sh
+              subPath: citus-extension-update.sh
             {{- if .Values.worker.extraVolumeMounts }}
             {{- toYaml .Values.worker.extraVolumeMounts | nindent 12 }}
             {{- end }}

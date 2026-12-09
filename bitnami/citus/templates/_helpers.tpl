@@ -135,6 +135,22 @@ Return the proper Citus image name
 {{- end }}
 
 {{/*
+Container lifecycle: the user's lifecycleHooks, plus the postStart hook that updates the citus
+extension (postgresql.autoUpdateCitusExtension) unless the user defined their own postStart or
+diagnostic mode is on.
+Usage: {{ include "citus.lifecycle" (dict "hooks" .Values.coordinator.lifecycleHooks "context" $) }}
+*/}}
+{{- define "citus.lifecycle" -}}
+{{- $lifecycle := deepCopy (default dict .hooks) -}}
+{{- if and .context.Values.postgresql.autoUpdateCitusExtension (not .context.Values.diagnosticMode.enabled) (not (hasKey $lifecycle "postStart")) -}}
+{{- $_ := set $lifecycle "postStart" (dict "exec" (dict "command" (list "/bin/bash" "/opt/citus/citus-extension-update.sh"))) -}}
+{{- end -}}
+{{- if $lifecycle -}}
+lifecycle: {{- toYaml $lifecycle | nindent 2 }}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Return the proper Docker Image Registry Secret Names
 */}}
 {{- define "citus.imagePullSecrets" -}}

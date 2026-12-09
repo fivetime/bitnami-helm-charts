@@ -94,7 +94,7 @@ kubectl delete pvc -l app.kubernetes.io/instance=my-citus -n citus
 |------|------|--------|
 | `image.registry` | Citus 镜像仓库 | `docker.io` |
 | `image.repository` | Citus 镜像名称 | `citusdata/citus` |
-| `image.tag` | Citus 镜像标签 | `13.0.3` |
+| `image.tag` | Citus 镜像标签。请使用 `-pg17` 结尾的 tag：Citus 14 的默认 tag（如 `14.2.0`）带的是 PostgreSQL 18，与现有的 PG 17 数据目录不兼容 | `14.2.0-pg17` |
 | `image.digest` | Citus 镜像摘要（覆盖 tag） | `""` |
 | `image.pullPolicy` | 镜像拉取策略 | `IfNotPresent` |
 | `image.pullSecrets` | 镜像拉取密钥 | `[]` |
@@ -118,6 +118,7 @@ kubectl delete pvc -l app.kubernetes.io/instance=my-citus -n citus
 | 参数 | 描述 | 默认值 |
 |------|------|--------|
 | `postgresql.sharedPreloadLibraries` | 预加载共享库 | `citus` |
+| `postgresql.autoUpdateCitusExtension` | 容器启动时（postStart 钩子）在每个节点上自动执行 `ALTER EXTENSION citus UPDATE`；扩展已是最新时不做任何事。`lifecycleHooks` 自带 `postStart` 时跳过 | `true` |
 | `postgresql.maxConnections` | 最大连接数 | `200` |
 | `postgresql.walLevel` | WAL 级别（logical 用于重平衡） | `logical` |
 | `postgresql.maxWalSenders` | 最大 WAL 发送进程数 | `10` |
@@ -604,6 +605,18 @@ SELECT create_distributed_table('events', 'device_id');
 ```bash
 kubectl exec -it my-citus-coordinator-0 -n citus -- psql -U postgres -d citus -c "SELECT rebalance_table_shards();"
 ```
+
+## 升级
+
+### 升级到 1.1.0
+
+Citus 从 13.0.3 升级到 **14.2.0**（镜像 `14.2.0-pg17`），PostgreSQL 仍是 17 大版本（17.2 → 17.10），不需要 `pg_upgrade`。
+
+- **扩展自动升级**：Citus 升级二进制后，每个节点都要执行 `ALTER EXTENSION citus UPDATE`，否则 Citus 会因库版本与扩展版本不一致而拒绝大部分操作。新增的 `postgresql.autoUpdateCitusExtension`（默认开启）会在每个容器启动时通过 postStart 钩子自动完成这一步，执行完之前 Pod 不会变为 Ready。若关闭此选项，请在所有节点升级后手动执行。
+- **维护窗口**：滚动升级期间新旧版本的节点并存，跨节点查询可能报错，直到所有节点完成升级。已有部署建议安排短暂的维护窗口。
+- **排序规则**：镜像的底层系统从 Debian 12 换成了 Debian 13（glibc 2.36 → 2.41）。已有数据库若使用 libc 排序规则，PostgreSQL 会提示排序规则版本不一致，文本类索引可能需要 `REINDEX`，然后执行 `ALTER DATABASE <db> REFRESH COLLATION VERSION`。新安装不受影响。
+- Citus 14 不再支持 PostgreSQL 15，并弃用了 `citus.enable_statistics_collection` 参数（本 chart 未使用）。
+- **不要直接使用 `14.2.0` 这类默认 tag**：它带的是 PostgreSQL 18，需要先用 `pg_upgrade` 迁移数据目录。
 
 ## 许可证
 

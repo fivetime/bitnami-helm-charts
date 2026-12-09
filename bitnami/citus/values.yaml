@@ -50,8 +50,10 @@ image:
   ##
   repository: citusdata/citus
   ## @param image.tag Citus image tag (immutable tags are recommended)
+  ## Use a "-pg17" tag: the plain Citus 14 tags (e.g. "14.2.0") ship PostgreSQL 18, whose data
+  ## directory is not compatible with an existing PostgreSQL 17 one (that needs pg_upgrade).
   ##
-  tag: "13.0.3"
+  tag: "14.2.0-pg17"
   ## @param image.digest Citus image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
   ##
   digest: ""
@@ -107,6 +109,9 @@ postgresql:
   ## @param postgresql.sharedPreloadLibraries Shared preload libraries (comma-separated list)
   ##
   sharedPreloadLibraries: "citus"
+  ## @param postgresql.autoUpdateCitusExtension Run `ALTER EXTENSION citus UPDATE` on every node at container start (postStart hook) whenever the installed extension is older than the Citus binaries in the image. Required after upgrading the Citus image; a no-op otherwise. Skipped when the container's `lifecycleHooks` define their own `postStart`
+  ##
+  autoUpdateCitusExtension: true
   ## @param postgresql.maxConnections Maximum number of connections
   ##
   maxConnections: 200

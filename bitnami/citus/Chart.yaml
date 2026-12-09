@@ -2,7 +2,7 @@ annotations:
   category: Database
   licenses: AGPL-3.0
 apiVersion: v2
-appVersion: 13.0.3
+appVersion: 14.2.0
 dependencies:
 - name: common
   repository: file://../common
@@ -33,4 +33,4 @@ sources:
 - https://github.com/citusdata/citus
 - https://github.com/citusdata/docker
 type: application
-version: 1.0.1
+version: 1.1.0

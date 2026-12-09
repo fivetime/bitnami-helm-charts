@@ -3521,6 +3521,41 @@ entries:
       licenses: Apache-2.0
     apiVersion: v2
     appVersion: 0.32.5
+    created: "2026-12-09T18:14:56.949231458Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: The JuiceFS CSI Driver provisions and mounts JuiceFS volumes in Kubernetes.
+      Packaged in the Bitnami framework for a production-grade, highly available control
+      plane (mountpod mode). Mount pods use the JuiceFS client image, which can be
+      pointed at this fork's ceph + TiKV build.
+    digest: 758e270ad89df709b60a2abbc52f517c9754fb51c13bf5e01490a38af08bf198
+    home: https://github.com/juicedata/juicefs-csi-driver
+    icon: https://s.juicefs.com/static/jfs/logo.svg
+    keywords:
+    - juicefs
+    - csi
+    - storage
+    - tikv
+    - ceph
+    kubeVersion: '>=1.34.0-0'
+    maintainers:
+    - name: fivetime
+      url: https://github.com/fivetime/juicefs
+    name: juicefs-csi-driver
+    sources:
+    - https://github.com/juicedata/juicefs-csi-driver
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/juicefs-csi-driver-1.1.0/juicefs-csi-driver-1.1.0.tgz
+    version: 1.1.0
+  - annotations:
+      category: Storage
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 0.32.5
     created: "2026-12-09T16:37:40.771573088Z"
     dependencies:
     - name: common
@@ -8776,4 +8811,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-09T16:37:42.500951762Z"
+generated: "2026-12-09T18:14:56.949365447Z"

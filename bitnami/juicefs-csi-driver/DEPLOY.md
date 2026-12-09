@@ -14,7 +14,7 @@ App Pod ──(bind mount)── Mount Pod【fork 镜像:ceph+TiKV】── TiKV
 CSI 控制面【官方镜像】:controller(StatefulSet, 2 副本) + node(DaemonSet, 每节点)
 ```
 
-- **CSI 控制面镜像**:官方 `docker.io/juicedata/juicefs-csi-driver:v0.32.0`(只做编排,不碰后端)
+- **CSI 控制面镜像**:官方 `docker.io/juicedata/juicefs-csi-driver:v0.32.5`(只做编排,不碰后端)
 - **Mount pod 镜像**:本 fork 的 ceph+TiKV 构建(`<registry>/juicefs:<tag>`)——**真正连存储的数据平面**
 - **元数据引擎**:独立 TiKV/PD 集群,`tikv://<pd-service>:2379/<volume>`
 - **对象存储**:Ceph RADOS 池(如 `juicefs-hdd-ec42`)
@@ -64,7 +64,7 @@ fullnameOverride: juicefs
 image:
   registry: docker.io
   repository: juicedata/juicefs-csi-driver
-  tag: v0.32.0
+  tag: v0.32.5
   pullPolicy: IfNotPresent
 
 # mount pod 用 fork 镜像(ceph+TiKV 支持)——生产钉不可变 tag,别用 :main

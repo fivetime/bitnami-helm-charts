@@ -5,7 +5,7 @@ annotations:
   category: Storage
   licenses: Apache-2.0
 apiVersion: v2
-appVersion: 0.32.0
+appVersion: 0.32.5
 dependencies:
   - name: common
     repository: oci://registry-1.docker.io/bitnamicharts
@@ -27,4 +27,4 @@ maintainers:
 name: juicefs-csi-driver
 sources:
   - https://github.com/juicedata/juicefs-csi-driver
-version: 1.0.1
+version: 1.0.2

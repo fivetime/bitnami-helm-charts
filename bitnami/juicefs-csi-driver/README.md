@@ -171,7 +171,7 @@ Set `kubeletDir` to match your distribution (e.g. `/var/lib/k0s/kubelet` for k0s
 | `mountMode` | How the JuiceFS client runs: `mountpod` (default) or `process` | `mountpod` |
 | `image.registry` | CSI plugin image registry | `docker.io` |
 | `image.repository` | CSI plugin image repository | `juicedata/juicefs-csi-driver` |
-| `image.tag` | CSI plugin image tag | `v0.32.0` |
+| `image.tag` | CSI plugin image tag | `v0.32.5` |
 | `image.digest` | CSI plugin image digest (overrides tag if set) | `""` |
 | `image.pullPolicy` | CSI plugin image pull policy | `IfNotPresent` |
 | `image.pullSecrets` | CSI plugin image pull secrets | `[]` |

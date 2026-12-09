@@ -64,7 +64,7 @@ mountMode: mountpod
 image:
   registry: docker.io
   repository: juicedata/juicefs-csi-driver
-  tag: v0.32.0
+  tag: v0.32.5
   digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []

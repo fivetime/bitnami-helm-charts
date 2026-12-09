@@ -783,6 +783,46 @@ entries:
       licenses: AGPL-3.0
     apiVersion: v2
     appVersion: 14.2.0
+    created: "2026-12-09T19:31:10.068991689Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Citus is a PostgreSQL-based distributed RDBMS for horizontally scaling
+      PostgreSQL to handle larger data volumes and higher concurrency workloads
+    digest: 73bbbbeab5ec3e901d3e7415130626ef83f95df740baec48fbc768a32574cbb5
+    home: https://www.citusdata.com
+    icon: https://www.citusdata.com/favicon.ico
+    keywords:
+    - citus
+    - postgresql
+    - postgres
+    - distributed
+    - database
+    - sql
+    - sharding
+    - cluster
+    - coordinator
+    - worker
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: simon@example.com
+      name: Simon
+    name: citus
+    sources:
+    - https://github.com/citusdata/citus
+    - https://github.com/citusdata/docker
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/citus-1.1.1/citus-1.1.1.tgz
+    version: 1.1.1
+  - annotations:
+      category: Database
+      licenses: AGPL-3.0
+    apiVersion: v2
+    appVersion: 14.2.0
     created: "2026-12-09T19:17:47.956767378Z"
     dependencies:
     - name: common
@@ -8918,4 +8958,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-09T19:17:47.95693204Z"
+generated: "2026-12-09T19:31:10.069144249Z"

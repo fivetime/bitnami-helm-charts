@@ -271,13 +271,15 @@ spec:
             {{- end }}
           {{- end }}
           env:
-            - name: DATA_SOURCE_NAME
-              value: "postgresql://postgres:$(POSTGRES_PASSWORD)@localhost:5432/{{ .Values.auth.database }}?sslmode=disable"
+            # POSTGRES_PASSWORD must come first: Kubernetes only expands $(VAR) references to
+            # variables defined earlier in the list
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ include "citus.secretName" . }}
                   key: {{ include "citus.secretPasswordKey" . }}
+            - name: DATA_SOURCE_NAME
+              value: "postgresql://postgres:$(POSTGRES_PASSWORD)@localhost:5432/{{ .Values.auth.database }}?sslmode=disable"
           ports:
             - name: metrics
               containerPort: {{ .Values.metrics.containerPorts.metrics }}
@@ -285,7 +287,7 @@ spec:
           {{- if .Values.metrics.livenessProbe.enabled }}
           livenessProbe:
             httpGet:
-              path: /metrics
+              path: /
               port: metrics
             initialDelaySeconds: {{ .Values.metrics.livenessProbe.initialDelaySeconds }}
             periodSeconds: {{ .Values.metrics.livenessProbe.periodSeconds }}
@@ -296,7 +298,7 @@ spec:
           {{- if .Values.metrics.readinessProbe.enabled }}
           readinessProbe:
             httpGet:
-              path: /metrics
+              path: /
               port: metrics
             initialDelaySeconds: {{ .Values.metrics.readinessProbe.initialDelaySeconds }}
             periodSeconds: {{ .Values.metrics.readinessProbe.periodSeconds }}

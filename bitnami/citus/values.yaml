@@ -981,7 +981,7 @@ metrics:
     repository: prometheuscommunity/postgres-exporter
     ## @param metrics.image.tag PostgreSQL Prometheus Exporter image tag
     ##
-    tag: "v0.15.0"
+    tag: "v0.21.1"
     ## @param metrics.image.pullPolicy PostgreSQL Prometheus Exporter image pull policy
     ##
     pullPolicy: IfNotPresent

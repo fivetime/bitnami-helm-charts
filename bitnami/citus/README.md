@@ -443,7 +443,7 @@ kubectl delete pvc -l app.kubernetes.io/instance=my-citus -n citus
 | `metrics.enabled` | 启用 Prometheus 指标导出器 | `false` |
 | `metrics.image.registry` | 导出器镜像仓库 | `docker.io` |
 | `metrics.image.repository` | 导出器镜像名称 | `prometheuscommunity/postgres-exporter` |
-| `metrics.image.tag` | 导出器镜像标签 | `v0.15.0` |
+| `metrics.image.tag` | 导出器镜像标签 | `v0.21.1` |
 | `metrics.containerPorts.metrics` | 指标端口 | `9187` |
 | `metrics.resources.requests.cpu` | CPU 请求 | `100m` |
 | `metrics.resources.requests.memory` | 内存请求 | `128Mi` |
@@ -607,6 +607,16 @@ kubectl exec -it my-citus-coordinator-0 -n citus -- psql -U postgres -d citus -c
 ```
 
 ## 升级
+
+### 升级到 1.1.1
+
+postgres-exporter 从 v0.15.0 升级到 **v0.21.1**（v0.21.0 没有发布镜像）。
+
+- v0.15.0 的 `stat_bgwriter` collector 在 PostgreSQL 17 上报错（`checkpoints_timed` 列已移到 `pg_stat_checkpointer`），新版恢复了 `pg_stat_bgwriter_*` 指标。
+- v0.20 把 `replication_slot` collector 改名为 `replication_slots`，相关指标前缀从 `pg_replication_slot_` 改为 `pg_replication_slots_`；引用这些指标的看板和告警需要同步修改。
+- v0.21 默认把非负 64 位计数器在 2^53 处回绕：升级后第一次采集时，超过这个值的计数器在 Prometheus 里会被当作一次重置，`rate()`/`increase()` 可能出现一次虚假的尖峰。
+- exporter 的存活/就绪探针改为请求首页 `/`，不再每次探测都触发一轮完整的数据库采集。
+- 修正了 exporter 环境变量的顺序：`DATA_SOURCE_NAME` 引用的 `POSTGRES_PASSWORD` 现在定义在它前面，K8s 才会展开它。
 
 ### 升级到 1.1.0
 

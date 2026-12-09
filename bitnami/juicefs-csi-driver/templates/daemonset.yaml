@@ -177,7 +177,7 @@ spec:
             - --csi-address=$(ADDRESS)
             - --kubelet-registration-path=$(DRIVER_REG_SOCK_PATH)
             - --v={{ .Values.node.driverRegistrarLogLevel }}
-            - --health-port=9809
+            - --http-endpoint=:9809
           ports:
             - name: healthz
               containerPort: 9809

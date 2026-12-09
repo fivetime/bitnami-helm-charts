@@ -40,7 +40,7 @@ Unlike in-kernel filesystems (CephFS, NFS), JuiceFS is a **FUSE/userspace** file
 
 ## Prerequisites
 
-- Kubernetes 1.23+
+- Kubernetes 1.34+ (the csi-resizer v2 / csi-provisioner v6 sidecars use the storage.k8s.io/v1 VolumeAttributesClass API)
 - Helm 3.8+
 - A JuiceFS **volume already formatted** on your metadata engine + object storage (this chart mounts volumes; it does not format them)
 - For the ceph + TiKV backend:
@@ -177,10 +177,10 @@ Set `kubeletDir` to match your distribution (e.g. `/var/lib/k0s/kubelet` for k0s
 | `image.pullSecrets` | CSI plugin image pull secrets | `[]` |
 | `defaultMountImage.ce` | Community Edition mount pod image — **set to your fork's ceph + TiKV build** | `""` |
 | `defaultMountImage.ee` | Enterprise Edition mount pod image (leave empty for CE) | `""` |
-| `sidecars.livenessProbeImage.*` | livenessprobe sidecar image | `registry.k8s.io/sig-storage/livenessprobe:v2.12.0` |
-| `sidecars.nodeDriverRegistrarImage.*` | node-driver-registrar sidecar image | `registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.9.0` |
-| `sidecars.csiProvisionerImage.*` | csi-provisioner sidecar image (used when `controller.provisioner=false`) | `registry.k8s.io/sig-storage/csi-provisioner:v3.6.3` |
-| `sidecars.csiResizerImage.*` | csi-resizer sidecar image | `registry.k8s.io/sig-storage/csi-resizer:v1.9.0` |
+| `sidecars.livenessProbeImage.*` | livenessprobe sidecar image | `registry.k8s.io/sig-storage/livenessprobe:v2.20.1` |
+| `sidecars.nodeDriverRegistrarImage.*` | node-driver-registrar sidecar image | `registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.1` |
+| `sidecars.csiProvisionerImage.*` | csi-provisioner sidecar image (used when `controller.provisioner=false`) | `registry.k8s.io/sig-storage/csi-provisioner:v6.4.1` |
+| `sidecars.csiResizerImage.*` | csi-resizer sidecar image | `registry.k8s.io/sig-storage/csi-resizer:v2.3.1` |
 | `kubeletDir` | kubelet root directory (adjust for k0s/microk8s/etc.) | `/var/lib/kubelet` |
 | `jfsMountDir` | Host directory where JuiceFS mount points live | `/var/lib/juicefs/volume` |
 | `jfsConfigDir` | Host directory for JuiceFS client config | `/var/lib/juicefs/config` |
@@ -289,6 +289,24 @@ Per-entry `storageClasses[*]` keys: `name`, `enabled`, `reclaimPolicy` (default 
 - **App pod I/O errors `Transport endpoint is not connected` after a mount pod restart** — set `mountPropagation: HostToContainer` on the application's volume mount so the recovered mount propagates back in without an app restart.
 - **Mount pod stuck `Failed`, recreation blocked by "serviceaccount … not found"** — mount pods created before a ServiceAccount rename reference the old SA. Refresh them by restarting their consumer app pods (fresh NodePublish creates a mount pod with the current SA).
 - **Mount pod not re-pulling an updated `:main` image** — `IfNotPresent` reuses the cached image for a mutable tag. Pin an immutable (sha/version) tag.
+
+## Upgrading
+
+### To 1.1.0
+
+The CSI sidecars move past the versions JuiceFS upstream ships (upstream v0.34.0 still uses livenessprobe v2.11, node-driver-registrar v2.9, csi-provisioner v3.6 and csi-resizer v1.9):
+
+| Sidecar | Before | After |
+|---|---|---|
+| livenessprobe | v2.12.0 | v2.20.1 |
+| csi-node-driver-registrar | v2.9.0 | v2.18.1 |
+| csi-provisioner | v3.6.3 | v6.4.1 |
+| csi-resizer | v1.9.0 | v2.3.1 |
+
+- Kubernetes 1.34+ is now required (`kubeVersion: >=1.34.0-0`).
+- The controller ClusterRole gains `get/list/watch` on `storage.k8s.io/volumeattributesclasses`, needed by csi-resizer v2.
+- node-driver-registrar uses `--http-endpoint=:9809` instead of the deprecated `--health-port=9809`; the port and `/healthz` probe are unchanged.
+- csi-provisioner is only deployed when `controller.provisioner=false` or `mountMode=process`; the default mountpod setup uses the built-in provisioner.
 
 ## License
 

@@ -12,6 +12,7 @@ dependencies:
     tags:
       - bitnami-common
     version: 2.x.x
+kubeVersion: ">=1.34.0-0"
 description: The JuiceFS CSI Driver provisions and mounts JuiceFS volumes in Kubernetes. Packaged in the Bitnami framework for a production-grade, highly available control plane (mountpod mode). Mount pods use the JuiceFS client image, which can be pointed at this fork's ceph + TiKV build.
 home: https://github.com/juicedata/juicefs-csi-driver
 icon: https://s.juicefs.com/static/jfs/logo.svg
@@ -27,4 +28,4 @@ maintainers:
 name: juicefs-csi-driver
 sources:
   - https://github.com/juicedata/juicefs-csi-driver
-version: 1.0.2
+version: 1.1.0

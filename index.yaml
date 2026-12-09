@@ -507,6 +507,41 @@ entries:
       category: Storage
       licenses: Apache-2.0
     apiVersion: v2
+    appVersion: 20.2.5
+    created: "2026-12-09T16:37:39.567258892Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 2.x.x
+    description: External Ceph monitors with stable per-instance LoadBalancer (VIP)
+      addresses, coexisting with a Rook-managed cluster via spec.mon.externalMonIDs
+    digest: df5f45f5b1598c1ba000b9e50c65bd1a8bab4c0bf3273b4e7f189fd349f89ffa
+    home: https://ceph.io
+    icon: https://ceph.io/assets/bitmaps/Ceph_Logo_Standard_RGB_120411_fa.png
+    keywords:
+    - storage
+    - ceph
+    - mon
+    - monitor
+    - rook
+    - vip
+    - loadbalancer
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: fivetime
+      url: https://github.com/fivetime
+    name: ceph-mon
+    sources:
+    - https://github.com/ceph/ceph
+    - https://github.com/rook/rook
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ceph-mon-0.2.1/ceph-mon-0.2.1.tgz
+    version: 0.2.1
+  - annotations:
+      category: Storage
+      licenses: Apache-2.0
+    apiVersion: v2
     appVersion: 20.2.3
     created: "2026-09-05T03:14:24.948587165Z"
     dependencies:
@@ -743,6 +778,46 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/cilium-3.1.10/cilium-3.1.10.tgz
     version: 3.1.10
   citus:
+  - annotations:
+      category: Database
+      licenses: AGPL-3.0
+    apiVersion: v2
+    appVersion: 13.0.3
+    created: "2026-12-09T16:37:39.820860837Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Citus is a PostgreSQL-based distributed RDBMS for horizontally scaling
+      PostgreSQL to handle larger data volumes and higher concurrency workloads
+    digest: 64491ad6f39ff8cefde8e88c3f27803db5b7dea7d924ad3f4dc113522f1345e7
+    home: https://www.citusdata.com
+    icon: https://www.citusdata.com/favicon.ico
+    keywords:
+    - citus
+    - postgresql
+    - postgres
+    - distributed
+    - database
+    - sql
+    - sharding
+    - cluster
+    - coordinator
+    - worker
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: simon@example.com
+      name: Simon
+    name: citus
+    sources:
+    - https://github.com/citusdata/citus
+    - https://github.com/citusdata/docker
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/citus-1.0.1/citus-1.0.1.tgz
+    version: 1.0.1
   - annotations:
       category: Database
       licenses: AGPL-3.0
@@ -1421,6 +1496,40 @@ entries:
       category: Infrastructure
       licenses: Apache-2.0
     apiVersion: v2
+    appVersion: 2.0.12
+    created: "2026-12-09T16:37:40.166156137Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: DNSdist is a highly DNS-, DoS- and abuse-aware loadbalancer with
+      support for DoH, DoT, DoQ, DoH3, DNSCrypt
+    digest: 9bcceaf91380f6e59529e025b04842e10381934be126c3a447206976ec55b29d
+    home: https://dnsdist.org/
+    keywords:
+    - dns
+    - load-balancer
+    - doh
+    - dot
+    - doq
+    - dnscrypt
+    - powerdns
+    maintainers:
+    - email: spli@pm.me
+      name: Simon Li
+    name: dnsdist
+    sources:
+    - https://github.com/PowerDNS/pdns
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/dnsdist-1.1.1/dnsdist-1.1.1.tgz
+    version: 1.1.1
+  - annotations:
+      category: Infrastructure
+      licenses: Apache-2.0
+    apiVersion: v2
     appVersion: 2.0.2
     created: "2026-02-05T02:55:25.007093675Z"
     dependencies:
@@ -1452,6 +1561,52 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/dnsdist-1.1.0/dnsdist-1.1.0.tgz
     version: 1.1.0
   dockerd:
+  - annotations:
+      images: |
+        - name: docker-dind
+          image: docker.io/docker:29.8.2-dind
+        - name: drone-gc
+          image: docker.io/drone/gc:latest
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 29.8.2
+    created: "2026-12-09T16:37:40.444875694Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Delivers the Docker daemon to selected nodes as a DaemonSet instead
+      of installing it on each of them. The daemon runs as a pure control plane -
+      it drives the containerd that is already on the node rather than nesting one
+      of its own - and publishes its socket at the usual host path, so anything on
+      the node that expects Docker finds it there. An optional garbage collector reclaims
+      the layer cache before it fills the node's disk.
+    digest: 12fb9524567a2da418deeb4f53425b5000e7643539ff9a95c12d71c00587bbcf
+    home: https://hub.docker.com/_/docker
+    icon: https://raw.githubusercontent.com/docker-library/docs/c350af05d3fac7b5c3f6327ac82fe4d990d8729c/docker/logo.png
+    keywords:
+    - docker
+    - dockerd
+    - containerd
+    - daemonset
+    - node-agent
+    - ci
+    - build
+    - container-runtime
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: dockerd
+    sources:
+    - https://github.com/docker-library/docker
+    - https://github.com/peterwwillis/helm-docker-in-docker
+    - https://github.com/bitnami/charts/tree/main/bitnami/dockerd
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/dockerd-1.7.1/dockerd-1.7.1.tgz
+    version: 1.7.1
   - annotations:
       images: |
         - name: docker-dind
@@ -3365,6 +3520,40 @@ entries:
       category: Storage
       licenses: Apache-2.0
     apiVersion: v2
+    appVersion: 0.32.5
+    created: "2026-12-09T16:37:40.771573088Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: The JuiceFS CSI Driver provisions and mounts JuiceFS volumes in Kubernetes.
+      Packaged in the Bitnami framework for a production-grade, highly available control
+      plane (mountpod mode). Mount pods use the JuiceFS client image, which can be
+      pointed at this fork's ceph + TiKV build.
+    digest: ec0ff9d5772da0a025301713fc3a31b3ec469ffd68bbcd336ec9663a744e49cc
+    home: https://github.com/juicedata/juicefs-csi-driver
+    icon: https://s.juicefs.com/static/jfs/logo.svg
+    keywords:
+    - juicefs
+    - csi
+    - storage
+    - tikv
+    - ceph
+    maintainers:
+    - name: fivetime
+      url: https://github.com/fivetime/juicefs
+    name: juicefs-csi-driver
+    sources:
+    - https://github.com/juicedata/juicefs-csi-driver
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/juicefs-csi-driver-1.0.2/juicefs-csi-driver-1.0.2.tgz
+    version: 1.0.2
+  - annotations:
+      category: Storage
+      licenses: Apache-2.0
+    apiVersion: v2
     appVersion: 0.32.0
     created: "2026-07-23T02:08:31.91704473Z"
     dependencies:
@@ -4109,6 +4298,52 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/kubernetes-event-exporter-3.6.4/kubernetes-event-exporter-3.6.4.tgz
     version: 3.6.4
   kubetron:
+  - annotations:
+      images: |
+        - name: kubetron
+          image: ghcr.io/fivetime/kubetron:0.11.9
+        - name: etcd
+          image: quay.io/coreos/etcd:v3.5.36
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 0.11.9
+    created: "2026-12-09T16:37:41.048926892Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: kubetron is a thin K8s-to-Neutron/Octavia orchestration layer that
+      gives standard, unmodified Kubernetes/Helm workloads a VM-like persistent network
+      identity on OpenStack OVN tenant networks. It reconciles NetworkPortClaims into
+      Neutron ports, injects Multus attachments via an admission webhook, and (optionally)
+      serves claims from its own aggregated apiserver.
+    digest: b12266de0dcb42ba8e4414b7c72a18be63696f2e10197b555b1223aed0315fbc
+    home: https://github.com/fivetime/kubetron
+    icon: https://upload.wikimedia.org/wikipedia/commons/3/35/Kubernetes_logo.svg
+    keywords:
+    - kubetron
+    - neutron
+    - octavia
+    - openstack
+    - ovn
+    - cni
+    - kubernetes
+    - networking
+    - kubevirt
+    - multus
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: kubetron
+    sources:
+    - https://github.com/fivetime/kubetron
+    - https://github.com/bitnami/charts/tree/main/bitnami/kubetron
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/kubetron-1.0.1/kubetron-1.0.1.tgz
+    version: 1.0.1
   - annotations:
       images: |
         - name: kubetron
@@ -5318,6 +5553,35 @@ entries:
       artifacthub.io/category: integration-delivery
       artifacthub.io/license: Apache-2.0
     apiVersion: v2
+    appVersion: 3.1.2
+    created: "2026-12-09T16:37:41.33717277Z"
+    description: 'Nacos Helm Chart - An easy-to-use dynamic service discovery, configuration  and
+      service management platform for building cloud native applications. '
+    digest: f5959662b2a7918afc6623170d988d7d4540b3d14fff6c0389f70eb5c6416b78
+    home: https://nacos.io
+    icon: https://nacos.io/img/nacos_colorful.png
+    keywords:
+    - nacos
+    - service-discovery
+    - configuration-management
+    - microservices
+    - alibaba
+    - cloud-native
+    maintainers:
+    - name: fivetime
+      url: https://github.com/fivetime
+    name: nacos
+    sources:
+    - https://github.com/alibaba/nacos
+    - https://github.com/nacos-group/nacos-k8s
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/nacos-0.1.2/nacos-0.1.2.tgz
+    version: 0.1.2
+  - annotations:
+      artifacthub.io/category: integration-delivery
+      artifacthub.io/license: Apache-2.0
+    apiVersion: v2
     appVersion: 3.1.1
     created: "2026-02-05T02:55:25.400401941Z"
     description: 'Nacos Helm Chart - An easy-to-use dynamic service discovery, configuration  and
@@ -6214,6 +6478,50 @@ entries:
       licenses: MIT
     apiVersion: v2
     appVersion: 0.4.2
+    created: "2026-12-09T16:37:41.666320158Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: PowerDNS-Admin is a PowerDNS web interface with advanced features
+      including user management, zone templating, LDAP/OAuth/SAML authentication,
+      two-factor authentication, and API access.
+    digest: 66945f62a8d23940075510a59439f35639f9e57f9af4e29d3592b0fc87f321b6
+    home: https://github.com/PowerDNS-Admin/PowerDNS-Admin
+    icon: https://raw.githubusercontent.com/PowerDNS-Admin/PowerDNS-Admin/master/powerdnsadmin/static/img/favicon.png
+    keywords:
+    - dns
+    - powerdns
+    - admin
+    - web-interface
+    - management
+    - ldap
+    - oauth
+    - saml
+    maintainers:
+    - name: Simon Li
+      url: https://github.com/simonli/powerdns-helm
+    name: powerdns-admin
+    sources:
+    - https://github.com/PowerDNS-Admin/PowerDNS-Admin
+    - https://github.com/PowerDNS-Admin/PowerDNS-Admin/wiki
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/powerdns-admin-0.1.2/powerdns-admin-0.1.2.tgz
+    version: 0.1.2
+  - annotations:
+      category: Infrastructure
+      images: |
+        - name: powerdns-admin
+          image: docker.io/powerdnsadmin/pda-legacy:v0.4.2
+        - name: postgresql
+          image: docker.io/bitnami/postgresql:16
+        - name: mariadb
+          image: docker.io/bitnami/mariadb:11.2
+      licenses: MIT
+    apiVersion: v2
+    appVersion: 0.4.2
     created: "2026-02-05T02:55:25.481872416Z"
     dependencies:
     - name: common
@@ -6247,6 +6555,48 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/powerdns-admin-0.1.1/powerdns-admin-0.1.1.tgz
     version: 0.1.1
   powerdns-auth:
+  - annotations:
+      category: Infrastructure
+      images: |
+        - name: powerdns-auth
+          image: docker.io/powerdns/pdns-auth-50:5.0.10
+        - name: postgresql
+          image: docker.io/library/postgres:17-alpine
+        - name: mysql
+          image: docker.io/library/mysql:8.0
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 5.0.10
+    created: "2026-12-09T16:37:41.981048475Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: PowerDNS Authoritative Server is a versatile nameserver which supports
+      a large number of backends. It is designed to be highly performant and can be
+      configured to serve as either a primary or secondary DNS server.
+    digest: 6aa7c5972e689395422caf5d7600ff4d540303f5cc45d2dc1b3d40f186a47e28
+    home: https://www.powerdns.com/
+    icon: https://www.powerdns.com/images/powerdns-logo.svg
+    keywords:
+    - dns
+    - powerdns
+    - authoritative
+    - nameserver
+    - dnssec
+    - geoip
+    maintainers:
+    - name: Simon Zhou
+      url: https://github.com/fivetime/powerdns-helm
+    name: powerdns-auth
+    sources:
+    - https://github.com/PowerDNS/pdns
+    - https://doc.powerdns.com/authoritative/
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/powerdns-auth-0.0.5/powerdns-auth-0.0.5.tgz
+    version: 0.0.5
   - annotations:
       category: Infrastructure
       images: |
@@ -6290,6 +6640,42 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/powerdns-auth-0.0.4/powerdns-auth-0.0.4.tgz
     version: 0.0.4
   powerdns-recursor:
+  - annotations:
+      category: Infrastructure
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 5.3.15
+    created: "2026-12-09T16:37:42.222347848Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: 'PowerDNS Recursor - 高性能递归 DNS 解析器，支持 DNSSEC 验证、RPZ、 Lua 脚本、ECS 和信任锚点管理。 '
+    digest: ab018eb6fdba197d1661e3683a07a1871ae523ce5e3f8ceba046c03939e636e2
+    home: https://doc.powerdns.com/recursor/
+    icon: https://www.powerdns.com/images/PowerDNS-logo.png
+    keywords:
+    - dns
+    - recursor
+    - resolver
+    - powerdns
+    - dnssec
+    - rpz
+    - ecs
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - email: simon@example.com
+      name: Simon
+    name: powerdns-recursor
+    sources:
+    - https://github.com/PowerDNS/pdns
+    - https://doc.powerdns.com/recursor/
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/powerdns-recursor-1.4.1/powerdns-recursor-1.4.1.tgz
+    version: 1.4.1
   - annotations:
       category: Infrastructure
       licenses: Apache-2.0
@@ -7522,6 +7908,45 @@ entries:
       licenses: Apache-2.0
     apiVersion: v2
     appVersion: 10.1.2
+    created: "2026-12-09T16:37:42.500737639Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Apache Traffic Server (ATS) is a high-performance HTTP proxy and
+      caching server that can be used as a forward proxy, reverse proxy, and CDN.
+      Ideal for building enterprise-grade caching infrastructure and mirror services.
+    digest: 8b93d9cccc9728d60680a7d977ac62c9f38d265e16ea25a5e5f85c075c1e33eb
+    home: https://trafficserver.apache.org
+    icon: https://trafficserver.apache.org/images/ts_logo.svg
+    keywords:
+    - trafficserver
+    - ats
+    - http
+    - proxy
+    - cache
+    - cdn
+    - reverse proxy
+    - mirror
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: trafficserver
+    sources:
+    - https://github.com/apache/trafficserver
+    - https://trafficserver.apache.org/docs/
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/trafficserver-1.0.3/trafficserver-1.0.3.tgz
+    version: 1.0.3
+  - annotations:
+      images: |
+        - name: trafficserver
+          image: docker.io/trafficserver/trafficserver:latest
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 10.1.2
     created: "2026-05-12T12:17:53.175708483Z"
     dependencies:
     - name: common
@@ -8351,4 +8776,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-09T15:07:20.410895917Z"
+generated: "2026-12-09T16:37:42.500951762Z"

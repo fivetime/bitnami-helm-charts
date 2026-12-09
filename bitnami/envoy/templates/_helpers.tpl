@@ -54,6 +54,9 @@ Validate values
 */}}
 {{- define "envoy.validateValues" -}}
 {{- $messages := list -}}
+{{- if and (not .Values.lifecycleHooks) (ge (int .Values.preStopSleepSeconds) (int .Values.terminationGracePeriodSeconds)) (gt (int .Values.terminationGracePeriodSeconds) 0) -}}
+{{- $messages = append $messages "envoy: preStopSleepSeconds must be lower than terminationGracePeriodSeconds, otherwise the kubelet kills Envoy before the preStop sleep ends." -}}
+{{- end -}}
 {{- if and (not .Values.existingConfigMap) (not .Values.controlPlane.host) -}}
 {{- $messages = append $messages "envoy: controlPlane.host is required (the xDS control plane gRPC endpoint) unless existingConfigMap is set." -}}
 {{- end -}}

@@ -53,11 +53,11 @@ diagnosticMode:
 ##
 ## Bitnami Envoy image (official upstream envoyproxy/envoy)
 ## ref: https://hub.docker.com/r/envoyproxy/envoy/tags/
-## Recommended tags for v1.38.0:
-##   distroless-v1.38.0          standard extensions + distroless (slimmest, production) -- DEFAULT
-##   v1.38.0                     standard extensions + Ubuntu base (has a shell)
-##   contrib-distroless-v1.38.0  all (contrib) extensions + distroless
-##   contrib-v1.38.0             all (contrib) extensions + Ubuntu base
+## Recommended tags for v1.38.9:
+##   distroless-v1.38.9          standard extensions + distroless (slimmest, production) -- DEFAULT
+##   v1.38.9                     standard extensions + Ubuntu base (has a shell)
+##   contrib-distroless-v1.38.9  all (contrib) extensions + distroless
+##   contrib-v1.38.9             all (contrib) extensions + Ubuntu base
 ## @param image.registry [default: docker.io] Envoy image registry
 ## @param image.repository Envoy image repository
 ## @param image.tag Envoy image tag
@@ -69,7 +69,7 @@ diagnosticMode:
 image:
   registry: docker.io
   repository: envoyproxy/envoy
-  tag: distroless-v1.38.0
+  tag: distroless-v1.38.9
   digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
@@ -102,18 +102,30 @@ controlPlane:
   tcpKeepalive: false
 
 ## Envoy node identity sent on the xDS stream. For a control plane that serves one shared config to the whole
-## fleet (node-agnostic), these can be static. Override per-pod via --service-node/--service-cluster if needed.
+## fleet (node-agnostic), these can be static.
 ##
 node:
-  ## @param node.id Envoy node id. Defaults to the release fullname when empty
+  ## @param node.id Envoy node id. When empty each pod uses its own pod name (passed as --service-node), which gives every replica a unique, stable-per-pod id. When set, all replicas share this id
   id: ""
   ## @param node.cluster Envoy node cluster. Defaults to the release name when empty
   cluster: ""
 
 ## @param logLevel Envoy log level (trace, debug, info, warning, error, critical, off)
 logLevel: info
-## @param drainTimeSeconds Envoy drain time on shutdown (passed as --drain-time-s); should be < terminationGracePeriodSeconds
+## @param drainTimeSeconds Envoy listener drain time (passed as --drain-time-s). It applies when the control plane modifies or removes a listener via LDS (and on hot restart); it does NOT make Envoy drain on SIGTERM. See preStopSleepSeconds for pod shutdown
 drainTimeSeconds: 30
+## @param preStopSleepSeconds Seconds the container sleeps in a preStop hook before Envoy receives SIGTERM, so the pod is removed from Service endpoints / load balancers before Envoy stops accepting connections. Uses the native Kubernetes `sleep` lifecycle action (Kubernetes 1.30+, skipped on older clusters). Set 0 to disable. Ignored when `lifecycleHooks` is set. Must be < terminationGracePeriodSeconds
+preStopSleepSeconds: 15
+
+## Overload manager: caps the number of active downstream connections per Envoy instance so a connection flood
+## degrades gracefully instead of exhausting memory/file descriptors. Without it Envoy logs a startup warning.
+## ref: https://www.envoyproxy.io/docs/envoy/latest/configuration/operations/overload_manager/overload_manager#limiting-active-connections
+## @param overloadManager.enabled Add an overload_manager with the global downstream connections resource monitor to the generated bootstrap
+## @param overloadManager.maxActiveDownstreamConnections Maximum active downstream connections per Envoy instance, across all listeners
+##
+overloadManager:
+  enabled: true
+  maxActiveDownstreamConnections: 50000
 
 ## Provide your own full bootstrap instead of the generated one.
 ## @param existingConfigMap Name of an existing ConfigMap with an `envoy.yaml` bootstrap key. Disables the generated bootstrap
@@ -168,6 +180,9 @@ extraVolumeMounts: []
 sidecars: []
 ## @param initContainers Add additional init containers to the Envoy pod(s)
 initContainers: []
+## @param tmpDir.sizeLimit Size limit of the emptyDir mounted at /tmp (the root filesystem is read-only)
+tmpDir:
+  sizeLimit: 100Mi
 
 ## Envoy resource requests and limits
 ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
@@ -183,12 +198,15 @@ resources: {}
 ## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
 ## @param podSecurityContext.supplementalGroups Set filesystem extra groups
 ## @param podSecurityContext.fsGroup Set Envoy pod's Security Context fsGroup
+## @param podSecurityContext.seccompProfile.type Set Envoy pod's Security Context seccomp profile
 ##
 podSecurityContext:
   enabled: true
   fsGroupChangePolicy: Always
   supplementalGroups: []
   fsGroup: 101
+  seccompProfile:
+    type: "RuntimeDefault"
 
 ## Configure Container Security Context
 ## NOTE on runAsUser: the standard envoyproxy/envoy image's "envoy" user is uid 101 (verified in the image).
@@ -223,7 +241,9 @@ containerSecurityContext:
   seccompProfile:
     type: RuntimeDefault
 
-## Envoy readiness/liveness/startup probes via the admin /ready endpoint
+## Envoy probes. readiness/startup use the admin /ready endpoint (200 only once Envoy has its initial xDS config
+## and is not draining). liveness only checks that the admin port accepts TCP connections, so a slow or unreachable
+## control plane makes pods NotReady instead of restart-looping them.
 ## ref: https://www.envoyproxy.io/docs/envoy/latest/operations/admin#get--ready
 ## @param livenessProbe.enabled Enable livenessProbe on Envoy containers
 ## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
@@ -398,6 +418,14 @@ networkPolicy:
   ingressNSMatchLabels: {}
   ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
   ingressNSPodMatchLabels: {}
+  ## @param networkPolicy.adminIngressFrom NetworkPolicy peers allowed to reach the admin port when `metrics.enabled` or `exposeAdmin` is true. Empty allows any source. The admin interface has mutating endpoints, so restricting it (e.g. to your Prometheus namespace) is recommended
+  ## e.g:
+  ## adminIngressFrom:
+  ##   - namespaceSelector:
+  ##       matchLabels:
+  ##         kubernetes.io/metadata.name: monitoring
+  ##
+  adminIngressFrom: []
 
 ## @section Metrics parameters
 ##

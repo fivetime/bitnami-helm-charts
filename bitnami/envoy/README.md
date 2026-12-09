@@ -48,10 +48,11 @@ The command deploys Envoy on the Kubernetes cluster in the default configuration
 
 The chart renders an Envoy **bootstrap** (a ConfigMap, key `envoy.yaml`) containing:
 
-- `admin` (bound to `127.0.0.1` unless `exposeAdmin=true`);
-- `node` (`id`/`cluster`, defaults derived from the release; per-pod `--service-node $(POD_NAME)` is also set);
+- `admin` (bound to `0.0.0.0` inside the pod so kubelet probes can reach it; it is only published on the Service when `exposeAdmin=true` or `metrics.enabled=true`);
+- `node` (`cluster` defaults to the release name; `id` defaults to each pod's name via `--service-node $(POD_NAME)`, or is the fixed `node.id` for every replica when set);
 - `dynamic_resources.ads_config` → gRPC ADS to a static `xds_cluster` (HTTP/2), plus `cds_config`/`lds_config` via ADS;
-- `static_resources.clusters[xds_cluster]` → `controlPlane.host:controlPlane.port`.
+- `static_resources.clusters[xds_cluster]` → `controlPlane.host:controlPlane.port`;
+- `overload_manager` with a global downstream connection limit (`overloadManager.*`, enabled by default).
 
 Everything else (listeners, routes, clusters, secrets) comes from your control plane at runtime.
 
@@ -76,6 +77,14 @@ The generated bootstrap covers the common ADS case. Two escape hatches are provi
 - `overrideConfiguration` — an object that is **deep-merged on top of** the generated bootstrap (add static listeners, tracing, stats sinks, …).
 - `existingConfigMap` — point at your own full bootstrap (key `envoy.yaml`) to bypass the generated one entirely.
 
+### Graceful shutdown
+
+Envoy exits promptly on `SIGTERM`; `drainTimeSeconds` (`--drain-time-s`) only governs listener draining on LDS changes and hot restart. To avoid dropping requests during rollouts, the chart adds a `preStop` hook that sleeps `preStopSleepSeconds` (default `15`) before `SIGTERM`, giving kube-proxy, ingress controllers and cloud load balancers time to remove the pod from their endpoints. It uses the native `sleep` lifecycle action, so it is rendered only on Kubernetes 1.30+, and it is replaced entirely by `lifecycleHooks` when that is set. Keep `preStopSleepSeconds` below `terminationGracePeriodSeconds`.
+
+### Health probes
+
+Readiness (and the optional startup probe) use the admin `/ready` endpoint, which returns 200 only once Envoy has received its initial xDS configuration. Liveness only checks that the admin port accepts TCP connections, so an unreachable control plane keeps pods `NotReady` rather than restarting them in a loop.
+
 ### Resource requests and limits
 
 Bitnami charts allow setting resource requests and limits for all containers inside the chart deployment. These are inside the `resources` value (check parameter table). Setting requests is essential for production workloads and these should be adapted to your specific use case.
@@ -84,12 +93,12 @@ To make this process easier, the chart contains the `resourcesPreset` values, wh
 
 ### Image
 
-The `image` parameter allows specifying which image will be pulled for the chart. Recommended tags for v1.38.0:
+The `image` parameter allows specifying which image will be pulled for the chart. Recommended tags for v1.38.9:
 
-- `distroless-v1.38.0` — standard extensions + distroless (slimmest, production) — **default**
-- `v1.38.0` — standard extensions + Ubuntu base (has a shell)
-- `contrib-distroless-v1.38.0` — all (contrib) extensions + distroless
-- `contrib-v1.38.0` — all (contrib) extensions + Ubuntu base
+- `distroless-v1.38.9` — standard extensions + distroless (slimmest, production) — **default**
+- `v1.38.9` — standard extensions + Ubuntu base (has a shell)
+- `contrib-distroless-v1.38.9` — all (contrib) extensions + distroless
+- `contrib-v1.38.9` — all (contrib) extensions + Ubuntu base
 
 #### Private registry
 
@@ -152,7 +161,7 @@ curl localhost:9901/config_dump   # what the control plane has pushed
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------- |
 | `image.registry`                | Envoy image registry                                                                                                 | `docker.io`         |
 | `image.repository`              | Envoy image repository                                                                                               | `envoyproxy/envoy`  |
-| `image.tag`                     | Envoy image tag                                                                                                      | `distroless-v1.38.0`|
+| `image.tag`                     | Envoy image tag                                                                                                      | `distroless-v1.38.9`|
 | `image.digest`                  | Envoy image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                | `""`                |
 | `image.pullPolicy`              | Envoy image pull policy                                                                                              | `IfNotPresent`      |
 | `image.pullSecrets`             | Envoy image pull secrets                                                                                            | `[]`                |
@@ -165,10 +174,13 @@ curl localhost:9901/config_dump   # what the control plane has pushed
 | `controlPlane.keepalive.interval` | HTTP/2 keepalive ping interval to the control plane                                                                | `30s`               |
 | `controlPlane.keepalive.timeout`  | HTTP/2 keepalive timeout before the connection is considered dead                                                  | `5s`                |
 | `controlPlane.tcpKeepalive`     | Also enable L4 TCP keepalive on the xDS connection (redundant when HTTP/2 keepalive is enabled)                      | `false`             |
-| `node.id`                       | Envoy node id. Defaults to the release fullname when empty                                                           | `""`                |
+| `node.id`                       | Envoy node id. When empty each pod uses its own pod name (passed as --service-node). When set, all replicas share this id | `""`           |
 | `node.cluster`                  | Envoy node cluster. Defaults to the release name when empty                                                          | `""`                |
 | `logLevel`                      | Envoy log level (trace, debug, info, warning, error, critical, off)                                                 | `info`              |
-| `drainTimeSeconds`              | Envoy drain time on shutdown (passed as --drain-time-s); should be < terminationGracePeriodSeconds                   | `30`                |
+| `drainTimeSeconds`              | Envoy listener drain time (passed as --drain-time-s); applies to LDS listener changes and hot restart, not to SIGTERM | `30`                |
+| `preStopSleepSeconds`           | Seconds to sleep in a preStop hook before SIGTERM (Kubernetes 1.30+; 0 disables; ignored when `lifecycleHooks` is set); must be < terminationGracePeriodSeconds | `15` |
+| `overloadManager.enabled`       | Add an overload_manager with the global downstream connections resource monitor to the generated bootstrap          | `true`              |
+| `overloadManager.maxActiveDownstreamConnections` | Maximum active downstream connections per Envoy instance, across all listeners                     | `50000`             |
 | `existingConfigMap`             | Name of an existing ConfigMap with an `envoy.yaml` bootstrap key. Disables the generated bootstrap                   | `""`                |
 | `overrideConfiguration`         | Deep-merged on top of the generated bootstrap (e.g. add static listeners, tracing, stats sinks)                      | `{}`                |
 | `replicaCount`                  | Number of Envoy replicas to deploy                                                                                  | `2`                 |
@@ -190,6 +202,7 @@ curl localhost:9901/config_dump   # what the control plane has pushed
 | `extraVolumeMounts`             | Optionally specify extra list of additional volumeMounts for the Envoy container(s)                                 | `[]`                |
 | `sidecars`                      | Add additional sidecar containers to the Envoy pod(s)                                                               | `[]`                |
 | `initContainers`                | Add additional init containers to the Envoy pod(s)                                                                  | `[]`                |
+| `tmpDir.sizeLimit`              | Size limit of the emptyDir mounted at /tmp (the root filesystem is read-only)                                       | `100Mi`             |
 | `resourcesPreset`               | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set | `small`             |
 | `resources`                     | Set container requests and limits for different resources like CPU or memory (essential for production workloads)    | `{}`                |
 
@@ -201,6 +214,7 @@ curl localhost:9901/config_dump   # what the control plane has pushed
 | `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                               | `Always`         |
 | `podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                      | `[]`             |
 | `podSecurityContext.fsGroup`                        | Set Envoy pod's Security Context fsGroup                         | `101`            |
+| `podSecurityContext.seccompProfile.type`            | Set Envoy pod's Security Context seccomp profile                 | `RuntimeDefault` |
 | `containerSecurityContext.enabled`                  | Enabled containers' Security Context                             | `true`           |
 | `containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                 | `{}`             |
 | `containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                       | `101`            |
@@ -312,6 +326,7 @@ curl localhost:9901/config_dump   # what the control plane has pushed
 | `networkPolicy.extraEgress`             | Add extra egress rules to the NetworkPolicy                      | `[]`   |
 | `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces           | `{}`   |
 | `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces       | `{}`   |
+| `networkPolicy.adminIngressFrom`        | NetworkPolicy peers allowed to reach the admin port when `metrics.enabled` or `exposeAdmin` is true. Empty allows any source | `[]` |
 
 ### Metrics parameters
 
@@ -351,11 +366,22 @@ Find more information about how to deal with common errors related to Bitnami's 
 
 A few Envoy-specific checks:
 
-- **Pods stay `NotReady`** — Envoy's `/ready` only returns 200 once it has received an initial LDS update. Confirm the control plane is reachable (`controlPlane.host`/`controlPlane.port`) and is actually serving config for this `node.id`/`node.cluster`.
+- **Pods stay `NotReady`** — Envoy's `/ready` only returns 200 once it has received its initial xDS configuration (liveness is a plain TCP check, so such pods are not restarted). Confirm the control plane is reachable (`controlPlane.host`/`controlPlane.port`) and is actually serving config for this `node.id`/`node.cluster`.
 - **Inspect what was pushed** — port-forward the admin port and hit `/config_dump` and `/clusters` (see [Verifying](#verifying)).
 - **Listener port mismatch** — `containerPorts.http` (and any `extraContainerPorts`) must match the ports your LDS listeners bind, otherwise traffic to the Service is not served.
 
 ## Upgrading
+
+### To 1.1.0
+
+- Envoy is updated to v1.38.9 and the `common` dependency to 2.31.10.
+- `node.id` now takes effect: when set, `--service-node` is no longer passed and every replica uses that id. Left empty (default), each pod still uses its pod name.
+- The liveness probe is now a TCP check on the admin port instead of `GET /ready`.
+- A `preStop` sleep of `preStopSleepSeconds` (15s) is added on Kubernetes 1.30+.
+- The generated bootstrap gains an `overload_manager` capping active downstream connections at 50000 per pod (`overloadManager.*`), and drops the deprecated `admin.access_log_path`.
+- The pod security context sets `seccompProfile.type: RuntimeDefault`, and `/tmp` is limited to 100Mi (`tmpDir.sizeLimit`).
+- With `networkPolicy.enabled=true`, the admin port is now allowed when `metrics.enabled` or `exposeAdmin` is true (restrict it with `networkPolicy.adminIngressFrom`).
+- `service.loadBalancerSourceRanges` with more than one CIDR now renders correctly.
 
 ### To 1.0.0
 

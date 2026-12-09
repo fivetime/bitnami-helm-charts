@@ -101,8 +101,10 @@ spec:
           args:
             - -c
             - /etc/envoy/envoy.yaml
+            {{- if not .Values.node.id }}
             - --service-node
             - $(POD_NAME)
+            {{- end }}
             - --service-cluster
             - {{ include "envoy.node.cluster" . | quote }}
             - --log-level
@@ -154,8 +156,7 @@ spec:
           livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customLivenessProbe "context" $) | nindent 12 }}
           {{- else if .Values.livenessProbe.enabled }}
           livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.livenessProbe "enabled") "context" $) | nindent 12 }}
-            httpGet:
-              path: /ready
+            tcpSocket:
               port: http-admin
           {{- end }}
           {{- if .Values.customReadinessProbe }}
@@ -177,6 +178,11 @@ spec:
           {{- end }}
           {{- if .Values.lifecycleHooks }}
           lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.lifecycleHooks "context" $) | nindent 12 }}
+          {{- else if and (gt (int .Values.preStopSleepSeconds) 0) (semverCompare ">=1.30-0" (include "common.capabilities.kubeVersion" .)) }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ int .Values.preStopSleepSeconds }}
           {{- end }}
           volumeMounts:
             - name: envoy-config
@@ -195,7 +201,12 @@ spec:
           configMap:
             name: {{ include "envoy.configMapName" . }}
         - name: tmp
+          {{- if .Values.tmpDir.sizeLimit }}
+          emptyDir:
+            sizeLimit: {{ .Values.tmpDir.sizeLimit }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         {{- if .Values.extraVolumes }}
         {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" $) | nindent 8 }}
         {{- end }}

@@ -2,7 +2,7 @@ annotations:
   category: Storage
   licenses: Apache-2.0
 apiVersion: v2
-appVersion: 20.2.3
+appVersion: 20.2.5
 dependencies:
 - name: common
   repository: oci://registry-1.docker.io/bitnamicharts
@@ -28,4 +28,4 @@ sources:
 - https://github.com/ceph/ceph
 - https://github.com/rook/rook
 type: application
-version: 0.2.0
+version: 0.2.1

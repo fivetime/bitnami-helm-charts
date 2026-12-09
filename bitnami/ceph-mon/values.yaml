@@ -38,7 +38,7 @@ image:
   ## @param image.repository [default: ceph/ceph] Ceph image repository
   repository: ceph/ceph
   ## @param image.tag Ceph image tag. MUST match the Ceph version of the Rook cluster (see the Rook mon deployments)
-  tag: v20.2.3
+  tag: v20.2.5
   ## @param image.digest Ceph image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
   digest: ""
   ## @param image.pullPolicy Ceph image pull policy

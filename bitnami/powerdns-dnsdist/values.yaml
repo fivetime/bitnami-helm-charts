@@ -89,7 +89,7 @@ diagnosticMode:
 image:
   registry: docker.io
   repository: powerdns/dnsdist-20
-  tag: "2.0.2"
+  tag: "2.0.12"
   digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []

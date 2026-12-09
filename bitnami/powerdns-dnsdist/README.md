@@ -83,7 +83,7 @@ helm uninstall dnsdist --namespace dns
 |------|------|--------|
 | `image.registry` | DNSdist 镜像仓库 | `docker.io` |
 | `image.repository` | DNSdist 镜像名称 | `powerdns/dnsdist-20` |
-| `image.tag` | DNSdist 镜像标签 | `2.0.2` |
+| `image.tag` | DNSdist 镜像标签 | `2.0.12` |
 | `image.digest` | DNSdist 镜像摘要（覆盖 tag） | `""` |
 | `image.pullPolicy` | DNSdist 镜像拉取策略 | `IfNotPresent` |
 | `image.pullSecrets` | DNSdist 镜像拉取密钥 | `[]` |

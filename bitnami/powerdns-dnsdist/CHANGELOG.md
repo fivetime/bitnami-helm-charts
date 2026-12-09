@@ -5,6 +5,11 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.1.1] - 2026-12-09
+
+### 变更
+- 更新到 DNSdist 2.0.12
+
 ## [1.1.0] - 2026-01-17
 
 ### 新增 - Bitnami 命名风格完善

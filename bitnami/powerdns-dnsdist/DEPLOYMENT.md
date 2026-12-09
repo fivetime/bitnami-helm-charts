@@ -102,7 +102,7 @@ replicaCount: 3
 image:
   registry: docker.io
   repository: powerdns/dnsdist-20
-  tag: "2.0.2"
+  tag: "2.0.12"
   pullPolicy: IfNotPresent
 
 # 后端服务器

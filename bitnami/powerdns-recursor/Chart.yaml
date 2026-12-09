@@ -2,7 +2,7 @@ annotations:
   category: Infrastructure
   licenses: Apache-2.0
 apiVersion: v2
-appVersion: 5.3.4
+appVersion: 5.3.15
 dependencies:
 - name: common
   repository: file://../common
@@ -29,4 +29,4 @@ sources:
 - https://github.com/PowerDNS/pdns
 - https://doc.powerdns.com/recursor/
 type: application
-version: 1.4.0
+version: 1.4.1

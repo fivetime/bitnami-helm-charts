@@ -131,7 +131,7 @@ helm uninstall pdns-recursor -n dns
 |------|------|--------|
 | `image.registry` | 镜像仓库 | `docker.io` |
 | `image.repository` | 镜像名称 | `powerdns/pdns-recursor-53` |
-| `image.tag` | 镜像标签 | `5.3.4` |
+| `image.tag` | 镜像标签 | `5.3.15` |
 | `image.digest` | 镜像摘要 | `""` |
 | `image.pullPolicy` | 拉取策略 | `IfNotPresent` |
 | `image.pullSecrets` | 拉取 Secrets | `[]` |

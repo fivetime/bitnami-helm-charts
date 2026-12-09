@@ -93,7 +93,7 @@ helm install nacos ./nacos \
 | `replicaCount` | 副本数（集群模式建议奇数：3, 5, 7） | `3` |
 | `image.registry` | 镜像仓库 | `docker.io` |
 | `image.repository` | 镜像名称 | `nacos/nacos-server` |
-| `image.tag` | 镜像标签 | `v3.1.1` |
+| `image.tag` | 镜像标签 | `v3.1.2` |
 
 ### 认证参数
 
@@ -337,7 +337,7 @@ mode: cluster
 replicaCount: 3
 
 image:
-  tag: v3.1.1
+  tag: v3.1.2
 
 auth:
   enabled: true

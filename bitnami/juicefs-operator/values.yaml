@@ -57,7 +57,7 @@ kubeVersion: ""
 image:
   registry: docker.io
   repository: juicedata/juicefs-operator
-  tag: v0.8.4
+  tag: v0.10.1
   digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
@@ -293,7 +293,7 @@ dashboard:
   image:
     registry: docker.io
     repository: juicedata/csi-dashboard
-    tag: v0.26.1
+    tag: v0.32.5
     digest: ""
     pullPolicy: IfNotPresent
   ## @param dashboard.replicaCount Number of dashboard replicas

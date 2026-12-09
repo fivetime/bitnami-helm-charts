@@ -25,7 +25,7 @@ juicefs-operator (Deployment, 2 副本, leader 选举)  ← 官方镜像,只 rec
 Sync worker (Job/Pod)  ← fork 镜像(ceph+TiKV)  ──► TiKV(元数据) + Ceph RADOS(数据)
 ```
 
-- **operator 镜像**:官方 `docker.io/juicedata/juicefs-operator:v0.8.4`
+- **operator 镜像**:官方 `docker.io/juicedata/juicefs-operator:v0.10.1`
 - **worker 镜像**:fork 的 ceph+TiKV 构建(在 CR 里按需指定)
 - **卷**:已 format 的 `prodjfs`(与 CSI / S3 网关共用同一卷)
 - **secret**:复用 CSI 建的 backend secret `juicefs-sc-secret` + ceph 配置 secret `ceph-client-conf`(均在 `juicefs` 命名空间)
@@ -44,7 +44,7 @@ fullnameOverride: juicefs-operator
 image:
   registry: docker.io
   repository: juicedata/juicefs-operator
-  tag: v0.8.4
+  tag: v0.10.1
   pullPolicy: IfNotPresent
 
 # HA:2 副本 + leader election(一活一备)
@@ -66,7 +66,7 @@ helm upgrade --install juicefs-operator . \
   -n juicefs -f operator-prod-values.yaml
 ```
 
-> **注意**:`common` 未 vendored,务必先 `helm dependency build`。4 个 CRD 从 `crds/` 目录随首次安装装入;Helm 不会自动升级/删除 CRD,需自行管理。
+> **注意**:`common` 未 vendored,务必先 `helm dependency build`。4 个 CRD 从 `crds/` 目录随首次安装装入;Helm 不会自动升级/删除 CRD,需自行管理。升级 chart 前先执行 `kubectl apply --server-side -f crds/crd.yaml` 更新 CRD。
 
 ## 四、用 kubectl 验证部署
 

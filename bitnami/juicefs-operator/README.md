@@ -51,7 +51,11 @@ helm dependency build
 helm install my-release . -n juicefs --create-namespace -f my-values.yaml
 ```
 
-The four CRDs are installed from the chart's `crds/` directory on first install. Helm does **not** upgrade or delete CRDs automatically — manage CRD upgrades out-of-band.
+The four CRDs are installed from the chart's `crds/` directory on first install. Helm does **not** upgrade or delete CRDs automatically — before upgrading the chart, apply the new CRDs yourself:
+
+```console
+kubectl apply --server-side -f ./bitnami/juicefs-operator/crds/crd.yaml
+```
 
 ## Uninstalling the Chart
 
@@ -121,7 +125,7 @@ The operator runs as non-root (`runAsUser: 1001`) with a read-only root filesyst
 | ---- | ----------- | ----- |
 | `image.registry` | Operator image registry | `docker.io` |
 | `image.repository` | Operator image repository | `juicedata/juicefs-operator` |
-| `image.tag` | Operator image tag | `v0.8.4` |
+| `image.tag` | Operator image tag | `v0.10.1` |
 | `image.digest` | Operator image digest (overrides tag if set) | `""` |
 | `image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `image.pullSecrets` | Docker registry secret names as an array | `[]` |
@@ -222,7 +226,7 @@ The operator runs as non-root (`runAsUser: 1001`) with a read-only root filesyst
 | `dashboard.enabled` | Deploy the JuiceFS CSI dashboard web UI | `false` |
 | `dashboard.image.registry` | Dashboard image registry | `docker.io` |
 | `dashboard.image.repository` | Dashboard image repository | `juicedata/csi-dashboard` |
-| `dashboard.image.tag` | Dashboard image tag | `v0.26.1` |
+| `dashboard.image.tag` | Dashboard image tag (keep in step with the juicefs-csi-driver chart) | `v0.32.5` |
 | `dashboard.image.pullPolicy` | Dashboard image pull policy | `IfNotPresent` |
 | `dashboard.replicaCount` | Number of dashboard replicas | `1` |
 | `dashboard.enableManager` | Enable the dashboard's manager features (image tag > 0.26.0) | `false` |
@@ -241,6 +245,22 @@ The operator runs as non-root (`runAsUser: 1001`) with a read-only root filesyst
 - **`CacheGroup`/`WarmUp` reconcile fails with `token is missing`** — those are Enterprise features. A Community Edition volume has no EE token and CE `juicefs mount` has no `--cache-group`. Use `Sync`/`CronSync` on CE.
 - **Sync worker cannot reach a Ceph-backed CE volume** — inject `ceph.conf` + keyring into the worker via the endpoint's `extraVolumes` (`{secret: {name: <ceph-secret>, mountPath: /etc/ceph}}`).
 - **Operator pod CrashLoop / no leader** — check the `lease` object in the release namespace and the operator logs; ensure `automountServiceAccountToken: true` and RBAC was created (`rbac.create: true`).
+
+## Upgrading
+
+### To 1.1.0
+
+The operator moves from v0.8.4 to **v0.10.1** and the CSI dashboard from v0.26.1 to **v0.32.5**.
+
+1. **Update the CRDs first** (Helm will not): `kubectl apply --server-side -f ./bitnami/juicefs-operator/crds/crd.yaml`. The v0.10 CRDs only add fields, but the new operator writes new status fields (`status.stats`, `status.rebalance`, `cacheSize`, `cacheCapacity`); with the old CRDs the API server prunes them and CacheGroup decommission/rebalance state is lost.
+2. Then run `helm upgrade`.
+
+Changes:
+
+- CacheGroup worker lifecycle changes in v0.10: workers are decommissioned before leaving, new workers join with the commission flag, membership changes are applied through smooth restarts based on transfer rate, and worker cache stats are collected. Existing cache groups adjust their members under the new logic after the upgrade.
+- New CR fields: CacheGroup cache dirs `format`/`volumeMode` (raw block devices) and worker `priorityClassName`/`runtimeClassName`/`terminationGracePeriodSeconds`/`automountServiceAccountToken`; WarmUp pod options (`schedulerName`, `serviceAccountName`, `hostNetwork`, `dnsPolicy`, `imagePullPolicy`, `enableServiceLinks`).
+- The operator ClusterRole gains `events create/patch` (cluster-wide), `pods patch` and `pods/exec get`, matching upstream v0.10.1.
+- With `dashboard.enabled=true`, the ClusterRole now grants the permissions the dashboard needs (storage classes, events, nodes, `nodes/proxy`, config maps, leases, `pods update`); previously it only had PV/PVC read access and many dashboard views failed.
 
 ## License
 

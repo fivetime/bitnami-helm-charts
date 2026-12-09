@@ -120,7 +120,7 @@ priorityClassName: ""
 image:
   registry: docker.io
   repository: docker
-  tag: 29.8.0-dind
+  tag: 29.8.2-dind
   digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []

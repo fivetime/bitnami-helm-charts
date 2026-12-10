@@ -2746,6 +2746,33 @@ entries:
   geoip-database:
   - apiVersion: v2
     appVersion: "2026.01"
+    created: "2026-12-10T03:01:02.980686662Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 2.x.x
+    description: GeoIP Database as a Service - Shared GeoLite2/GeoIP2 databases via
+      RWX PVC
+    digest: cf0597beaf24eb79d1eea87fc183cf1b4f37f79f945d80933bc50c58966fe07f
+    home: https://github.com/maxmind/geoipupdate
+    keywords:
+    - geoip
+    - geolite2
+    - maxmind
+    - ip-geolocation
+    - database
+    maintainers:
+    - name: Simon Li
+    name: geoip-database
+    sources:
+    - https://github.com/maxmind/geoipupdate
+    - https://dev.maxmind.com/geoip/geolite2-free-geolocation-data
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/geoip-database-0.2.0/geoip-database-0.2.0.tgz
+    version: 0.2.0
+  - apiVersion: v2
+    appVersion: "2026.01"
     created: "2026-02-05T02:55:25.075377754Z"
     dependencies:
     - name: common
@@ -8958,4 +8985,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-09T19:31:10.069144249Z"
+generated: "2026-12-10T03:01:02.980830659Z"

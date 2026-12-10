@@ -25,4 +25,4 @@ update:
   verbose: true
   image:
     repository: maxmind/geoipupdate
-    tag: v7.1
+    tag: v8.0.0

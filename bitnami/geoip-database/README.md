@@ -45,6 +45,7 @@ helm install geoip ./geoip-database \
   --set source.type=github \
   --set source.github.owner=YOUR_USERNAME \
   --set update.image.repository=YOUR_USERNAME/geoip-update-relay \
+  --set update.image.tag=latest \
   --set storage.storageClass=nfs-client
 ```
 
@@ -63,6 +64,7 @@ helm install geoip ./geoip-database \
   --set source.github.owner=YOUR_USERNAME \
   --set source.github.token=ghp_xxxxx \
   --set update.image.repository=YOUR_USERNAME/geoip-update-relay \
+  --set update.image.tag=latest \
   --set update.image.pullSecrets[0]=ghcr-pull-secret \
   --set storage.storageClass=nfs-client
 ```
@@ -796,7 +798,17 @@ spec:
 | `update.schedule` | CronJob 调度表达式 | `0 3 * * *` |
 | `update.runOnInstall` | 安装时运行初始化 Job | `true` |
 | `update.image.repository` | 更新镜像仓库 | `maxmind/geoipupdate` |
-| `update.image.tag` | 更新镜像标签 | `v7.1` |
+| `update.image.tag` | 更新镜像标签 | `v8.0.0` |
+
+## 升级说明
+
+### 升级到 0.2.0
+
+MaxMind 模式的默认镜像从 `ghcr.io/maxmind/geoipupdate:v7.1` 升级到 **`v8.0.0`**（固定到具体版本，不再使用会移动的小版本 tag）。环境变量、目录和运行用户都不变，模板无需调整。
+
+- **行为变化**：geoipupdate v8 遇到第一个错误就停止。如果 `databases.editionIds` 里某个库下载失败（常见原因是账号没有该库的权限），排在它后面的库这一轮不会再更新；v7 会先更新完其他库再报错。两个版本都以非零退出码结束，Job 都会按 `update.backoffLimit` 重试。
+- **建议**：`databases.editionIds` 只列出账号有权限下载的库。
+- GitHub Relay 模式使用自己的镜像，需要显式设置 `update.image.tag`（例如 `latest`），否则会沿用默认的 `v8.0.0`，而 relay 镜像没有这个 tag。
 
 ## 架构
 

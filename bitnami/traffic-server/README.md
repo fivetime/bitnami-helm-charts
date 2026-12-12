@@ -134,6 +134,21 @@ storageConfig: |
   /opt/var/cache/trafficserver 2G
 ```
 
+ATS 11 起不再读取 `storage.config`，改读 `storage.yaml`。用 11 的镜像必须设置 `storageYamlConfig`，否则 ATS 使用镜像自带的 256M 缓存，而且不在 PVC 上：
+
+```yaml
+storageYamlConfig: |
+  cache:
+    spans:
+      - name: disk-1
+        path: /opt/var/cache/trafficserver
+        size: 450G
+```
+
+上线后用 `/_stats` 里的 `proxy.process.cache.bytes_total` 核对容量。
+
+> ⚠️ ATS master 在提交 `8d4b7e727c`（2026-05-12）之前，缓存非空时启动会段错误（上游 #13151）。把缓存放到 PVC 之前，先确认镜像包含这个修复。
+
 ### 配置 IP 访问控制
 
 使用 `ipAllowConfig` 值配置 IP 访问控制：
@@ -375,8 +390,14 @@ persistence:
 remap 规则需引用 strategy：
 
 ```
-map http://archive.ubuntu.com/ http://archive.ubuntu.com/ @strategy=ats-cluster
+map http://ubuntu.mirrors.local/ http://archive.ubuntu.com/ubuntu/ @strategy=ats-cluster
+# 转发给 owner 的请求带的是源站 URL，owner 也要有规则能匹配它，否则返回 404，分片不生效
+map http://archive.ubuntu.com/ubuntu/ http://archive.ubuntu.com/ubuntu/
 ```
+
+**`@strategy` 只用于 `http://` 源站。** 对 `https://` 源站，ATS 会用 TLS 去连 peer 的明文端口，连接失败后把 peer 标记为下线，再直连源站时 SNI 也不对。`https://` 源站的规则不要写 `@strategy`，每个 pod 各自缓存一份。
+
+strategies 的 `use_pristine` 不能代替上面第二条规则：peer 不可用而退回直连时，发给源站的仍是改写前的主机名。
 
 ### Prometheus 监控
 
@@ -435,7 +456,8 @@ metrics:
 | `recordsConfig`         | records.yaml 核心配置（YAML格式）                                                      | 见 values.yaml                     |
 | `remapConfig`           | remap.config URL重映射规则                                                             | `""`                               |
 | `pluginConfig`          | plugin.config 插件配置                                                                 | `stats_over_http.so`               |
-| `storageConfig`         | storage.config 缓存存储配置                                                            | `/opt/var/cache/trafficserver 256M`|
+| `storageConfig`         | storage.config 缓存存储配置（ATS 10.x）                                                | `/opt/var/cache/trafficserver 256M`|
+| `storageYamlConfig`     | storage.yaml 缓存存储配置（ATS 11 起必须设置）                                         | `""`                               |
 | `ipAllowConfig`         | ip_allow.yaml IP访问控制                                                               | 见 values.yaml                     |
 | `sniConfig`             | sni.yaml SNI/TLS配置                                                                   | `""`                               |
 | `loggingConfig`         | logging.yaml 日志配置                                                                  | 见 values.yaml                     |

@@ -16,4 +16,8 @@ metadata:
 data:
   storage.config: |
     {{- .Values.storageConfig | nindent 4 }}
+  {{- if .Values.storageYamlConfig }}
+  storage.yaml: |
+    {{- include "common.tplvalues.render" (dict "value" .Values.storageYamlConfig "context" $) | nindent 4 }}
+  {{- end }}
 {{- end }}

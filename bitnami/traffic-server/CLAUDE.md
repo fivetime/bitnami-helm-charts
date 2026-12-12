@@ -81,10 +81,15 @@ clusterMode:
   hashKey: cache_key             # cache_key / url / path / path+query / hostname
 ```
 
-remap 规则要引用 strategy：
+remap 规则要引用 strategy，并加一条"源站到自身"的规则（owner 收到的是源站 URL）：
 ```
 map http://ubuntu.mirrors.cluster.local/ http://archive.ubuntu.com/ubuntu/ @strategy=ats-cluster
+map http://archive.ubuntu.com/ubuntu/ http://archive.ubuntu.com/ubuntu/
 ```
+`https://` 源站的规则不写 `@strategy`，原因见 README「高可用部署」。
+
+### ATS 11 的缓存存储
+ATS 11 只读 `storage.yaml`（`storageYamlConfig`），忽略 `storage.config`。不设时用镜像自带的 256M，且不在 PVC 上。
 
 ### Helm 升级
 ```bash
@@ -179,9 +184,6 @@ cacheConfig: |
   # 不缓存认证请求
   url_regex=/v2/token action=never-cache
   url_regex=/token action=never-cache
-  # 不缓存 401/403
-  dest_domain=. scheme=https response_code=401 action=never-cache
-  dest_domain=. scheme=https response_code=403 action=never-cache
   # 缓存镜像层 7 天
   dest_domain=registry-1.docker.io ttl-in-cache=7d
 ```

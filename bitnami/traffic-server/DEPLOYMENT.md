@@ -536,10 +536,6 @@ cacheConfig: |
   url_regex=/oauth2/token action=never-cache
   url_regex=/auth action=never-cache
 
-  # 不缓存 401/403 响应
-  dest_domain=. scheme=https response_code=401 action=never-cache
-  dest_domain=. scheme=https response_code=403 action=never-cache
-
   # 缓存镜像层和 manifest (7 天)
   dest_domain=registry-1.docker.io ttl-in-cache=7d
   dest_domain=ghcr.io ttl-in-cache=7d

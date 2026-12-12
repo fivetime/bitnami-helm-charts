@@ -706,6 +706,20 @@ pluginConfig: |
 storageConfig: |
   /opt/var/cache/trafficserver 256M
 
+## @param storageYamlConfig Apache Traffic Server storage.yaml configuration (Traffic Server 11 and later)
+## Traffic Server 11 reads storage.yaml and ignores storage.config. Leave it empty for 10.x.
+## When it is empty on 11, the server uses the 256M cache of the image, outside the persistent volume.
+## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/storage.yaml.en.html
+## e.g:
+## storageYamlConfig: |
+##   cache:
+##     spans:
+##       - name: disk-1
+##         path: /opt/var/cache/trafficserver
+##         size: 450G
+##
+storageYamlConfig: ""
+
 ## @param ipAllowConfig Apache Traffic Server ip_allow.yaml configuration
 ## This will be used for /opt/etc/trafficserver/ip_allow.yaml
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/ip_allow.yaml.en.html
@@ -785,17 +799,13 @@ cacheConfig: |
   # Do not cache authentication endpoints for container registries
   dest_domain=auth.docker.io action=never-cache
   dest_domain=token.actions.githubusercontent.com action=never-cache
-  # Do not cache 401/403 responses
-  url_regex=. response_code=401 action=never-cache
-  url_regex=. response_code=403 action=never-cache
   # Cache container manifests for shorter time (they change more often)
   url_regex=/v2/.*/manifests/ ttl-in-cache=1h
   # Cache container blobs for longer time (content-addressable, immutable)
   url_regex=/v2/.*/blobs/ ttl-in-cache=30d
-  # Cache Linux package metadata for shorter time
-  url_regex=Packages\.gz$ ttl-in-cache=1h
-  url_regex=Release$ ttl-in-cache=1h
-  url_regex=repomd\.xml$ ttl-in-cache=1h
+  # Repository indexes must match each other, so ask the origin on every use (304 when unchanged)
+  url_regex=/(InRelease|Release|Release\.gpg|repomd\.xml|repomd\.xml\.asc|APKINDEX\.tar\.gz)$ revalidate=0s
+  url_regex=/(Packages|Sources|Contents-[^/]+)(\.(gz|xz|bz2|lzma|zst))?$ revalidate=0s
   # Cache Linux packages for longer time
   url_regex=\.deb$ ttl-in-cache=30d
   url_regex=\.rpm$ ttl-in-cache=30d

@@ -244,6 +244,11 @@ spec:
             - name: storage-config
               mountPath: /opt/etc/trafficserver/storage.config
               subPath: storage.config
+            {{- if .Values.storageYamlConfig }}
+            - name: storage-config
+              mountPath: /opt/etc/trafficserver/storage.yaml
+              subPath: storage.yaml
+            {{- end }}
             - name: ip-allow-config
               mountPath: /opt/etc/trafficserver/ip_allow.yaml
               subPath: ip_allow.yaml

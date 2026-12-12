@@ -147,6 +147,8 @@ statefulset.yaml 渲染时用 `omit ... "path"` 把 path 从顶层探针配置�
 3. 启动脚本渲染 `__SELF_HOST__` → 输出到 **`/opt/var/trafficserver/strategies.yaml`**（state emptyDir 卷）
 4. `templates/records-configmap.yaml` 自动注入 `url_remap.strategies.filename: /opt/var/trafficserver/strategies.yaml` 到 records.yaml
 
+**`cache_peer_result` 必须是 `true`**：设为 `false` 时，ATS 会把 peer 的 304 原样转给没有带条件的客户端，客户端拿到空内容，`apt-get update` 随机失败（ATS 10.2.1 和 11 都能复现）。代价是非 owner 的 pod 也留一份副本。
+
 **不要把渲染产物路径改回 `/tmp/`** —— 早期版本用过 `/tmp/strategies-rendered.yaml`，已迁移到 state 卷以便：
 - 解耦 `readOnlyRootFilesystem`
 - 提高可发现性（运维进 pod 一眼能看到）

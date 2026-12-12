@@ -46,7 +46,9 @@ data:
         go_direct: true
         parent_is_proxy: true
         ignore_self_detect: true
-        cache_peer_result: false
+        # Must be true. With false, ATS passes the 304 that revalidates the copy of a peer on to
+        # clients that did not ask for one: they get an empty answer, and apt-get update fails
+        cache_peer_result: true
         scheme: http
         failover:
           ring_mode: "peering_ring"

@@ -395,6 +395,8 @@ map http://ubuntu.mirrors.local/ http://archive.ubuntu.com/ubuntu/ @strategy=ats
 map http://archive.ubuntu.com/ubuntu/ http://archive.ubuntu.com/ubuntu/
 ```
 
+每个 URL 归一个 pod（owner），只有它回源。其他 pod 会保留从 owner 取到的副本，所以热门文件会占用多份空间。
+
 **`@strategy` 只用于 `http://` 源站。** 对 `https://` 源站，ATS 会用 TLS 去连 peer 的明文端口，连接失败后把 peer 标记为下线，再直连源站时 SNI 也不对。`https://` 源站的规则不要写 `@strategy`，每个 pod 各自缓存一份。
 
 strategies 的 `use_pristine` 不能代替上面第二条规则：peer 不可用而退回直连时，发给源站的仍是改写前的主机名。

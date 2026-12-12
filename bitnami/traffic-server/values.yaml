@@ -155,8 +155,9 @@ updateStrategy:
   rollingUpdate:
     partition: 0
 ## ---- Cluster mode (consistent-hash sharding via strategies.yaml) ----
-## Enable for true HA: multiple pods each holding 1/N of cache keys.
-## A pod failure causes 1/N cold misses, not full cache loss.
+## Enable for true HA: each URL belongs to one pod, which alone fetches it from the origin.
+## The other pods keep a copy of what they get from it, so popular files are stored more than once.
+## A pod failure causes at most 1/N cold misses, not full cache loss.
 ## Each pod gets its own PVC via volumeClaimTemplates (per-pod cache).
 ## @param clusterMode.enabled Enable consistent-hash sharded cluster mode
 ## @param clusterMode.policy Strategy policy (consistent_hash|round_robin)

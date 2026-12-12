@@ -8117,6 +8117,45 @@ entries:
       licenses: Apache-2.0
     apiVersion: v2
     appVersion: 10.1.2
+    created: "2026-12-12T18:05:54.265757242Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Apache Traffic Server (ATS) is a high-performance HTTP proxy and
+      caching server that can be used as a forward proxy, reverse proxy, and CDN.
+      Ideal for building enterprise-grade caching infrastructure and mirror services.
+    digest: 5fed490841d28c979dfdc56e3e977666960383b8acad9d80533a31fc4154bf90
+    home: https://trafficserver.apache.org
+    icon: https://trafficserver.apache.org/images/ts_logo.svg
+    keywords:
+    - trafficserver
+    - ats
+    - http
+    - proxy
+    - cache
+    - cdn
+    - reverse proxy
+    - mirror
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: trafficserver
+    sources:
+    - https://github.com/apache/trafficserver
+    - https://trafficserver.apache.org/docs/
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/trafficserver-1.0.5/trafficserver-1.0.5.tgz
+    version: 1.0.5
+  - annotations:
+      images: |
+        - name: trafficserver
+          image: docker.io/trafficserver/trafficserver:latest
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 10.1.2
     created: "2026-12-12T06:22:16.396186089Z"
     dependencies:
     - name: common
@@ -9024,4 +9063,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-12T06:22:16.396341051Z"
+generated: "2026-12-12T18:05:54.265903406Z"

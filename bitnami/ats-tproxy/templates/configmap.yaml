@@ -1,0 +1,119 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- $ats := .Values.ats }}
+{{- $headless := printf "%s.%s.svc.%s" ($ats.headlessService | default (printf "%s-headless" $ats.name)) (include "atstproxy.ats.namespace" .) .Values.clusterDomain }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.names.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: entry
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+data:
+  haproxy.cfg: |
+    global
+      log stdout format raw local0 info
+      maxconn {{ .Values.haproxy.maxConnections }}
+      nbthread {{ .Values.haproxy.threads }}
+      hard-stop-after 1h
+      # tls.crt goes with tls.key
+      ssl-load-extra-del-ext
+      ssl-default-bind-options ssl-min-ver TLSv1.2
+
+    defaults
+      mode http
+      log global
+      option httplog
+      option dontlognull
+      # A Traffic Server that stops: give up early and ask the next one
+      option redispatch 1
+      retries 3
+      retry-on conn-failure empty-response
+      timeout connect 1s
+      timeout client 5m
+      timeout server 5m
+      timeout http-request 15s
+      timeout http-keep-alive 60s
+
+    resolvers cluster
+      parse-resolv-conf
+      hold valid 5s
+      hold nx 5s
+
+    frontend clients
+      bind :::80 v4v6
+      bind :::443 v4v6 ssl crt /tls/tls.crt alpn h2,http/1.1
+      {{- with .Values.haproxy.denyPaths }}
+      http-request deny if { path -i -m beg {{ join " " . }} }
+      {{- end }}
+      # Only requests without side effects are sent twice
+      http-request disable-l7-retry unless METH_GET
+      # The rules of Traffic Server know the plain name
+      http-request set-header Host %[req.hdr(host),field(1,:),lower]
+      # There is no HTTP/3 here, whatever the origin says
+      http-response del-header alt-svc
+      default_backend ats
+
+    # Each URL belongs to one Traffic Server, in all entries. Its server ID decides, so
+    # a new pod address changes nothing. A busy server hands over part of its URLs
+    backend ats
+      balance uri path-only whole
+      hash-type consistent
+      hash-balance-factor 200
+      default-server check inter 1s fall 2 rise 2 resolvers cluster init-addr libc,none
+      {{- range $i := until (int $ats.replicas) }}
+      server ats-{{ $i }} {{ $ats.name }}-{{ $i }}.{{ $headless }}:{{ $ats.port }} id {{ add $i 1 }}
+      {{- end }}
+
+    # For keepalived and the probes. No Service and no security group opens this port
+    frontend health
+      bind :::8404 v4v6
+      option dontlog-normal
+      http-request return status 200 if { path /alive }
+      monitor-uri /ats
+      monitor fail if { nbsrv(ats) lt 1 }
+  dnsmasq.conf: |
+    port=53
+    pid-file=
+    # Only the resolvers below, never the resolv.conf or hosts file of the pod
+    no-resolv
+    no-hosts
+    {{- range .Values.dnsmasq.upstreamServers }}
+    server={{ . }}
+    {{- end }}
+    cache-size={{ .Values.dnsmasq.cacheSize }}
+    local-ttl={{ .Values.dnsmasq.localTTL }}
+    # For the probes, answered without any upstream
+    local=/health.invalid/
+    host-record=health.invalid,127.0.0.1
+    # Written by sync.py, reread on SIGHUP
+    addn-hosts=/rules/hosts
+    servers-file=/rules/servers
+    {{- if .Values.dnsmasq.extraConfig }}
+    {{- include "common.tplvalues.render" (dict "value" .Values.dnsmasq.extraConfig "context" $) | nindent 4 }}
+    {{- end }}
+  {{- if and (include "atstproxy.networks.enabled" .) .Values.networkEntry.dnsCachedHostsOnly }}
+  dnsmasq-cached-hosts-only.conf: |
+    port=53
+    pid-file=
+    no-resolv
+    no-hosts
+    # No resolver, so every name that is not in the files below is refused
+    local-ttl={{ .Values.dnsmasq.localTTL }}
+    # For the probes
+    local=/health.invalid/
+    host-record=health.invalid,127.0.0.1
+    # Written by sync.py, reread on SIGHUP
+    addn-hosts=/rules/hosts
+    servers-file=/rules/servers
+  {{- end }}
+  sync.py: |
+    {{- .Files.Get "files/sync.py" | nindent 4 }}
+  check.sh: |
+    {{- .Files.Get "files/check.sh" | nindent 4 }}

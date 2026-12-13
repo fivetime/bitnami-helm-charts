@@ -1,0 +1,39 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if not .Values.tls.existingSecret }}
+{{- $certManager := .Values.tls.certManager }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "atstproxy.tlsSecretName" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: entry
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  secretName: {{ include "atstproxy.tlsSecretName" . }}
+  # No dnsNames here: sync.py adds the hosts, and Helm does not touch what it does not render
+  commonName: ATS Transparent Proxy
+  duration: {{ $certManager.duration }}
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  issuerRef:
+    {{- if $certManager.issuerRef.name }}
+    {{- toYaml $certManager.issuerRef | nindent 4 }}
+    {{- else }}
+    name: {{ include "common.names.fullname" . }}-{{ $certManager.signingCA }}
+    kind: Issuer
+    group: cert-manager.io
+    {{- end }}
+{{- end }}

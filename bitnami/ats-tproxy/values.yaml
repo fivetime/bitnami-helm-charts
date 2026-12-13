@@ -1,0 +1,809 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
+## @section Global parameters
+## Global Docker image parameters
+## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
+##
+
+## @param global.imageRegistry Global Docker image registry
+## @param global.imagePullSecrets Global Docker registry secret names as an array
+##
+global:
+  imageRegistry: ""
+  ## E.g.
+  ## imagePullSecrets:
+  ##   - myRegistryKeySecretName
+  ##
+  imagePullSecrets: []
+  ## Compatibility adaptations for Kubernetes platforms
+  ##
+  compatibility:
+    ## Compatibility adaptations for Openshift
+    ##
+    openshift:
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
+      ##
+      adaptSecurityContext: auto
+
+## @section Common parameters
+##
+
+## @param kubeVersion Override Kubernetes version
+##
+kubeVersion: ""
+## @param nameOverride String to partially override common.names.fullname
+## Set it to "ats-transparent-proxy" to upgrade a release of the former chart of that name, see README.md
+##
+nameOverride: ""
+## @param fullnameOverride String to fully override common.names.fullname
+##
+fullnameOverride: ""
+## @param namespaceOverride String to fully override common.names.namespace
+##
+namespaceOverride: ""
+## @param clusterDomain Kubernetes cluster domain name
+##
+clusterDomain: cluster.local
+## @param commonLabels Labels to add to all deployed objects
+##
+commonLabels: {}
+## @param commonAnnotations Annotations to add to all deployed objects
+##
+commonAnnotations: {}
+## @param extraDeploy Array of extra objects to deploy with the release
+##
+extraDeploy: []
+## Enable diagnostic mode in all pods
+##
+diagnosticMode:
+  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
+  ## NOTE: clients whose DNS is an entry lose all name resolution meanwhile
+  ##
+  enabled: false
+  ## @param diagnosticMode.command Command to override all containers
+  ##
+  command:
+    - sleep
+  ## @param diagnosticMode.args Args to override all containers
+  ##
+  args:
+    - infinity
+
+## @section Traffic Server parameters
+## Traffic Server is installed with the traffic-server chart. The hosts to take over are
+## read from its remap.config: every "map http://host/ https://origin/" rule.
+##
+
+ats:
+  ## @param ats.name Name of the StatefulSet of Traffic Server
+  ##
+  name: ats-trafficserver
+  ## @param ats.namespace Namespace of Traffic Server (defaults to the one of this release)
+  ##
+  namespace: ""
+  ## @param ats.replicas Number of Traffic Server pods. Each URL always goes to the same pod, so every file is stored once
+  ##
+  replicas: 3
+  ## @param ats.port HTTP port of the Traffic Server pods
+  ##
+  port: 8080
+  ## @param ats.headlessService Headless Service of Traffic Server (defaults to <ats.name>-headless)
+  ##
+  headlessService: ""
+  ## @param ats.remapConfigMap ConfigMap with remap.config (defaults to <ats.name>-remap)
+  ##
+  remapConfigMap: ""
+  ## @param ats.allowHttpOrigins Also take over hosts whose origin is http://. Clients would believe that the whole way is encrypted
+  ##
+  allowHttpOrigins: false
+  ## @param ats.settleSeconds Seconds between a change of the rules and its DNS records: Traffic Server has to load the rules first
+  ##
+  settleSeconds: 300
+
+## @section TLS parameters
+##
+
+tls:
+  ## @param tls.existingSecret Existing Secret with tls.crt and tls.key. When empty, cert-manager issues the certificate with the hosts of remap.config
+  ##
+  existingSecret: ""
+  certManager:
+    ## Existing CA issuer. Clients must trust its CA
+    ## @param tls.certManager.issuerRef.name Name of an existing CA issuer. When empty, the private root CAs below are created
+    ## @param tls.certManager.issuerRef.kind Kind of the existing issuer
+    ## @param tls.certManager.issuerRef.group API group of the existing issuer
+    ##
+    issuerRef:
+      name: ""
+      kind: ClusterIssuer
+      group: cert-manager.io
+    ## Private root CAs. All of them go into the ConfigMap <fullname>-ca-bundle, for the clients.
+    ## permittedDomains: the CA is only good for these domains and their subdomains, and for no
+    ## IP address. Hosts outside of them are not taken over. Empty: good for every website.
+    ## Never change the domains of a CA that clients trust: add a CA and follow the steps in README.md
+    ## e.g.
+    ##   - name: ca-2027
+    ##     permittedDomains: [ubuntu.com, files.pythonhosted.org]
+    ## @param tls.certManager.cas [array] Private root CAs, each with a name and its permittedDomains. By default one named "ca" that is good for every website
+    ##
+    cas:
+      - name: ca
+        permittedDomains: []
+    ## @param tls.certManager.signingCA Name of the CA that signs. Change it only after all clients trust the new one
+    ##
+    signingCA: ca
+    ## @param tls.certManager.caCommonName Common name of the CAs. Every CA but "ca" has its name appended
+    ##
+    caCommonName: "Infra Transparent Cache Root CA"
+    ## @param tls.certManager.caDuration Lifetime of the CAs
+    ##
+    caDuration: 87600h
+    ## @param tls.certManager.duration Lifetime of the server certificate (825 days, the most that macOS and iOS accept)
+    ##
+    duration: 19800h
+
+## @section Entry pod parameters
+## An entry is a pod with haproxy, dnsmasq and a program that keeps DNS and certificate in
+## step with the rules of Traffic Server. These parameters apply to the entries in Kubernetes
+## and to the ones in isolated networks. Their ports are fixed, since clients do not know
+## that they talk to a proxy: 53, 80 and 443, and 8404 for the probes
+##
+
+## Entry pods' Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+## @param podSecurityContext.enabled Enable the Security Context of the entry pods
+## @param podSecurityContext.sysctls [array] Kernel settings of the entry pods. The default one allows the ports 53, 80 and 443 without root
+##
+podSecurityContext:
+  enabled: true
+  sysctls:
+    - name: net.ipv4.ip_unprivileged_port_start
+      value: "0"
+## @param extraVolumes Extra volumes for the entry pods
+##
+extraVolumes: []
+## @param initContainers Extra init containers for the entry pods
+##
+initContainers: []
+## @param sidecars Extra containers for the entry pods. They share the process namespace
+##
+sidecars: []
+
+haproxy:
+  ## HAProxy image
+  ## ref: https://hub.docker.com/_/haproxy
+  ## @param haproxy.image.registry HAProxy image registry
+  ## @param haproxy.image.repository HAProxy image repository
+  ## @param haproxy.image.tag HAProxy image tag
+  ## @param haproxy.image.digest HAProxy image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param haproxy.image.pullPolicy HAProxy image pull policy
+  ## @param haproxy.image.pullSecrets HAProxy image pull secrets
+  ##
+  image:
+    registry: docker.io
+    repository: library/haproxy
+    tag: 3.2-alpine
+    digest: ""
+    pullPolicy: IfNotPresent
+    pullSecrets: []
+  ## @param haproxy.threads Number of threads
+  ##
+  threads: 4
+  ## @param haproxy.maxConnections Maximum number of connections of one entry
+  ##
+  maxConnections: 10000
+  ## @param haproxy.denyPaths Paths of Traffic Server that clients must not see
+  ##
+  denyPaths:
+    - /_stats
+  ## HAProxy containers' Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param haproxy.containerSecurityContext.enabled Enable the Security Context of the container
+  ## @param haproxy.containerSecurityContext.runAsUser Set runAsUser
+  ## @param haproxy.containerSecurityContext.runAsGroup Set runAsGroup
+  ## @param haproxy.containerSecurityContext.runAsNonRoot Set runAsNonRoot
+  ## @param haproxy.containerSecurityContext.privileged Set privileged
+  ## @param haproxy.containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem
+  ## @param haproxy.containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation
+  ## @param haproxy.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param haproxy.containerSecurityContext.seccompProfile.type Set seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## @param haproxy.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if haproxy.resources is set
+  ## ref: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "none"
+  ## @param haproxy.resources [object] Set container requests and limits for different resources like CPU or memory
+  ##
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  ## Probes: haproxy itself answers on port 8404
+  ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
+  ## @param haproxy.livenessProbe.enabled Enable livenessProbe
+  ## @param haproxy.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param haproxy.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param haproxy.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param haproxy.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param haproxy.livenessProbe.successThreshold Success threshold for livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param haproxy.readinessProbe.enabled Enable readinessProbe
+  ## @param haproxy.readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+  ## @param haproxy.readinessProbe.periodSeconds Period seconds for readinessProbe
+  ## @param haproxy.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+  ## @param haproxy.readinessProbe.failureThreshold Failure threshold for readinessProbe
+  ## @param haproxy.readinessProbe.successThreshold Success threshold for readinessProbe
+  ##
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param haproxy.customLivenessProbe Override default liveness probe
+  ##
+  customLivenessProbe: {}
+  ## @param haproxy.customReadinessProbe Override default readiness probe
+  ##
+  customReadinessProbe: {}
+  ## @param haproxy.extraVolumeMounts Extra volume mounts for the container
+  ##
+  extraVolumeMounts: []
+
+dnsmasq:
+  ## Dnsmasq image. It needs a shell and nslookup
+  ## @param dnsmasq.image.registry Dnsmasq image registry
+  ## @param dnsmasq.image.repository Dnsmasq image repository
+  ## @param dnsmasq.image.tag Dnsmasq image tag
+  ## @param dnsmasq.image.digest Dnsmasq image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param dnsmasq.image.pullPolicy Dnsmasq image pull policy
+  ## @param dnsmasq.image.pullSecrets Dnsmasq image pull secrets
+  ##
+  image:
+    registry: ghcr.io
+    repository: fivetime/dnsmasq
+    tag: latest
+    digest: ""
+    pullPolicy: IfNotPresent
+    pullSecrets: []
+  ## @param dnsmasq.upstreamServers Resolvers for all names that are not taken over
+  ##
+  upstreamServers:
+    - 1.1.1.1
+    - 8.8.8.8
+  ## @param dnsmasq.cacheSize Number of names in the DNS cache
+  ##
+  cacheSize: 10000
+  ## @param dnsmasq.localTTL TTL of the answers for the hosts that are taken over
+  ##
+  localTTL: 60
+  ## @param dnsmasq.extraConfig Extra lines for dnsmasq.conf, e.g. server=/corp.example/10.0.0.53
+  ##
+  extraConfig: ""
+  ## Dnsmasq containers' Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param dnsmasq.containerSecurityContext.enabled Enable the Security Context of the container
+  ## @param dnsmasq.containerSecurityContext.runAsUser Set runAsUser
+  ## @param dnsmasq.containerSecurityContext.runAsGroup Set runAsGroup
+  ## @param dnsmasq.containerSecurityContext.runAsNonRoot Set runAsNonRoot
+  ## @param dnsmasq.containerSecurityContext.privileged Set privileged
+  ## @param dnsmasq.containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem
+  ## @param dnsmasq.containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation
+  ## @param dnsmasq.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param dnsmasq.containerSecurityContext.seccompProfile.type Set seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## @param dnsmasq.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if dnsmasq.resources is set
+  ##
+  resourcesPreset: "none"
+  ## @param dnsmasq.resources [object] Set container requests and limits for different resources like CPU or memory
+  ##
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  ## Probes: a query that dnsmasq answers itself
+  ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
+  ## The startup probe waits for the certificate on the first installation
+  ## @param dnsmasq.startupProbe.enabled Enable startupProbe
+  ## @param dnsmasq.startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+  ## @param dnsmasq.startupProbe.periodSeconds Period seconds for startupProbe
+  ## @param dnsmasq.startupProbe.timeoutSeconds Timeout seconds for startupProbe
+  ## @param dnsmasq.startupProbe.failureThreshold Failure threshold for startupProbe
+  ## @param dnsmasq.startupProbe.successThreshold Success threshold for startupProbe
+  ##
+  startupProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 3
+    timeoutSeconds: 3
+    failureThreshold: 200
+    successThreshold: 1
+  ## @param dnsmasq.livenessProbe.enabled Enable livenessProbe
+  ## @param dnsmasq.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param dnsmasq.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param dnsmasq.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param dnsmasq.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param dnsmasq.livenessProbe.successThreshold Success threshold for livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param dnsmasq.readinessProbe.enabled Enable readinessProbe
+  ## @param dnsmasq.readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+  ## @param dnsmasq.readinessProbe.periodSeconds Period seconds for readinessProbe
+  ## @param dnsmasq.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+  ## @param dnsmasq.readinessProbe.failureThreshold Failure threshold for readinessProbe
+  ## @param dnsmasq.readinessProbe.successThreshold Success threshold for readinessProbe
+  ##
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param dnsmasq.customStartupProbe Override default startup probe
+  ##
+  customStartupProbe: {}
+  ## @param dnsmasq.customLivenessProbe Override default liveness probe
+  ##
+  customLivenessProbe: {}
+  ## @param dnsmasq.customReadinessProbe Override default readiness probe
+  ##
+  customReadinessProbe: {}
+  ## @param dnsmasq.extraVolumeMounts Extra volume mounts for the container
+  ##
+  extraVolumeMounts: []
+
+## The program that reads the rules of Traffic Server, requests the certificate and writes the DNS records
+##
+sync:
+  ## Python image. The controller of the isolated networks uses it too
+  ## ref: https://hub.docker.com/_/python
+  ## @param sync.image.registry Python image registry
+  ## @param sync.image.repository Python image repository
+  ## @param sync.image.tag Python image tag
+  ## @param sync.image.digest Python image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param sync.image.pullPolicy Python image pull policy
+  ## @param sync.image.pullSecrets Python image pull secrets
+  ##
+  image:
+    registry: docker.io
+    repository: library/python
+    tag: 3.14-alpine
+    digest: ""
+    pullPolicy: IfNotPresent
+    pullSecrets: []
+  ## Sync containers' Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## NOTE: it signals dnsmasq and haproxy, so the user must be the same in all three containers
+  ## @param sync.containerSecurityContext.enabled Enable the Security Context of the container
+  ## @param sync.containerSecurityContext.runAsUser Set runAsUser
+  ## @param sync.containerSecurityContext.runAsGroup Set runAsGroup
+  ## @param sync.containerSecurityContext.runAsNonRoot Set runAsNonRoot
+  ## @param sync.containerSecurityContext.privileged Set privileged
+  ## @param sync.containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem
+  ## @param sync.containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation
+  ## @param sync.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param sync.containerSecurityContext.seccompProfile.type Set seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## @param sync.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if sync.resources is set
+  ##
+  resourcesPreset: "none"
+  ## @param sync.resources [object] Set container requests and limits for different resources like CPU or memory
+  ##
+  resources:
+    requests:
+      cpu: 20m
+      memory: 48Mi
+    limits:
+      memory: 128Mi
+  ## @param sync.extraEnvVars Extra environment variables for the container
+  ##
+  extraEnvVars: []
+  ## @param sync.extraVolumeMounts Extra volume mounts for the container
+  ##
+  extraVolumeMounts: []
+
+## @section Entry parameters for Kubernetes
+## For the pods of Kubernetes and for everything that reaches its load balancer.
+## DNS, HTTP and HTTPS share one address
+##
+
+cluster:
+  ## @param cluster.enabled Deploy the entry for Kubernetes
+  ##
+  enabled: true
+  ## @param cluster.replicaCount Number of entries
+  ##
+  replicaCount: 3
+  ## @param cluster.revisionHistoryLimit Number of old ReplicaSets to retain to allow rollback
+  ##
+  revisionHistoryLimit: 10
+  ## @param cluster.minReadySeconds Seconds that a new pod must be ready before the update goes on
+  ##
+  minReadySeconds: 5
+  ## @param cluster.updateStrategy.type Update strategy type
+  ## @param cluster.updateStrategy.rollingUpdate.maxUnavailable Pods that may be missing during an update
+  ## @param cluster.updateStrategy.rollingUpdate.maxSurge Pods that may be added during an update
+  ##
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  ## @param cluster.preStopSleepSeconds Seconds that a terminating pod keeps working, until the load balancer no longer uses it
+  ##
+  preStopSleepSeconds: 20
+  ## @param cluster.terminationGracePeriodSeconds Seconds that the pods need to terminate gracefully
+  ##
+  terminationGracePeriodSeconds: 120
+  ## @param cluster.podLabels Extra labels for the pods
+  ##
+  podLabels: {}
+  ## @param cluster.podAnnotations Annotations for the pods
+  ##
+  podAnnotations: {}
+  ## @param cluster.podAffinityPreset Pod affinity preset. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`
+  ##
+  podAffinityPreset: ""
+  ## @param cluster.podAntiAffinityPreset Pod anti-affinity preset. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`
+  ##
+  podAntiAffinityPreset: soft
+  ## @param cluster.nodeAffinityPreset.type Node affinity preset type. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`
+  ## @param cluster.nodeAffinityPreset.key Node label key to match. Ignored if `cluster.affinity` is set
+  ## @param cluster.nodeAffinityPreset.values Node label values to match. Ignored if `cluster.affinity` is set
+  ##
+  nodeAffinityPreset:
+    type: ""
+    key: ""
+    values: []
+  ## @param cluster.affinity Affinity for pod assignment
+  ##
+  affinity: {}
+  ## @param cluster.nodeSelector Node labels for pod assignment
+  ##
+  nodeSelector: {}
+  ## @param cluster.tolerations Tolerations for pod assignment
+  ##
+  tolerations: []
+  ## @param cluster.topologySpreadConstraints Topology Spread Constraints for pod assignment
+  ##
+  topologySpreadConstraints: []
+  ## @param cluster.priorityClassName Priority class of the pods
+  ##
+  priorityClassName: ""
+  ## @param cluster.schedulerName Name of the scheduler (other than default)
+  ##
+  schedulerName: ""
+  service:
+    ## @param cluster.service.type Service type. The cached hosts resolve to the load balancer addresses, or to the cluster IPs for the other types
+    ##
+    type: LoadBalancer
+    ## @param cluster.service.ipFamilyPolicy IP family policy of the Service
+    ##
+    ipFamilyPolicy: PreferDualStack
+    ## @param cluster.service.clusterIP Cluster IP of the Service
+    ##
+    clusterIP: ""
+    ## @param cluster.service.loadBalancerIP Load balancer IP
+    ##
+    loadBalancerIP: ""
+    ## @param cluster.service.loadBalancerClass Load balancer class
+    ##
+    loadBalancerClass: ""
+    ## @param cluster.service.loadBalancerSourceRanges Networks that may use the load balancer. An empty list allows everyone: never do that on a public address
+    ##
+    loadBalancerSourceRanges:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - fc00::/7
+    ## @param cluster.service.externalTrafficPolicy External traffic policy
+    ##
+    externalTrafficPolicy: Cluster
+    ## @param cluster.service.labels Extra labels for the Service
+    ##
+    labels: {}
+    ## @param cluster.service.annotations Annotations for the Service
+    ##
+    annotations: {}
+  ## Pod Disruption Budget
+  ## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+  ## @param cluster.pdb.create Create a PodDisruptionBudget
+  ## @param cluster.pdb.minAvailable Minimum number or percentage of pods that must remain available
+  ## @param cluster.pdb.maxUnavailable Maximum number or percentage of pods that may be unavailable. Defaults to `1` if both are empty
+  ##
+  pdb:
+    create: true
+    minAvailable: ""
+    maxUnavailable: ""
+  ## Network Policy for the entries in Kubernetes
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+  ##
+  networkPolicy:
+    ## @param cluster.networkPolicy.enabled Create a NetworkPolicy that only opens DNS, HTTP and HTTPS
+    ##
+    enabled: false
+    ## @param cluster.networkPolicy.allowExternal Accept clients from everywhere. When false, only the namespaces below are accepted, besides the entries themselves
+    ##
+    allowExternal: true
+    ## @param cluster.networkPolicy.allowExternalEgress Allow the entries to reach every port and destination
+    ##
+    allowExternalEgress: true
+    ## @param cluster.networkPolicy.kubeAPIServerPorts [array] Ports of the Kubernetes API server, used if `cluster.networkPolicy.allowExternalEgress` is false
+    ##
+    kubeAPIServerPorts: [443, 6443, 8443]
+    ## @param cluster.networkPolicy.ingressNSMatchLabels Labels of the namespaces whose pods are accepted, used if `cluster.networkPolicy.allowExternal` is false
+    ##
+    ingressNSMatchLabels: {}
+    ## @param cluster.networkPolicy.ingressNSPodMatchLabels Labels of the accepted pods in these namespaces
+    ##
+    ingressNSPodMatchLabels: {}
+    ## @param cluster.networkPolicy.extraIngress Extra ingress rules
+    ##
+    extraIngress: []
+    ## @param cluster.networkPolicy.extraEgress Extra egress rules, used if `cluster.networkPolicy.allowExternalEgress` is false
+    ##
+    extraEgress: []
+
+## @section Entry parameters for isolated OVN networks
+## Each network gets two entries that share the VIPs with keepalived. Ports, security group
+## and addresses are created in Neutron. The result is in the ConfigMap <fullname>-networks-status
+##
+
+## @param networks Isolated networks, each with a name and the ID of the Neutron network
+## e.g.
+## networks:
+##   - name: lab
+##     network: 11111111-2222-3333-4444-555555555555
+##     atsVipV4: ""     # the cached hosts resolve to it. Empty: pick a free address
+##     atsVipV6: ""
+##     dnsVipV4: ""     # empty: same as atsVip
+##     dnsVipV6: ""
+##     mtu: ""          # empty: the one of the network
+##     delete: false    # true: remove the entries AND give the addresses back
+##
+networks: []
+
+networkEntry:
+  ## @param networkEntry.existingConfigMap Read the networks from this ConfigMap instead of the list above. Edits apply without a Helm upgrade
+  ##
+  existingConfigMap: ""
+  ## @param networkEntry.openstackSecret Secret with the OS_* variables of an account that can manage ports in these networks
+  ##
+  openstackSecret: ""
+  ## @param networkEntry.dnsCachedHostsOnly Answer only for the cached hosts and refuse every other name
+  ## Nothing is forwarded, and dnsmasq.upstreamServers and dnsmasq.extraConfig do not apply. For clients that send only these hosts here
+  ##
+  dnsCachedHostsOnly: false
+  ## @param networkEntry.bridge OVS bridge of the nodes
+  ##
+  bridge: br-int
+  ## @param networkEntry.terminationGracePeriodSeconds Seconds that the pods need to terminate gracefully
+  ##
+  terminationGracePeriodSeconds: 30
+  ## @param networkEntry.podLabels Extra labels for the pods
+  ##
+  podLabels: {}
+  ## @param networkEntry.podAnnotations Annotations for the pods
+  ##
+  podAnnotations: {}
+  ## The two entries of a network are always on different nodes
+  ## @param networkEntry.nodeAffinityPreset.type Node affinity preset type. Allowed values: `soft` or `hard`
+  ## @param networkEntry.nodeAffinityPreset.key Node label key to match
+  ## @param networkEntry.nodeAffinityPreset.values Node label values to match
+  ##
+  nodeAffinityPreset:
+    type: ""
+    key: ""
+    values: []
+  ## @param networkEntry.nodeSelector Node labels for pod assignment
+  ##
+  nodeSelector: {}
+  ## @param networkEntry.tolerations Tolerations for pod assignment
+  ##
+  tolerations: []
+  ## @param networkEntry.priorityClassName Priority class of the pods
+  ##
+  priorityClassName: ""
+  ## @param networkEntry.schedulerName Name of the scheduler (other than default)
+  ##
+  schedulerName: ""
+
+keepalived:
+  ## Keepalived image. It needs bash and timeout
+  ## @param keepalived.image.registry Keepalived image registry
+  ## @param keepalived.image.repository Keepalived image repository
+  ## @param keepalived.image.tag Keepalived image tag
+  ## @param keepalived.image.digest Keepalived image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param keepalived.image.pullPolicy Keepalived image pull policy
+  ## @param keepalived.image.pullSecrets Keepalived image pull secrets
+  ##
+  image:
+    registry: quay.io
+    repository: openstack.kolla/keepalived
+    tag: 2026.1-debian-trixie
+    digest: ""
+    pullPolicy: IfNotPresent
+    pullSecrets: []
+  ## Keepalived containers' Security Context
+  ## Root, but only with the rights to set the VIP, to send VRRP, and to start the check scripts.
+  ## Without SETGID every check fails, on both entries alike, so the VIPs never move
+  ## @param keepalived.containerSecurityContext.enabled Enable the Security Context of the container
+  ## @param keepalived.containerSecurityContext.runAsUser Set runAsUser
+  ## @param keepalived.containerSecurityContext.privileged Set privileged
+  ## @param keepalived.containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation
+  ## @param keepalived.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param keepalived.containerSecurityContext.capabilities.add List of capabilities to be added
+  ## @param keepalived.containerSecurityContext.seccompProfile.type Set seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    runAsUser: 0
+    privileged: false
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+      add: ["NET_ADMIN", "NET_RAW", "SETGID"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## @param keepalived.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if keepalived.resources is set
+  ##
+  resourcesPreset: "none"
+  ## @param keepalived.resources [object] Set container requests and limits for different resources like CPU or memory. The one of the OVS bridge is added
+  ##
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+## The program that creates the ports and the entries. It is not in the data path, and its image is sync.image
+##
+controller:
+  ## @param controller.interval Seconds between two checks of the networks
+  ##
+  interval: 30
+  ## Controller containers' Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param controller.containerSecurityContext.enabled Enable the Security Context of the container
+  ## @param controller.containerSecurityContext.runAsUser Set runAsUser
+  ## @param controller.containerSecurityContext.runAsGroup Set runAsGroup
+  ## @param controller.containerSecurityContext.runAsNonRoot Set runAsNonRoot
+  ## @param controller.containerSecurityContext.privileged Set privileged
+  ## @param controller.containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem
+  ## @param controller.containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation
+  ## @param controller.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param controller.containerSecurityContext.seccompProfile.type Set seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## @param controller.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if controller.resources is set
+  ##
+  resourcesPreset: "none"
+  ## @param controller.resources [object] Set container requests and limits for different resources like CPU or memory
+  ##
+  resources:
+    requests:
+      cpu: 20m
+      memory: 48Mi
+    limits:
+      memory: 128Mi
+  ## @param controller.extraEnvVars Extra environment variables for the container
+  ##
+  extraEnvVars: []
+  ## @param controller.podLabels Extra labels for the pod
+  ##
+  podLabels: {}
+  ## @param controller.podAnnotations Annotations for the pod
+  ##
+  podAnnotations: {}
+  ## @param controller.affinity Affinity for pod assignment
+  ##
+  affinity: {}
+  ## @param controller.nodeSelector Node labels for pod assignment
+  ##
+  nodeSelector: {}
+  ## @param controller.tolerations Tolerations for pod assignment
+  ##
+  tolerations: []
+  ## @param controller.priorityClassName Priority class of the pod
+  ##
+  priorityClassName: ""
+  ## ServiceAccount of the controller
+  ## @param controller.serviceAccount.create Create a ServiceAccount
+  ## @param controller.serviceAccount.name Name of the ServiceAccount (defaults to <fullname>-controller)
+  ## @param controller.serviceAccount.annotations Annotations for the ServiceAccount
+  ## @param controller.serviceAccount.automountServiceAccountToken Mount the token in every pod. The controller does not need it
+  ##
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+    automountServiceAccountToken: false
+
+## @section Other parameters
+##
+
+## ServiceAccount of the entry pods. Only the sync container gets its token
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
+## @param serviceAccount.create Create a ServiceAccount for the entry pods
+## @param serviceAccount.name Name of the ServiceAccount (defaults to <fullname>)
+## @param serviceAccount.annotations Annotations for the ServiceAccount
+## @param serviceAccount.automountServiceAccountToken Mount the token in every container. The entries do not need it
+##
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+## @param rbac.create Create the Roles and RoleBindings, one pair of them in the namespace of Traffic Server
+##
+rbac:
+  create: true

@@ -1,0 +1,60 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+CHART NAME: {{ .Chart.Name }}
+CHART VERSION: {{ .Chart.Version }}
+APP VERSION: {{ .Chart.AppVersion }}
+
+{{- $namespace := include "common.names.namespace" . }}
+{{- $fullname := include "common.names.fullname" . }}
+
+{{- if .Values.diagnosticMode.enabled }}
+The chart has been deployed in diagnostic mode. All probes have been disabled and the command has been overwritten with:
+
+  command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 4 }}
+  args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 4 }}
+
+No entry answers DNS, HTTP or HTTPS until it is disabled. Get the list of pods by executing:
+
+  kubectl get pods --namespace {{ $namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+
+{{- else }}
+
+Clients need two things: the DNS below, and the CA of the certificate.
+
+{{- if .Values.cluster.enabled }}
+
+DNS for Kubernetes and everything that reaches its load balancer:
+
+  kubectl get service --namespace {{ $namespace }} {{ $fullname }}
+{{- end }}
+
+{{- if include "atstproxy.networks.enabled" . }}
+
+Addresses in the isolated networks:
+
+  kubectl get configmap --namespace {{ $namespace }} {{ $fullname }}-networks-status -o yaml
+{{- end }}
+
+{{- if not .Values.tls.existingSecret }}
+
+CA:
+{{ if include "atstproxy.ownCA" . }}
+  kubectl get configmap --namespace {{ $namespace }} {{ include "atstproxy.caBundleName" . }} -o jsonpath='{.data.ca\.crt}'
+{{- else }}
+  kubectl get secret --namespace {{ $namespace }} {{ include "atstproxy.tlsSecretName" . }} -o jsonpath='{.data.ca\.crt}' | base64 -d
+{{- end }}
+{{- end }}
+
+Hosts that are taken over, and the reason if one is not:
+
+  kubectl logs --namespace {{ $namespace }} -l app.kubernetes.io/instance={{ .Release.Name }},ats-tproxy/serves=hosts -c sync
+{{- end }}
+
+{{- include "common.warnings.rollingTag" .Values.haproxy.image }}
+{{- include "common.warnings.rollingTag" .Values.dnsmasq.image }}
+{{- include "common.warnings.rollingTag" .Values.sync.image }}
+{{- include "common.warnings.rollingTag" .Values.keepalived.image }}
+{{- include "atstproxy.validateValues" . }}

@@ -1,0 +1,29 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.cluster.enabled }}
+apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
+kind: Deployment
+metadata:
+  name: {{ include "common.names.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: entry
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ .Values.cluster.replicaCount }}
+  revisionHistoryLimit: {{ .Values.cluster.revisionHistoryLimit }}
+  {{- if .Values.cluster.updateStrategy }}
+  strategy: {{- toYaml .Values.cluster.updateStrategy | nindent 4 }}
+  {{- end }}
+  minReadySeconds: {{ .Values.cluster.minReadySeconds }}
+  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.cluster.podLabels .Values.commonLabels) "context" .) }}
+  selector:
+    matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 6 }}
+      app.kubernetes.io/component: entry
+  template: {{- include "atstproxy.entry" (dict "isolated" false "context" $) | nindent 4 }}
+{{- end }}

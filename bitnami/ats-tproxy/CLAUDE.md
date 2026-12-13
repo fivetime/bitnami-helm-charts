@@ -1,0 +1,41 @@
+# ATS Transparent Proxy Helm Chart
+
+Bitnami 风格的 chart，给 Apache Traffic Server 加一层透明 HTTPS 入口。用法见 README.md，这里只写开发时要知道的。
+
+ATS 本身由 `../traffic-server` 部署，那个 chart 只管缓存，不要把 DNS、证书、haproxy 放进去。
+
+## 文件
+
+| 文件 | 作用 |
+|---|---|
+| `files/sync.py` | 每个入口里运行：规则 → 证书 → DNS |
+| `files/networks.py` | 编排程序：网络 ID → Neutron 端口和入口 Pod |
+| `files/check.sh` | keepalived 的健康检查 |
+| `templates/_entry-pod.tpl` | 入口 Pod，K8s 和隔离网络共用 |
+| `templates/cluster/` | K8s 入口 |
+| `templates/controller/` | 隔离网络的编排程序。`configmap.yaml` 把入口 Pod 渲染成带占位符的 JSON，由 `networks.py` 填写 |
+
+## 检查
+
+```bash
+helm dependency update .
+helm lint --strict .
+python3 -B -m unittest discover tests
+npx @bitnami/readme-generator-for-helm -v values.yaml -r README.md   # 改了 values.yaml 的参数或注释之后
+```
+
+`values.yaml` 只能用 ASCII（CI 会检查）。README 的参数表是生成的，不要手改。
+
+## 容易改错的地方
+
+- keepalived 容器必须有 `SETGID`，否则检查脚本全部启动失败，两个入口一样"坏"，永远不切换。
+- 健康检查必须等真实应答，只看端口能否连接发现不了卡死的进程。
+- haproxy 按服务器 `id` 做哈希，所有入口算出的结果相同，ATS Pod 换 IP 也不变。不要改成 `server-template`。
+- 证书里只要有一个域名超出 CA 的限制，客户端就会拒绝整张证书，所以 `sync.py` 先过滤再申请。
+- 每份 CA 有自己的服务器证书。共用一份的话，切换的瞬间旧 Pod 也会换上新证书。
+- 新 Pod 要等自己的证书有效才应答 DNS，否则会把公网地址发给客户端。
+- `Certificate` 故意不写 `dnsNames`，由 `sync.py` 写入，Helm 升级不会覆盖。
+- 线上的 release 靠 `nameOverride` 保持旧名字。改名字、selector 或 CA 的 Secret 名之前，先确认升级路径：selector 不能改，CA 换了客户端就不信任。
+- 端口 53、80、443、8404 写死在模板、`check.sh` 和 `networks.py` 的安全组里。客户端不知道有代理，所以不做成参数。
+- `podAntiAffinity` 在隔离网络里必须是硬性的，两个入口在同一节点就没有高可用。
+- 仓库是公开的，推送到 `main` 会自动发布。示例里不要写真实的网络 ID、地址和内部名称。

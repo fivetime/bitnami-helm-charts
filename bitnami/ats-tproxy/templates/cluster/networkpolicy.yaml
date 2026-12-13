@@ -1,0 +1,85 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.cluster.enabled .Values.cluster.networkPolicy.enabled }}
+{{- $policy := .Values.cluster.networkPolicy }}
+kind: NetworkPolicy
+apiVersion: {{ include "common.capabilities.networkPolicy.apiVersion" . }}
+metadata:
+  name: {{ include "common.names.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: entry
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.cluster.podLabels .Values.commonLabels) "context" .) }}
+  podSelector:
+    matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 6 }}
+      app.kubernetes.io/component: entry
+  policyTypes:
+    - Ingress
+    - Egress
+  {{- if $policy.allowExternalEgress }}
+  egress:
+    - {}
+  {{- else }}
+  egress:
+    # Resolvers
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Kubernetes API server
+    - ports:
+        {{- range $policy.kubeAPIServerPorts }}
+        - port: {{ . }}
+        {{- end }}
+    # Traffic Server
+    - ports:
+        - port: {{ .Values.ats.port }}
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ include "atstproxy.ats.namespace" . }}
+    # Other entries, to check their certificates
+    - ports:
+        - port: 443
+      to:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 14 }}
+              ats-tproxy/serves: hosts
+    {{- if $policy.extraEgress }}
+    {{- include "common.tplvalues.render" (dict "value" $policy.extraEgress "context" $) | nindent 4 }}
+    {{- end }}
+  {{- end }}
+  ingress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+        - port: 80
+        - port: 443
+      {{- if not $policy.allowExternal }}
+      from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 14 }}
+              ats-tproxy/serves: hosts
+        {{- if $policy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- toYaml $policy.ingressNSMatchLabels | nindent 14 }}
+          {{- if $policy.ingressNSPodMatchLabels }}
+          podSelector:
+            matchLabels: {{- toYaml $policy.ingressNSPodMatchLabels | nindent 14 }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- if $policy.extraIngress }}
+    {{- include "common.tplvalues.render" (dict "value" $policy.extraIngress "context" $) | nindent 4 }}
+    {{- end }}
+{{- end }}

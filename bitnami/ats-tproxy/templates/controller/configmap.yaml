@@ -1,0 +1,31 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if include "atstproxy.networks.enabled" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.names.fullname" . }}-controller
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: controller
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+data:
+  networks.py: |
+    {{- .Files.Get "files/networks.py" | nindent 4 }}
+  {{- /* One Deployment for each entry. networks.py fills in the placeholders */}}
+  {{- $pod := include "atstproxy.entry" (dict "isolated" true "context" $) | fromYaml }}
+  {{- if hasKey $pod "Error" }}
+  {{- fail (printf "the pod template of the isolated networks is not valid YAML: %s" $pod.Error) }}
+  {{- end }}
+  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.networkEntry.podLabels .Values.commonLabels) "context" .) }}
+  {{- $selector := include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | fromYaml }}
+  {{- $selector = merge (dict "ats-networks/network" "__NETWORK__" "ats-networks/slot" "__SLOT__") $selector }}
+  {{- $_ := set $pod.metadata "labels" (merge $pod.metadata.labels $selector) }}
+  entry.json: |
+    {{ dict "spec" (dict "replicas" 1 "strategy" (dict "type" "Recreate") "minReadySeconds" 10 "selector" (dict "matchLabels" $selector) "template" $pod) | toJson }}
+{{- end }}

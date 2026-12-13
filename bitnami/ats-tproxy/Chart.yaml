@@ -1,0 +1,45 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
+annotations:
+  images: |
+    - name: haproxy
+      image: docker.io/library/haproxy:3.2-alpine
+    - name: dnsmasq
+      image: ghcr.io/fivetime/dnsmasq:latest
+    - name: python
+      image: docker.io/library/python:3.14-alpine
+    - name: keepalived
+      image: quay.io/openstack.kolla/keepalived:2026.1-debian-trixie
+  licenses: Apache-2.0
+apiVersion: v2
+appVersion: 0.3.0
+dependencies:
+- name: common
+  repository: file://../common
+  tags:
+  - bitnami-common
+  version: 2.x.x
+description: Transparent HTTPS cache in front of Apache Traffic Server. Machines keep using
+  their usual download URLs. A split DNS and a private CA send the chosen hosts to the cache,
+  for Kubernetes and for isolated OVN networks.
+home: https://trafficserver.apache.org
+icon: https://trafficserver.apache.org/images/ts_logo.svg
+keywords:
+- trafficserver
+- ats
+- transparent proxy
+- https
+- cache
+- dns
+- haproxy
+- dnsmasq
+- openstack
+maintainers:
+- name: Broadcom, Inc. All Rights Reserved.
+  url: https://github.com/bitnami/charts
+name: ats-tproxy
+sources:
+- https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ats-tproxy
+- https://github.com/apache/trafficserver
+version: 0.3.0

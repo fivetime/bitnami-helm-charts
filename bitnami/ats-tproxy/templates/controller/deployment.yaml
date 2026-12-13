@@ -1,0 +1,94 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if include "atstproxy.networks.enabled" . }}
+{{- $fullname := include "common.names.fullname" . }}
+apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
+kind: Deployment
+metadata:
+  name: {{ include "common.names.fullname" . }}-controller
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: controller
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: 1
+  # Never two at a time
+  strategy:
+    type: Recreate
+  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.controller.podLabels .Values.commonLabels) "context" .) }}
+  selector:
+    matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 6 }}
+      app.kubernetes.io/component: controller
+  template:
+    metadata:
+      labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" $) | nindent 8 }}
+        app.kubernetes.io/component: controller
+      annotations:
+        # networks.py reads the template of the entries on every pass, but itself only once
+        checksum/program: {{ .Files.Get "files/networks.py" | sha256sum }}
+        {{- if .Values.controller.podAnnotations }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.controller.podAnnotations "context" $) | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "common.images.renderPullSecrets" (dict "images" (list .Values.sync.image) "context" $) | nindent 6 }}
+      serviceAccountName: {{ include "atstproxy.controller.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- if .Values.controller.affinity }}
+      affinity: {{- include "common.tplvalues.render" (dict "value" .Values.controller.affinity "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.nodeSelector }}
+      nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.controller.nodeSelector "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.tolerations }}
+      tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.controller.tolerations "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.priorityClassName }}
+      priorityClassName: {{ .Values.controller.priorityClassName | quote }}
+      {{- end }}
+      containers:
+        - name: controller
+          {{- include "atstproxy.container" (dict "container" .Values.controller "image" .Values.sync.image "context" $) | nindent 10 }}
+          {{- if .Values.diagnosticMode.enabled }}
+          {{- include "atstproxy.diagnosticCommand" . | nindent 10 }}
+          {{- else }}
+          command: ["python3", "/etc/ats-networks/networks.py"]
+          {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.networkEntry.openstackSecret "context" $) }}
+          env:
+            - name: NAMESPACE
+              value: {{ include "common.names.namespace" . | quote }}
+            - name: RELEASE
+              value: {{ $fullname | quote }}
+            - name: NETWORKS_CONFIGMAP
+              value: {{ include "atstproxy.networks.configMapName" . | quote }}
+            - name: STATUS_CONFIGMAP
+              value: {{ printf "%s-networks-status" $fullname | quote }}
+            - name: OWNER_DEPLOYMENT
+              value: {{ printf "%s-controller" $fullname | quote }}
+            - name: BRIDGE
+              value: {{ .Values.networkEntry.bridge | quote }}
+            - name: INTERVAL
+              value: {{ .Values.controller.interval | quote }}
+            {{- if .Values.controller.extraEnvVars }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.controller.extraEnvVars "context" $) | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/ats-networks
+              readOnly: true
+            - name: api-access
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-controller
+        {{- include "atstproxy.apiAccess" . | nindent 8 }}
+{{- end }}

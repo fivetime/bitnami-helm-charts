@@ -1,0 +1,73 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- /* The private root CAs, and an issuer for each of them */}}
+{{- if include "atstproxy.ownCA" . }}
+{{- $fullname := include "common.names.fullname" . }}
+{{- $certManager := .Values.tls.certManager }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-selfsigned
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: ca
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  selfSigned: {}
+{{- range $ca := $certManager.cas }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}-{{ $ca.name }}
+  namespace: {{ include "common.names.namespace" $ | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" $.Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: ca
+  {{- if $.Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" $.Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  isCA: true
+  # Clients tell the CAs apart by this name
+  commonName: {{ ternary $certManager.caCommonName (printf "%s %s" $certManager.caCommonName $ca.name) (eq $ca.name "ca") | quote }}
+  secretName: {{ $fullname }}-{{ $ca.name }}
+  {{- if $ca.permittedDomains }}
+  nameConstraints:
+    critical: true
+    permitted:
+      dnsDomains: {{- toYaml $ca.permittedDomains | nindent 8 }}
+    # A list of domains alone says nothing about certificates for IP addresses
+    excluded:
+      ipRanges: ["0.0.0.0/0", "::/0"]
+  {{- end }}
+  duration: {{ $certManager.caDuration }}
+  privateKey:
+    algorithm: RSA
+    size: 4096
+    # Clients trust this key, so a renewal must not replace it
+    rotationPolicy: Never
+  issuerRef:
+    name: {{ $fullname }}-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-{{ $ca.name }}
+  namespace: {{ include "common.names.namespace" $ | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" $.Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: ca
+  {{- if $.Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" $.Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  ca:
+    secretName: {{ $fullname }}-{{ $ca.name }}
+{{- end }}
+{{- end }}

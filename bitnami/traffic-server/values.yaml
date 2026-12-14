@@ -634,28 +634,45 @@ remapConfig: |
   # Linux Distribution Mirrors
   ##############################################
 
+  # The ats-mirrors chart expects these rules
+
   # Ubuntu
-  map http://ubuntu.mirrors.local/ http://archive.ubuntu.com/ubuntu/
-  map http://ubuntu-security.mirrors.local/ http://security.ubuntu.com/ubuntu/
+  map http://ubuntu.mirrors.local/ https://archive.ubuntu.com/ubuntu/
+  map http://ubuntu-security.mirrors.local/ https://security.ubuntu.com/ubuntu/
+  map http://ubuntu-ports.mirrors.local/ http://ports.ubuntu.com/ubuntu-ports/
+  map http://ubuntu-old-releases.mirrors.local/ https://old-releases.ubuntu.com/ubuntu/
 
   # Debian
-  map http://debian.mirrors.local/ http://deb.debian.org/debian/
-  map http://debian-security.mirrors.local/ http://deb.debian.org/debian-security/
+  map http://debian.mirrors.local/ https://deb.debian.org/debian/
+  map http://debian-security.mirrors.local/ https://deb.debian.org/debian-security/
+  map http://debian-archive.mirrors.local/ https://archive.debian.org/debian/
+  map http://debian-security-archive.mirrors.local/ https://archive.debian.org/debian-security/
 
   # CentOS Stream
-  map http://centos.mirrors.local/ http://mirror.stream.centos.org/
+  map http://centos-stream.mirrors.local/ https://mirror.stream.centos.org/
+  map http://centos-vault.mirrors.local/ https://vault.centos.org/
+  map http://centos.mirrors.local/ https://mirror.stream.centos.org/
 
   # Rocky Linux
-  map http://rocky.mirrors.local/ http://download.rockylinux.org/pub/rocky/
+  map http://rocky.mirrors.local/ https://download.rockylinux.org/pub/rocky/
+  map http://rocky-vault.mirrors.local/ https://download.rockylinux.org/vault/rocky/
 
   # AlmaLinux
-  map http://alma.mirrors.local/ http://repo.almalinux.org/almalinux/
+  map http://alma.mirrors.local/ https://repo.almalinux.org/almalinux/
+  map http://alma-vault.mirrors.local/ https://vault.almalinux.org/
+
+  # Oracle Linux
+  map http://oracle.mirrors.local/ https://yum.oracle.com/
 
   # Fedora
-  map http://fedora.mirrors.local/ http://download.fedoraproject.org/pub/fedora/linux/
+  map http://fedora-archive.mirrors.local/ https://archives.fedoraproject.org/pub/archive/fedora/
+  map http://fedora.mirrors.local/linux/ https://dl.fedoraproject.org/pub/fedora/linux/
+  # Without linux/ in the path, as in former versions of this chart
+  map http://fedora.mirrors.local/ https://dl.fedoraproject.org/pub/fedora/linux/
 
   # EPEL
-  map http://epel.mirrors.local/ http://download.fedoraproject.org/pub/epel/
+  map http://epel.mirrors.local/ https://dl.fedoraproject.org/pub/epel/
+  map http://epel-archive.mirrors.local/ https://archives.fedoraproject.org/pub/archive/epel/
 
   # Arch Linux
   map http://arch.mirrors.local/ http://geo.mirror.pkgbuild.com/
@@ -664,7 +681,7 @@ remapConfig: |
   map http://opensuse.mirrors.local/ http://download.opensuse.org/
 
   # Alpine Linux
-  map http://alpine.mirrors.local/ http://dl-cdn.alpinelinux.org/alpine/
+  map http://alpine.mirrors.local/ https://dl-cdn.alpinelinux.org/alpine/
 
   ##############################################
   # Container Registries

@@ -872,6 +872,14 @@ cat /opt/etc/trafficserver/remap.d/remap.config  # 注意：remap 改为目录�
 
 ## 升级
 
+### 升级到 1.0.6
+
+默认的 `remapConfig` 和 `ats-mirrors` chart 对齐。自己设了 `remapConfig` 或 `existingRemapConfigmap` 的不受影响。
+
+- 源站改用 HTTPS；新增 `centos-stream`、`oracle`、`ubuntu-ports`、`epel-archive` 和各发行版的归档仓库。
+- 原有的主机名和路径都还能用。`fedora.mirrors.local` 下多了一种写法：`/linux/releases/...` 和原来的 `/releases/...` 指向同一个文件。
+- 换了源站地址，已缓存的文件会重新下载一次。
+
 ### 升级到新版本
 
 ```bash

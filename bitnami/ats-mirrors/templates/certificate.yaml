@@ -1,0 +1,32 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.tls.enabled (not .Values.tls.existingSecret) }}
+{{- $certManager := .Values.tls.certManager }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "atsmirrors.tlsSecretName" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: mirror
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  secretName: {{ include "atsmirrors.tlsSecretName" . }}
+  dnsNames: {{- toYaml .Values.hostnames | nindent 4 }}
+  {{- if $certManager.duration }}
+  duration: {{ $certManager.duration }}
+  {{- end }}
+  {{- if $certManager.renewBefore }}
+  renewBefore: {{ $certManager.renewBefore }}
+  {{- end }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef: {{- toYaml $certManager.issuerRef | nindent 4 }}
+{{- end }}

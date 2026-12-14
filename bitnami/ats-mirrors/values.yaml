@@ -1,0 +1,522 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
+## @section Global parameters
+## Global Docker image parameters
+## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
+##
+
+## @param global.imageRegistry Global Docker image registry
+## @param global.imagePullSecrets Global Docker registry secret names as an array
+##
+global:
+  imageRegistry: ""
+  ## E.g.
+  ## imagePullSecrets:
+  ##   - myRegistryKeySecretName
+  ##
+  imagePullSecrets: []
+  ## Compatibility adaptations for Kubernetes platforms
+  ##
+  compatibility:
+    ## Compatibility adaptations for Openshift
+    ##
+    openshift:
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
+      ##
+      adaptSecurityContext: auto
+
+## @section Common parameters
+##
+
+## @param kubeVersion Override Kubernetes version
+##
+kubeVersion: ""
+## @param nameOverride String to partially override common.names.fullname
+##
+nameOverride: ""
+## @param fullnameOverride String to fully override common.names.fullname
+##
+fullnameOverride: ""
+## @param namespaceOverride String to fully override common.names.namespace
+##
+namespaceOverride: ""
+## @param clusterDomain Kubernetes cluster domain name
+##
+clusterDomain: cluster.local
+## @param commonLabels Labels to add to all deployed objects
+##
+commonLabels: {}
+## @param commonAnnotations Annotations to add to all deployed objects
+##
+commonAnnotations: {}
+## @param extraDeploy Array of extra objects to deploy with the release
+##
+extraDeploy: []
+## Enable diagnostic mode in all pods
+##
+diagnosticMode:
+  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
+  ## NOTE: the mirror does not answer meanwhile
+  ##
+  enabled: false
+  ## @param diagnosticMode.command Command to override all containers
+  ##
+  command:
+    - sleep
+  ## @param diagnosticMode.args Args to override all containers
+  ##
+  args:
+    - infinity
+
+## @section Mirror parameters
+## http(s)://<hostname>/<repository>/... is fetched through Traffic Server
+##
+
+## @param hostnames Names of the mirror. Other names are refused. An empty list accepts every name
+## e.g.
+## hostnames:
+##   - mirrors.example.com
+##
+hostnames: []
+## The repositories, by the first part of their path. Each one needs a rule in the remap.config of
+## Traffic Server. "helm get notes" prints all of them, ready to be copied.
+##   origin:    where Traffic Server fetches the files, with the final slash. Also used to lead
+##              redirects of the origin back to the mirror
+##   host:      host name in the rule of Traffic Server (defaults to <repository><ats.hostSuffix>)
+##   redirects: other addresses of the same files that the origin redirects to
+##   probe:     a file that exists for long. "helm test" expects it, without a redirect
+##   enabled:   false removes a repository from the list
+## The first path of the origin belongs to the mirror as well: /ubuntu/dists/... is
+## <origin of ubuntu>dists/...
+## @param repositories [object] Repositories of the mirror: name, and its origin, host, redirects, probe and enabled
+##
+repositories:
+  ubuntu:
+    origin: https://archive.ubuntu.com/ubuntu/
+    probe: dists/noble/InRelease
+  ubuntu-security:
+    origin: https://security.ubuntu.com/ubuntu/
+    probe: dists/noble-security/InRelease
+  ## No HTTPS there
+  ##
+  ubuntu-ports:
+    origin: http://ports.ubuntu.com/ubuntu-ports/
+    probe: dists/noble/InRelease
+  debian:
+    origin: https://deb.debian.org/debian/
+    probe: dists/stable/InRelease
+    redirects:
+      - http://ftp.debian.org/debian/
+  debian-security:
+    origin: https://deb.debian.org/debian-security/
+    probe: dists/stable-security/InRelease
+    redirects:
+      - http://security.debian.org/debian-security/
+  rocky:
+    origin: https://download.rockylinux.org/pub/rocky/
+    probe: 10/BaseOS/x86_64/os/repodata/repomd.xml
+  alma:
+    origin: https://repo.almalinux.org/almalinux/
+    probe: 10/BaseOS/x86_64/os/repodata/repomd.xml
+  centos-stream:
+    origin: https://mirror.stream.centos.org/
+    probe: 10-stream/BaseOS/x86_64/os/repodata/repomd.xml
+  fedora:
+    origin: https://dl.fedoraproject.org/pub/fedora/
+    probe: linux/development/rawhide/Everything/x86_64/os/repodata/repomd.xml
+  epel:
+    origin: https://dl.fedoraproject.org/pub/epel/
+    probe: 10/Everything/x86_64/repodata/repomd.xml
+  oracle:
+    origin: https://yum.oracle.com/
+    probe: repo/OracleLinux/OL9/baseos/latest/x86_64/repodata/repomd.xml
+  alpine:
+    origin: https://dl-cdn.alpinelinux.org/alpine/
+    probe: latest-stable/main/x86_64/APKINDEX.tar.gz
+  ## Releases that are no longer maintained. Each archive is a repository of its own, because
+  ## its directories differ from the ones of the maintained releases
+  ##
+  ubuntu-old-releases:
+    origin: https://old-releases.ubuntu.com/ubuntu/
+    probe: dists/mantic/InRelease
+  debian-archive:
+    origin: https://archive.debian.org/debian/
+    probe: dists/buster/InRelease
+  debian-security-archive:
+    origin: https://archive.debian.org/debian-security/
+    probe: dists/buster/updates/InRelease
+  centos-vault:
+    origin: https://vault.centos.org/
+    probe: 7.9.2009/os/x86_64/repodata/repomd.xml
+  rocky-vault:
+    origin: https://download.rockylinux.org/vault/rocky/
+    probe: 9.3/BaseOS/x86_64/os/repodata/repomd.xml
+  alma-vault:
+    origin: https://vault.almalinux.org/
+    probe: 9.3/BaseOS/x86_64/os/repodata/repomd.xml
+  fedora-archive:
+    origin: https://archives.fedoraproject.org/pub/archive/fedora/
+    probe: linux/releases/38/Everything/x86_64/os/repodata/repomd.xml
+  epel-archive:
+    origin: https://archives.fedoraproject.org/pub/archive/epel/
+    probe: 7/x86_64/repodata/repomd.xml
+## Page at / with the list of the repositories
+## @param indexPage.enabled Serve a page at /
+## @param indexPage.title Title of the page
+## @param indexPage.content HTML of the page instead of the built-in one
+##
+indexPage:
+  enabled: true
+  title: Package mirror
+  content: ""
+
+## Limits for clients, for a mirror that strangers can reach. The address of the client must
+## arrive here for them: see service.externalTrafficPolicy and realIP
+##
+limits:
+  ## @param limits.trustedNetworks Networks without any limit, e.g. the own data center
+  ##
+  trustedNetworks: []
+  ## @param limits.connectionsPerClient Downloads that one address may have at a time, in one pod. 0 is no limit
+  ##
+  connectionsPerClient: 128
+  ## @param limits.connectionsTotal Downloads that all addresses together may have at a time, in one pod. 0 is no limit
+  ##
+  connectionsTotal: 0
+  ## @param limits.ratePerConnection Bytes per second for one download, e.g. 10m. 0 is no limit. Multiplied by connectionsTotal it is the most that a pod sends
+  ##
+  ratePerConnection: "0"
+## The address of the client when there is a proxy in front, like an ingress controller or a CDN
+## @param realIP.trustedProxies Networks of the proxies whose header is believed
+## @param realIP.header Header with the address of the client
+##
+realIP:
+  trustedProxies: []
+  header: X-Forwarded-For
+
+## @section Traffic Server parameters
+## Traffic Server is installed with the traffic-server chart
+##
+
+ats:
+  ## @param ats.name Name of the StatefulSet of Traffic Server
+  ##
+  name: ats-trafficserver
+  ## @param ats.namespace Namespace of Traffic Server (defaults to the one of this release)
+  ##
+  namespace: ""
+  ## @param ats.replicas Number of Traffic Server pods, the same as replicaCount there. Each URL always goes to the same pod, so every file is stored once
+  ##
+  replicas: 1
+  ## @param ats.port HTTP port of the Traffic Server pods
+  ##
+  port: 8080
+  ## @param ats.headlessService Headless Service of Traffic Server (defaults to <ats.name>-headless)
+  ##
+  headlessService: ""
+  ## @param ats.hostSuffix Appended to the name of a repository for the host name in its rule
+  ##
+  hostSuffix: .mirrors.local
+  ## @param ats.denyPaths Paths of Traffic Server itself that clients must not see. Its plugins answer them for every host
+  ##
+  denyPaths:
+    - /_stats
+
+## @section TLS parameters
+## HTTP always works, also while there is no certificate yet. A renewed certificate needs no restart
+##
+
+tls:
+  ## @param tls.enabled Serve HTTPS as well
+  ##
+  enabled: false
+  ## @param tls.existingSecret Existing Secret with tls.crt and tls.key. When empty, cert-manager issues the certificate
+  ##
+  existingSecret: ""
+  certManager:
+    ## Machines must trust the issuer. With a public one they need nothing
+    ## @param tls.certManager.issuerRef.name Name of the issuer
+    ## @param tls.certManager.issuerRef.kind Kind of the issuer
+    ## @param tls.certManager.issuerRef.group API group of the issuer
+    ##
+    issuerRef:
+      name: ""
+      kind: ClusterIssuer
+      group: cert-manager.io
+    ## @param tls.certManager.duration Lifetime of the certificate (defaults to the one of the issuer)
+    ##
+    duration: ""
+    ## @param tls.certManager.renewBefore Time before the end at which it is renewed (defaults to the one of cert-manager)
+    ##
+    renewBefore: ""
+
+## @section NGINX parameters
+##
+
+nginx:
+  ## NGINX image. 1.27.4 or later, with a shell and awk
+  ## ref: https://hub.docker.com/r/nginxinc/nginx-unprivileged
+  ## @param nginx.image.registry NGINX image registry
+  ## @param nginx.image.repository NGINX image repository
+  ## @param nginx.image.tag NGINX image tag
+  ## @param nginx.image.digest NGINX image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param nginx.image.pullPolicy NGINX image pull policy
+  ## @param nginx.image.pullSecrets NGINX image pull secrets
+  ##
+  image:
+    registry: docker.io
+    repository: nginxinc/nginx-unprivileged
+    tag: 1.30.6-alpine
+    digest: ""
+    pullPolicy: IfNotPresent
+    pullSecrets: []
+  ## @param nginx.workerProcesses Number of worker processes
+  ##
+  workerProcesses: 4
+  ## @param nginx.workerConnections Connections of each worker. One download takes two
+  ##
+  workerConnections: 8192
+  ## @param nginx.containerPorts.http Container port for HTTP
+  ## @param nginx.containerPorts.https Container port for HTTPS
+  ## @param nginx.containerPorts.health Container port for the probes. No Service has it
+  ##
+  containerPorts:
+    http: 8080
+    https: 8443
+    health: 8081
+  ## @param nginx.extraHttpConfig Extra lines for the http block
+  ##
+  extraHttpConfig: ""
+  ## @param nginx.extraServerConfig Extra lines for the server block of the mirror
+  ##
+  extraServerConfig: ""
+  ## NGINX containers' Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param nginx.containerSecurityContext.enabled Enable the Security Context of the container
+  ## @param nginx.containerSecurityContext.runAsUser Set runAsUser
+  ## @param nginx.containerSecurityContext.runAsGroup Set runAsGroup
+  ## @param nginx.containerSecurityContext.runAsNonRoot Set runAsNonRoot
+  ## @param nginx.containerSecurityContext.privileged Set privileged
+  ## @param nginx.containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem
+  ## @param nginx.containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation
+  ## @param nginx.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param nginx.containerSecurityContext.seccompProfile.type Set seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    runAsUser: 101
+    runAsGroup: 101
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## @param nginx.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if nginx.resources is set
+  ## ref: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "none"
+  ## @param nginx.resources [object] Set container requests and limits for different resources like CPU or memory
+  ##
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  ## Probes: NGINX itself answers. Traffic Server is left out on purpose: when it is away, removing all pods helps nobody
+  ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
+  ## @param nginx.livenessProbe.enabled Enable livenessProbe
+  ## @param nginx.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param nginx.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param nginx.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param nginx.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param nginx.livenessProbe.successThreshold Success threshold for livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param nginx.readinessProbe.enabled Enable readinessProbe
+  ## @param nginx.readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+  ## @param nginx.readinessProbe.periodSeconds Period seconds for readinessProbe
+  ## @param nginx.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+  ## @param nginx.readinessProbe.failureThreshold Failure threshold for readinessProbe
+  ## @param nginx.readinessProbe.successThreshold Success threshold for readinessProbe
+  ##
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param nginx.customLivenessProbe Override default liveness probe
+  ##
+  customLivenessProbe: {}
+  ## @param nginx.customReadinessProbe Override default readiness probe
+  ##
+  customReadinessProbe: {}
+  ## @param nginx.extraVolumeMounts Extra volume mounts for the container
+  ##
+  extraVolumeMounts: []
+
+## @section Deployment parameters
+##
+
+## @param replicaCount Number of pods
+##
+replicaCount: 2
+## @param revisionHistoryLimit Number of old ReplicaSets to retain to allow rollback
+##
+revisionHistoryLimit: 10
+## @param minReadySeconds Seconds that a new pod must be ready before the update goes on
+##
+minReadySeconds: 5
+## @param updateStrategy.type Update strategy type
+## @param updateStrategy.rollingUpdate.maxUnavailable Pods that may be missing during an update
+## @param updateStrategy.rollingUpdate.maxSurge Pods that may be added during an update
+##
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+## @param preStopSleepSeconds Seconds that a terminating pod keeps working, until the load balancer no longer uses it
+##
+preStopSleepSeconds: 15
+## @param terminationGracePeriodSeconds Seconds that a terminating pod has for its running downloads, preStopSleepSeconds included
+##
+terminationGracePeriodSeconds: 600
+## @param podLabels Extra labels for the pods
+##
+podLabels: {}
+## @param podAnnotations Annotations for the pods
+##
+podAnnotations: {}
+## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+##
+podAffinityPreset: ""
+## @param podAntiAffinityPreset Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+##
+podAntiAffinityPreset: soft
+## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+## @param nodeAffinityPreset.key Node label key to match. Ignored if `affinity` is set
+## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set
+##
+nodeAffinityPreset:
+  type: ""
+  key: ""
+  values: []
+## @param affinity Affinity for pod assignment
+##
+affinity: {}
+## @param nodeSelector Node labels for pod assignment
+##
+nodeSelector: {}
+## @param tolerations Tolerations for pod assignment
+##
+tolerations: []
+## @param topologySpreadConstraints Topology Spread Constraints for pod assignment
+##
+topologySpreadConstraints: []
+## @param priorityClassName Priority class of the pods
+##
+priorityClassName: ""
+## @param schedulerName Name of the scheduler (other than default)
+##
+schedulerName: ""
+## Pod Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+## @param podSecurityContext.enabled Enable the Security Context of the pods
+## @param podSecurityContext.fsGroup Group that may read the certificate
+##
+podSecurityContext:
+  enabled: true
+  fsGroup: 101
+## @param extraVolumes Extra volumes for the pods
+##
+extraVolumes: []
+## @param initContainers Extra init containers for the pods
+##
+initContainers: []
+## @param sidecars Extra containers for the pods
+##
+sidecars: []
+## Pod Disruption Budget
+## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+## @param pdb.create Create a PodDisruptionBudget
+## @param pdb.minAvailable Minimum number or percentage of pods that must remain available
+## @param pdb.maxUnavailable Maximum number or percentage of pods that may be unavailable. Defaults to `1` if both are empty
+##
+pdb:
+  create: true
+  minAvailable: ""
+  maxUnavailable: ""
+
+## @section Traffic exposure parameters
+##
+
+service:
+  ## @param service.type Service type
+  ##
+  type: LoadBalancer
+  ## @param service.ports.http Service port for HTTP
+  ## @param service.ports.https Service port for HTTPS
+  ##
+  ports:
+    http: 80
+    https: 443
+  ## @param service.nodePorts.http Node port for HTTP
+  ## @param service.nodePorts.https Node port for HTTPS
+  ##
+  nodePorts:
+    http: ""
+    https: ""
+  ## @param service.ipFamilyPolicy IP family policy of the Service
+  ##
+  ipFamilyPolicy: PreferDualStack
+  ## @param service.clusterIP Cluster IP of the Service
+  ##
+  clusterIP: ""
+  ## @param service.loadBalancerIP Load balancer IP
+  ##
+  loadBalancerIP: ""
+  ## @param service.loadBalancerClass Load balancer class
+  ##
+  loadBalancerClass: ""
+  ## @param service.loadBalancerSourceRanges Networks that may use the load balancer. An empty list allows everyone
+  ##
+  loadBalancerSourceRanges: []
+  ## @param service.externalTrafficPolicy External traffic policy. Local keeps the address of the client, which the limits and the log need
+  ##
+  externalTrafficPolicy: Local
+  ## @param service.labels Extra labels for the Service
+  ##
+  labels: {}
+  ## @param service.annotations Annotations for the Service
+  ##
+  annotations: {}
+## Network Policy
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Create a NetworkPolicy that opens HTTP and HTTPS to clients, and only DNS and Traffic Server to the pods
+  ##
+  enabled: true
+  ## @param networkPolicy.allowExternalEgress Allow the pods to reach every port and destination
+  ##
+  allowExternalEgress: false
+  ## @param networkPolicy.extraIngress Extra ingress rules
+  ##
+  extraIngress: []
+  ## @param networkPolicy.extraEgress Extra egress rules
+  ##
+  extraEgress: []

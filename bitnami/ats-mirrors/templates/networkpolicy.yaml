@@ -1,0 +1,56 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.networkPolicy.enabled }}
+{{- $policy := .Values.networkPolicy }}
+kind: NetworkPolicy
+apiVersion: {{ include "common.capabilities.networkPolicy.apiVersion" . }}
+metadata:
+  name: {{ include "common.names.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: mirror
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.podLabels .Values.commonLabels) "context" .) }}
+  podSelector:
+    matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 6 }}
+      app.kubernetes.io/component: mirror
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    {{- if $policy.allowExternalEgress }}
+    - {}
+    {{- else }}
+    # Resolvers
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Traffic Server
+    - ports:
+        - port: {{ .Values.ats.port }}
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ include "atsmirrors.ats.namespace" . }}
+    {{- if $policy.extraEgress }}
+    {{- include "common.tplvalues.render" (dict "value" $policy.extraEgress "context" $) | nindent 4 }}
+    {{- end }}
+    {{- end }}
+  ingress:
+    - ports:
+        - port: http
+        {{- if .Values.tls.enabled }}
+        - port: https
+        {{- end }}
+    {{- if $policy.extraIngress }}
+    {{- include "common.tplvalues.render" (dict "value" $policy.extraIngress "context" $) | nindent 4 }}
+    {{- end }}
+{{- end }}

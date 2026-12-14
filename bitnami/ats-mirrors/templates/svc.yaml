@@ -1,0 +1,58 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- $service := .Values.service }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "common.names.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  {{- $labels := include "common.tplvalues.merge" (dict "values" (list $service.labels .Values.commonLabels) "context" $) }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" $labels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: mirror
+  {{- if or $service.annotations .Values.commonAnnotations }}
+  {{- $annotations := include "common.tplvalues.merge" (dict "values" (list $service.annotations .Values.commonAnnotations) "context" $) }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" $annotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $service.type }}
+  ipFamilyPolicy: {{ $service.ipFamilyPolicy }}
+  {{- if $service.clusterIP }}
+  clusterIP: {{ $service.clusterIP }}
+  {{- end }}
+  {{- if or (eq $service.type "LoadBalancer") (eq $service.type "NodePort") }}
+  externalTrafficPolicy: {{ $service.externalTrafficPolicy | quote }}
+  {{- end }}
+  {{- if eq $service.type "LoadBalancer" }}
+  {{- if $service.loadBalancerIP }}
+  loadBalancerIP: {{ $service.loadBalancerIP }}
+  {{- end }}
+  {{- if $service.loadBalancerClass }}
+  loadBalancerClass: {{ $service.loadBalancerClass }}
+  {{- end }}
+  {{- if $service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges: {{- toYaml $service.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  {{- end }}
+  ports:
+    - name: http
+      port: {{ $service.ports.http }}
+      targetPort: http
+      protocol: TCP
+      {{- if and (ne $service.type "ClusterIP") $service.nodePorts.http }}
+      nodePort: {{ $service.nodePorts.http }}
+      {{- end }}
+    {{- if .Values.tls.enabled }}
+    - name: https
+      port: {{ $service.ports.https }}
+      targetPort: https
+      protocol: TCP
+      {{- if and (ne $service.type "ClusterIP") $service.nodePorts.https }}
+      nodePort: {{ $service.nodePorts.https }}
+      {{- end }}
+    {{- end }}
+  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.podLabels .Values.commonLabels) "context" .) }}
+  selector: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: mirror

@@ -1,0 +1,34 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+CHART NAME: {{ .Chart.Name }}
+CHART VERSION: {{ .Chart.Version }}
+APP VERSION: {{ .Chart.AppVersion }}
+
+{{- $namespace := include "common.names.namespace" . }}
+{{- $fullname := include "common.names.fullname" . }}
+
+{{- if .Values.diagnosticMode.enabled }}
+
+The chart has been deployed in diagnostic mode. The mirror does not answer until it is disabled.
+{{- else }}
+
+1. Traffic Server needs these rules in its remap.config. The first rule for a host name counts, so remove older ones:
+
+{{- range $name, $repository := include "atsmirrors.repositories" . | fromYaml }}
+  map http://{{ $repository.host }}/ {{ $repository.origin }}
+{{- end }}
+
+2. Address of the mirror:
+
+  kubectl get service --namespace {{ $namespace }} {{ $fullname }}
+
+3. Find repositories without a rule. Clients only see 404 for them, as if the file did not exist:
+
+  helm test --namespace {{ .Release.Namespace }} {{ .Release.Name }} --logs
+{{- end }}
+
+{{- include "common.warnings.rollingTag" .Values.nginx.image }}
+{{- include "atsmirrors.validateValues" . }}

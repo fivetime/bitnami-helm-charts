@@ -1,0 +1,327 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- $v := .Values }}
+{{- $headless := printf "%s.%s.svc.%s" ($v.ats.headlessService | default (printf "%s-headless" $v.ats.name)) (include "atsmirrors.ats.namespace" .) $v.clusterDomain }}
+{{- $repositories := include "atsmirrors.repositories" . | fromYaml }}
+{{- $ports := $v.nginx.containerPorts }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.names.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: mirror
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+data:
+  start.sh: |
+    # The resolvers of the pod, in the syntax of NGINX. Without them NGINX would look up
+    # Traffic Server only once, and not start at all when it is not there yet
+    resolvers=$(awk '$1 == "nameserver" { sub(/%.*/, "", $2); printf " %s", $2 ~ /:/ ? "[" $2 "]" : $2 }' /etc/resolv.conf)
+    echo "resolver$resolvers valid=5s;" > /tmp/resolver.conf
+
+    nginx -g 'daemon off;' -c /etc/mirrors/nginx.conf &
+    nginx=$!
+    stopping=
+    trap 'stopping=1; kill -QUIT $nginx' QUIT TERM INT
+    # A signal ends "wait", but not NGINX
+    while kill -0 $nginx 2> /dev/null; do
+      wait $nginx
+      status=$?
+    done
+    [ "$stopping" ] || exit $status
+
+    # NGINX is done when the kernel has the last bytes. The client may still be fetching them,
+    # and they are lost when this shell ends, because the network of the pod ends with it.
+    # The states are ESTABLISHED, FIN_WAIT1, LAST_ACK and CLOSING
+    ports='{{ printf "%04X" (int $ports.http) }}|{{ printf "%04X" (int $ports.https) }}'
+    while awk -v ports="$ports" '$2 ~ ":(" ports ")$" && $4 ~ /^(01|04|09|0B)$/ { found = 1 } END { exit !found }' /proc/net/tcp /proc/net/tcp6 2> /dev/null; do
+      sleep 1
+    done
+  nginx.conf: |
+    worker_processes {{ int $v.nginx.workerProcesses }};
+    worker_rlimit_nofile {{ add (mul 2 (int $v.nginx.workerConnections)) 1024 }};
+    # Time for the running downloads, and half a minute for start.sh
+    worker_shutdown_timeout {{ sub (int $v.terminationGracePeriodSeconds) (add (int $v.preStopSleepSeconds) 30) }}s;
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr warn;
+
+    events {
+      worker_connections {{ int $v.nginx.workerConnections }};
+    }
+
+    http {
+      include /tmp/resolver.conf;
+      resolver_timeout 5s;
+
+      client_body_temp_path /tmp/client;
+      proxy_temp_path       /tmp/proxy;
+      fastcgi_temp_path     /tmp/fastcgi;
+      uwsgi_temp_path       /tmp/uwsgi;
+      scgi_temp_path        /tmp/scgi;
+
+      default_type application/octet-stream;
+      server_tokens off;
+      absolute_redirect off;
+      sendfile on;
+      tcp_nopush on;
+      keepalive_timeout 65s;
+      keepalive_requests 10000;
+      client_max_body_size 1k;
+      server_names_hash_bucket_size 128;
+      map_hash_bucket_size 128;
+
+      # "age" is the time in the cache, so 0 or nothing means that the file came from the origin
+      log_format json escape=json
+        '{"time":"$time_iso8601","client":"$remote_addr","scheme":"$scheme","host":"$host",'
+        '"method":"$request_method","uri":"$request_uri","status":$status,'
+        '"bytes":$body_bytes_sent,"seconds":$request_time,'
+        '"upstream":"$upstream_addr","upstream_status":"$upstream_status","age":"$upstream_http_age",'
+        '"agent":"$http_user_agent"}';
+      access_log /dev/stdout json;
+      {{- if $v.realIP.trustedProxies }}
+
+      {{- range $v.realIP.trustedProxies }}
+      set_real_ip_from {{ . }};
+      {{- end }}
+      real_ip_header {{ $v.realIP.header }};
+      real_ip_recursive on;
+      {{- end }}
+
+      ################################ limits ################################
+
+      geo $trusted {
+        default 0;
+        {{- range $v.limits.trustedNetworks }}
+        {{ . }} 1;
+        {{- end }}
+      }
+      # An empty key is not counted
+      map $trusted $limited_client {
+        default "";
+        0 $binary_remote_addr;
+      }
+      map $trusted $limited_all {
+        default "";
+        0 all;
+      }
+      map $trusted $rate {
+        default 0;
+        0 {{ $v.limits.ratePerConnection }};
+      }
+      limit_conn_zone $limited_client zone=client:10m;
+      limit_conn_zone $limited_all zone=all:1m;
+      limit_conn_status 429;
+      limit_conn_log_level notice;
+
+      ############################ Traffic Server ############################
+
+      # The path as the client wrote it, without the name of the repository: names like
+      # %2B and !azure must reach the origin unchanged. Without the query: repositories have
+      # no use for it, and it would store the same file again and again.
+      map $request_uri $path {
+        default "";
+        "~^/[^/?]+(?<file>/[^?]*)" $file;
+      }
+      map $request_uri $repository {
+        default "";
+        "~^/(?<name>[^/?]+)/" $name;
+      }
+      # Nothing leads out of a repository, and nothing to Traffic Server itself.
+      # A backslash is written twice for a regular expression, and twice again for NGINX.
+      map $request_uri $outside {
+        default 0;
+        "~*(?:/|%2f|\\\\|%5c)(?:\.|%2e){1,2}(?:/|%2f|\\\\|%5c|\?|#|$)" 1;
+      }
+      map $uri $internal {
+        default 0;
+        {{- range $v.ats.denyPaths }}
+        "~*^/[^/]+{{ include "atsmirrors.regex" . }}" 1;
+        {{- end }}
+      }
+
+      # Each URL belongs to one Traffic Server, in all pods, so every file is stored once.
+      # The addresses follow the DNS, and Traffic Server may be away when NGINX starts.
+      upstream ats {
+        zone ats 256k;
+        hash $ats_host$path consistent;
+        {{- range $i := until (int $v.ats.replicas) }}
+        server {{ $v.ats.name }}-{{ $i }}.{{ $headless }}:{{ $v.ats.port }} resolve max_fails=2 fail_timeout=10s;
+        {{- end }}
+        keepalive 64;
+      }
+
+      proxy_http_version 1.1;
+      proxy_connect_timeout 2s;
+      # A large file that is not in the cache may take a while to begin
+      proxy_read_timeout 300s;
+      proxy_send_timeout 60s;
+      # Only when no answer has begun. An error of the origin is the same for every server
+      proxy_next_upstream error timeout;
+      proxy_next_upstream_tries 3;
+      proxy_next_upstream_timeout 30s;
+      # Large files are passed on as they come, never written to disk
+      proxy_max_temp_file_size 0;
+      proxy_buffers 16 64k;
+      proxy_buffer_size 64k;
+      proxy_busy_buffers_size 128k;
+
+      proxy_set_header Host $ats_host;
+      proxy_set_header Connection "";
+      # Everybody gets the same files: nothing about the client may reach the cache
+      proxy_set_header Authorization "";
+      proxy_set_header Proxy-Authorization "";
+      proxy_set_header Cookie "";
+      proxy_set_header Referer "";
+      proxy_set_header X-Forwarded-For "";
+      proxy_set_header X-Forwarded-Host "";
+      proxy_set_header X-Forwarded-Proto "";
+      proxy_hide_header Set-Cookie;
+      # What the origin says about its own name does not hold for this one
+      proxy_hide_header Strict-Transport-Security;
+      proxy_hide_header Public-Key-Pins;
+      proxy_hide_header Alt-Svc;
+      {{- if $v.tls.enabled }}
+
+      ################################# TLS ##################################
+
+      # With a variable in the path the certificate is read during the handshake: a
+      # renewed one needs no reload, and HTTP works while there is none.
+      map $ssl_server_name $tls_dir {
+        default /tls;
+      }
+      ssl_certificate     $tls_dir/tls.crt;
+      ssl_certificate_key $tls_dir/tls.key;
+      ssl_certificate_cache max=10 valid=1m;
+      ssl_protocols TLSv1.2 TLSv1.3;
+      ssl_session_cache shared:tls:10m;
+      ssl_session_timeout 1h;
+      {{- end }}
+      {{- if $v.nginx.extraHttpConfig }}
+
+      {{- include "common.tplvalues.render" (dict "value" $v.nginx.extraHttpConfig "context" $) | nindent 6 }}
+      {{- end }}
+
+      ################################ servers ###############################
+
+      {{- if $v.hostnames }}
+
+      # Other names
+      server {
+        listen {{ $ports.http }} default_server;
+        listen [::]:{{ $ports.http }} default_server;
+        return 404;
+      }
+      {{- if $v.tls.enabled }}
+      server {
+        listen {{ $ports.https }} ssl default_server;
+        listen [::]:{{ $ports.https }} ssl default_server;
+        ssl_reject_handshake on;
+      }
+      {{- end }}
+      {{- end }}
+
+      server {
+        listen {{ $ports.http }}{{ if not $v.hostnames }} default_server{{ end }};
+        listen [::]:{{ $ports.http }}{{ if not $v.hostnames }} default_server{{ end }};
+        {{- if $v.tls.enabled }}
+        listen {{ $ports.https }} ssl{{ if not $v.hostnames }} default_server{{ end }};
+        listen [::]:{{ $ports.https }} ssl{{ if not $v.hostnames }} default_server{{ end }};
+        http2 on;
+        {{- end }}
+        server_name {{ join " " $v.hostnames | default "_" }};
+
+        {{- if int $v.limits.connectionsPerClient }}
+        limit_conn client {{ int $v.limits.connectionsPerClient }};
+        {{- end }}
+        {{- if int $v.limits.connectionsTotal }}
+        limit_conn all {{ int $v.limits.connectionsTotal }};
+        {{- end }}
+        limit_rate $rate;
+
+        set $ats_host "";
+        if ($request_method !~ ^(GET|HEAD)$) {
+          return 405;
+        }
+        if ($outside) {
+          return 400;
+        }
+        if ($internal) {
+          return 404;
+        }
+        {{- if $v.nginx.extraServerConfig }}
+        {{- include "common.tplvalues.render" (dict "value" $v.nginx.extraServerConfig "context" $) | nindent 8 }}
+        {{- end }}
+
+        {{- range $name, $repository := $repositories }}
+
+        location ^~ /{{ $name }}/ {
+          {{- include "atsmirrors.location" (dict "name" $name "repository" $repository) | nindent 10 }}
+          # NGINX gives up on a request when the addresses of Traffic Server change under it.
+          # Only its own errors come here, never the ones of the origin
+          error_page 502 = @{{ $name }};
+        }
+        location @{{ $name }} {
+          {{- include "atsmirrors.location" (dict "name" $name "repository" $repository) | nindent 10 }}
+        }
+        {{- end }}
+
+        # Whoever follows every link would fetch the whole internet
+        location = /robots.txt {
+          default_type text/plain;
+          return 200 "User-agent: *\nDisallow: /\n";
+        }
+        {{- if $v.indexPage.enabled }}
+        location = / {
+          root /etc/mirrors;
+          default_type "text/html; charset=utf-8";
+          try_files /index.html =404;
+        }
+        {{- end }}
+        location / {
+          return 404;
+        }
+      }
+
+      server {
+        listen {{ $ports.health }};
+        listen [::]:{{ $ports.health }};
+        access_log off;
+        location = /healthz {
+          return 200 "ok\n";
+        }
+        location / {
+          return 404;
+        }
+      }
+    }
+  {{- if $v.indexPage.enabled }}
+  index.html: |
+    {{- if $v.indexPage.content }}
+    {{- include "common.tplvalues.render" (dict "value" $v.indexPage.content "context" $) | nindent 4 }}
+    {{- else }}
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>{{ $v.indexPage.title | html }}</title>
+    <style>body{font:16px/1.6 system-ui,sans-serif;max-width:44rem;margin:3rem auto;padding:0 1rem}td,th{text-align:left;padding:.2rem 1.5rem .2rem 0}</style>
+    </head>
+    <body>
+    <h1>{{ $v.indexPage.title | html }}</h1>
+    <table>
+    <tr><th>Repository</th><th>Origin</th></tr>
+    {{- range $name, $repository := $repositories }}
+    <tr><td><a href="/{{ $name }}/">/{{ $name }}/</a></td><td>{{ $repository.origin | html }}</td></tr>
+    {{- end }}
+    </table>
+    </body>
+    </html>
+    {{- end }}
+  {{- end }}

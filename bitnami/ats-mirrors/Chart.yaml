@@ -1,0 +1,39 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
+annotations:
+  images: |
+    - name: nginx
+      image: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine
+  licenses: Apache-2.0
+apiVersion: v2
+appVersion: 0.1.1
+dependencies:
+- name: common
+  repository: file://../common
+  tags:
+  - bitnami-common
+  version: 2.x.x
+description: Mirror site for operating system packages in front of Apache Traffic Server.
+  One name with one path for each repository. Nothing is synchronized, Traffic Server
+  fetches each file on its first use.
+home: https://trafficserver.apache.org
+icon: https://trafficserver.apache.org/images/ts_logo.svg
+keywords:
+- trafficserver
+- ats
+- mirror
+- cache
+- nginx
+- apt
+- dnf
+- apk
+maintainers:
+- name: Broadcom, Inc. All Rights Reserved.
+  url: https://github.com/bitnami/charts
+name: ats-mirrors
+sources:
+- https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ats-mirrors
+- https://github.com/apache/trafficserver
+- https://github.com/nginx/nginx
+version: 0.1.1

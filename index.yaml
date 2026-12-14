@@ -358,7 +358,94 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/aspnet-core-8.0.0/aspnet-core-8.0.0.tgz
     version: 8.0.0
+  ats-mirrors:
+  - annotations:
+      images: |
+        - name: nginx
+          image: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 0.1.1
+    created: "2026-12-14T04:34:10.832099739Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Mirror site for operating system packages in front of Apache Traffic
+      Server. One name with one path for each repository. Nothing is synchronized,
+      Traffic Server fetches each file on its first use.
+    digest: 6a88b6167d61c63212386cff20fd53a45876c524c6fcd1f6cdca5f7a4eb0602d
+    home: https://trafficserver.apache.org
+    icon: https://trafficserver.apache.org/images/ts_logo.svg
+    keywords:
+    - trafficserver
+    - ats
+    - mirror
+    - cache
+    - nginx
+    - apt
+    - dnf
+    - apk
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ats-mirrors
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ats-mirrors
+    - https://github.com/apache/trafficserver
+    - https://github.com/nginx/nginx
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ats-mirrors-0.1.1/ats-mirrors-0.1.1.tgz
+    version: 0.1.1
   ats-tproxy:
+  - annotations:
+      images: |
+        - name: haproxy
+          image: docker.io/library/haproxy:3.2-alpine
+        - name: dnsmasq
+          image: ghcr.io/fivetime/dnsmasq:latest
+        - name: python
+          image: docker.io/library/python:3.14-alpine
+        - name: keepalived
+          image: quay.io/openstack.kolla/keepalived:2026.1-debian-trixie
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 0.3.1
+    created: "2026-12-14T04:34:11.07392197Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Transparent HTTPS cache in front of Apache Traffic Server. Machines
+      keep using their usual download URLs. A split DNS and a private CA send the
+      chosen hosts to the cache, for Kubernetes and for isolated OVN networks.
+    digest: 61754c2778dba654e50356001481e5d3f97ce85699f7eb1c518a71dd2f89ea28
+    home: https://trafficserver.apache.org
+    icon: https://trafficserver.apache.org/images/ts_logo.svg
+    keywords:
+    - trafficserver
+    - ats
+    - transparent proxy
+    - https
+    - cache
+    - dns
+    - haproxy
+    - dnsmasq
+    - openstack
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ats-tproxy
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ats-tproxy
+    - https://github.com/apache/trafficserver
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ats-tproxy-0.3.1/ats-tproxy-0.3.1.tgz
+    version: 0.3.1
   - annotations:
       images: |
         - name: haproxy
@@ -8164,6 +8251,45 @@ entries:
       licenses: Apache-2.0
     apiVersion: v2
     appVersion: 10.1.2
+    created: "2026-12-14T04:34:11.293008949Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Apache Traffic Server (ATS) is a high-performance HTTP proxy and
+      caching server that can be used as a forward proxy, reverse proxy, and CDN.
+      Ideal for building enterprise-grade caching infrastructure and mirror services.
+    digest: 83e6e54a7ac08b3cde6b5128ec2d151f2cfc59eb541c2c020e4d8b2555a9b38f
+    home: https://trafficserver.apache.org
+    icon: https://trafficserver.apache.org/images/ts_logo.svg
+    keywords:
+    - trafficserver
+    - ats
+    - http
+    - proxy
+    - cache
+    - cdn
+    - reverse proxy
+    - mirror
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: trafficserver
+    sources:
+    - https://github.com/apache/trafficserver
+    - https://trafficserver.apache.org/docs/
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/trafficserver-1.0.6/trafficserver-1.0.6.tgz
+    version: 1.0.6
+  - annotations:
+      images: |
+        - name: trafficserver
+          image: docker.io/trafficserver/trafficserver:latest
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 10.1.2
     created: "2026-12-12T18:05:54.265757242Z"
     dependencies:
     - name: common
@@ -9110,4 +9236,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-13T04:17:08.192108891Z"
+generated: "2026-12-14T04:34:11.293181413Z"

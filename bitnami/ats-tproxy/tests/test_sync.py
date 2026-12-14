@@ -98,10 +98,40 @@ class Sync(unittest.TestCase):
         self.assertEqual(self.certificates[0][0], ["a.org", "x.a.org"])
         self.assertEqual(sync.published(), {"a.org", "x.a.org"})
 
+    def test_passthrough_needs_neither_rule_nor_certificate(self):
+        with mock.patch.object(sync, "PASSTHROUGH", {"b.org", "m.org"}):
+            sync.sync()
+            self.assertEqual(self.certificates[0][0], ["a.org"])
+            self.assertEqual(sync.published(), {"a.org"})
+            self.names = set()  # a rule that goes takes nothing else along
+            sync.sync()
+            sync.sync()
+        self.assertEqual(sync.published(), {"b.org", "m.org"})
+
     def test_rules_of_dnsmasq(self):
         files = sync.render({"a.org"}, ["10.0.0.1", "fd00::1"])
         self.assertIn("10.0.0.1 a.org\nfd00::1 a.org\n", files["hosts"])
         self.assertIn("server=/cluster.local/10.96.0.10\nserver=/a.org/\nserver=/*.a.org/#\n", files["servers"])
+
+
+class Certificate(unittest.TestCase):
+    def request(self, names, current, passthrough):
+        """Return the names that the Certificate has afterwards."""
+        spec = {"dnsNames": current}
+
+        def api(path, patch=None):
+            spec.update((patch or {}).get("spec", {}))
+            return {"metadata": {"generation": 1}, "spec": dict(spec),
+                    "status": {"conditions": [{"type": "Ready", "status": "True", "observedGeneration": 1}]}}
+        with mock.patch.multiple(sync, api=api, PASSTHROUGH=passthrough):
+            sync.sync_certificate(names, shrink=True)
+        return spec["dnsNames"]
+
+    def test_pods_with_and_without_passthrough_agree(self):
+        self.assertEqual(self.request(["a.org"], ["a.org", "old.org"], {"m.org"}), ["a.org"])
+        names = self.request(["a.org", "m.org"], ["a.org"], set())
+        self.assertEqual(names, ["a.org", "m.org"])
+        self.assertEqual(self.request(["a.org"], names, {"m.org"}), names)
 
 
 class ServedCertificate(unittest.TestCase):

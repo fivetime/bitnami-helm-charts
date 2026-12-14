@@ -4,6 +4,9 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- $ats := .Values.ats }}
+{{- $passthrough := .Values.passthrough }}
+{{- /* Condition for the rules that are only meant for Traffic Server */}}
+{{- $cached := ternary " unless { var(txn.passthrough) -m found }" "" (not (empty $passthrough)) }}
 {{- $headless := printf "%s.%s.svc.%s" ($ats.headlessService | default (printf "%s-headless" $ats.name)) (include "atstproxy.ats.namespace" .) .Values.clusterDomain }}
 apiVersion: v1
 kind: ConfigMap
@@ -19,7 +22,12 @@ data:
   haproxy.cfg: |
     global
       log stdout format raw local0 info
+      {{- if $passthrough }}
+      # HTTPS connections of cached hosts count twice, see "frontend https"
+      maxconn {{ mul 2 (int .Values.haproxy.maxConnections) }}
+      {{- else }}
       maxconn {{ .Values.haproxy.maxConnections }}
+      {{- end }}
       nbthread {{ .Values.haproxy.threads }}
       hard-stop-after 1h
       # tls.crt goes with tls.key
@@ -48,18 +56,60 @@ data:
 
     frontend clients
       bind :::80 v4v6
+      {{- if $passthrough }}
+      bind abns@https accept-proxy ssl crt /tls/tls.crt alpn h2,http/1.1
+      maxconn {{ .Values.haproxy.maxConnections }}
+      # Only on port 80. On port 443 the name in the TLS handshake decides
+      http-request set-var(txn.passthrough) req.hdr(host),field(1,:),lower if !{ ssl_fc } { req.hdr(host),field(1,:) -m str -i{{ range $passthrough }} {{ .host }}{{ end }} }
+      {{- range $i, $_ := $passthrough }}
+      use_backend passthrough-{{ $i }}-http if { var(txn.passthrough) -m str {{ .host }} }
+      {{- end }}
+      {{- else }}
       bind :::443 v4v6 ssl crt /tls/tls.crt alpn h2,http/1.1
+      {{- end }}
       {{- with .Values.haproxy.denyPaths }}
       # Traffic Server ignores extra slashes in front of the path, so //_stats counts as well
-      http-request deny if { path,url_dec,regsub(/+,/,g) -i -m beg {{ join " " . }} }
+      http-request deny if { path,url_dec,regsub(/+,/,g) -i -m beg {{ join " " . }} }{{ if $passthrough }} !{ var(txn.passthrough) -m found }{{ end }}
       {{- end }}
       # Only requests without side effects are sent twice
       http-request disable-l7-retry unless METH_GET
       # The rules of Traffic Server know the plain name
-      http-request set-header Host %[req.hdr(host),field(1,:),lower]
+      http-request set-header Host %[req.hdr(host),field(1,:),lower]{{ $cached }}
       # There is no HTTP/3 here, whatever the origin says
       http-response del-header alt-svc
       default_backend ats
+    {{- if $passthrough }}
+
+    # Looks at the name in the TLS handshake, without decrypting anything. Connections
+    # without a name, or with any other one, go on to "frontend clients"
+    frontend https
+      mode tcp
+      option tcplog
+      bind :::443 v4v6
+      maxconn {{ .Values.haproxy.maxConnections }}
+      tcp-request inspect-delay 5s
+      # The ones of cached hosts are logged there
+      tcp-request content set-log-level silent if !{ req.ssl_sni -m str -i{{ range $passthrough }} {{ .host }}{{ end }} }
+      tcp-request content accept if { req.ssl_hello_type 1 }
+      {{- range $i, $_ := $passthrough }}
+      use_backend passthrough-{{ $i }}-https if { req.ssl_sni -m str -i {{ .host }} }
+      {{- end }}
+      default_backend cached-https
+
+    backend cached-https
+      mode tcp
+      server clients abns@https send-proxy-v2
+    {{- range $i, $_ := $passthrough }}
+    {{- $service := printf "%s.%s.svc.%s" .service (.namespace | default (include "common.names.namespace" $)) $.Values.clusterDomain }}
+
+    # {{ .host }}. Not part of any health check: a failure only concerns this host
+    backend passthrough-{{ $i }}-https
+      mode tcp
+      server service {{ $service }}:{{ .httpsPort | default 443 }} resolvers cluster init-addr libc,none
+    backend passthrough-{{ $i }}-http
+      server service {{ $service }}:{{ .httpPort | default 80 }} resolvers cluster init-addr libc,none
+    {{- end }}
+    {{- end }}
 
     # Each URL belongs to one Traffic Server, in all entries. Its server ID decides, so
     # a new pod address changes nothing. A busy server hands over part of its URLs

@@ -180,6 +180,10 @@ spec:
         {{- end }}
         - name: PEERS
           value: {{ printf "%s-peers.%s.svc.%s" $fullname (include "common.names.namespace" $) $v.clusterDomain | quote }}
+        {{- if $v.passthrough }}
+        - name: PASSTHROUGH
+          value: {{ range $i, $_ := $v.passthrough }}{{ if $i }} {{ end }}{{ .host }}{{ end }}
+        {{- end }}
         - name: ALLOW_HTTP_ORIGINS
           value: {{ $v.ats.allowHttpOrigins | quote }}
         - name: SETTLE_SECONDS

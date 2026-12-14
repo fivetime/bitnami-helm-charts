@@ -18,6 +18,9 @@ and turned into:
                  sending its subdomains to the upstream resolvers. Cluster names go
                  to the cluster DNS, so that pods can use this DNS too
 
+Hosts in PASSTHROUGH only get the DNS part. haproxy hands them over as they are, so
+they need neither a rule nor a certificate.
+
 DNS changes last. A host is only taken over while every entry that answers serves
 a valid certificate for it. dnsmasq rereads the files on SIGHUP, and haproxy the
 certificate on SIGUSR2. Every pod runs this script and computes the same result,
@@ -48,6 +51,7 @@ CA_BUNDLE = os.environ.get("CA_BUNDLE", "")  # empty when the CA is not ours
 CAS = list(filter(None, os.environ.get("CAS", "").split(",")))
 CA_DIR = os.environ.get("CA_DIR", "/cas")
 PEERS = os.environ["PEERS"]  # a DNS name with the addresses of all entries
+PASSTHROUGH = set(os.environ.get("PASSTHROUGH", "").split())  # hosts that haproxy hands over as they are
 ALLOW_HTTP_ORIGINS = os.environ.get("ALLOW_HTTP_ORIGINS", "false") == "true"
 CLUSTER_DOMAIN = os.environ.get("CLUSTER_DOMAIN", "cluster.local")
 FORWARD_CLUSTER_DOMAIN = os.environ.get("FORWARD_CLUSTER_DOMAIN", "true") == "true"
@@ -220,6 +224,9 @@ def sync_certificate(names, shrink):
     current = certificate["spec"].get("dnsNames", [])
     if not shrink:
         names = sorted({*names, *filter(permitted, current)})
+    # Not needed here, but pods with another list of passthrough may have asked for them. If
+    # these pods removed them, both sides would change the certificate for ever
+    names = sorted({*names, *(PASSTHROUGH & set(filter(permitted, current)))})
     if names and current != names:
         certificate = api(path, patch={"spec": {"dnsNames": names}})
         log("INFO", f"certificate {CERTIFICATE} requested for {len(names)} hosts")
@@ -320,10 +327,10 @@ def differs(name, content):
 
 
 def published():
-    """Return the hosts that the DNS takes over now, or None before the first pass."""
+    """Return the cached hosts that the DNS takes over now, or None before the first pass."""
     try:
         with open(os.path.join(OUTPUT_DIR, "hosts"), encoding="utf-8") as f:
-            return {line.split()[1] for line in f if not line.startswith("#")}
+            return {line.split()[1] for line in f if not line.startswith("#")} - PASSTHROUGH
     except FileNotFoundError:
         return None
 
@@ -360,6 +367,7 @@ def send_signal(name, number):
 
 def publish(hosts, addresses):
     """Write the files of dnsmasq. Return True if they changed."""
+    hosts = hosts | PASSTHROUGH
     files = render(hosts, addresses)
     if not any(differs(name, content) for name, content in files.items()):
         return False
@@ -372,6 +380,9 @@ def publish(hosts, addresses):
 def sync():
     """Run one pass. Return True if the DNS rules changed."""
     hosts, skipped, changed = read_rules()
+    for host in hosts & PASSTHROUGH:
+        hosts.remove(host)
+        skipped[host] = "it is in the list of passthrough"
     for host in [host for host in hosts if not permitted(host)]:
         hosts.remove(host)
         skipped[host] = "the CA is not allowed to sign it, see permittedDomains"
@@ -407,8 +418,41 @@ def describe(error):
     return f"{type(error).__name__}: {error}"
 
 
+def unfinished():
+    """Is the kernel still sending to a client? ESTABLISHED, FIN_WAIT1, LAST_ACK and CLOSING."""
+    for path in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = [line.split() for line in f][1:]
+        except FileNotFoundError:
+            continue
+        if any(int(words[1].rsplit(":", 1)[1], 16) in (80, 443) and words[3] in ("01", "04", "09", "0B") for words in lines):
+            return True
+    return False
+
+
+def drain():
+    """Keep the pod until the clients have their last bytes.
+
+    haproxy ends when the kernel has them. The network of the pod ends with its last container.
+    """
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    while processes("haproxy") or unfinished():
+        time.sleep(1)
+
+
 def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        run()
+    except SystemExit:
+        # In an isolated network the VIP is already gone, so there is nobody to wait for
+        if SERVICE:
+            drain()
+        raise
+
+
+def run():
     pending = False
     while True:
         try:

@@ -46,6 +46,13 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ include "atstproxy.ats.namespace" . }}
+    {{- range .Values.passthrough }}
+    # {{ .host }}. The ports of the pods are not known here, and they may differ from the ones of the Service
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | default (include "common.names.namespace" $) }}
+    {{- end }}
     # Other entries, to check their certificates
     - ports:
         - port: 443

@@ -144,6 +144,22 @@ tls:
     ##
     duration: 19800h
 
+## @section Passthrough parameters
+## Hosts that the entries hand over to another Service as they are. TLS ends at that Service, so
+## clients see its own certificate, and neither Traffic Server nor the private CA is involved
+##
+
+## @param passthrough Hosts that are handed over, each with the name of a Service
+## e.g.
+## passthrough:
+##   - host: mirrors.example.com
+##     service: ats-mirrors
+##     namespace: ats-mirrors   # empty: the one of this release
+##     httpPort: 80
+##     httpsPort: 443
+##
+passthrough: []
+
 ## @section Entry pod parameters
 ## An entry is a pod with haproxy, dnsmasq and a program that keeps DNS and certificate in
 ## step with the rules of Traffic Server. These parameters apply to the entries in Kubernetes
@@ -489,9 +505,9 @@ cluster:
   ## @param cluster.preStopSleepSeconds Seconds that a terminating pod keeps working, until the load balancer no longer uses it
   ##
   preStopSleepSeconds: 20
-  ## @param cluster.terminationGracePeriodSeconds Seconds that the pods need to terminate gracefully
+  ## @param cluster.terminationGracePeriodSeconds Seconds that a terminating pod has for its running downloads, preStopSleepSeconds included
   ##
-  terminationGracePeriodSeconds: 120
+  terminationGracePeriodSeconds: 600
   ## @param cluster.podLabels Extra labels for the pods
   ##
   podLabels: {}

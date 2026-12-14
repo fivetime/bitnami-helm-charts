@@ -174,6 +174,7 @@ Compile all warnings into a single message, and call fail.
 {{- $messages := append $messages (include "atstproxy.validateValues.upstreamServers" .) -}}
 {{- $messages := append $messages (include "atstproxy.validateValues.cas" .) -}}
 {{- $messages := append $messages (include "atstproxy.validateValues.networks" .) -}}
+{{- $messages := append $messages (include "atstproxy.validateValues.passthrough" .) -}}
 {{- $messages := without $messages "" -}}
 {{- $message := join "\n" $messages -}}
 
@@ -227,6 +228,35 @@ ats-tproxy: tls.certManager.cas
 {{- range $errors }}
     {{ . }}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of ats-tproxy - Hosts that are handed over to another Service */}}
+{{- define "atstproxy.validateValues.passthrough" -}}
+{{- $errors := list -}}
+{{- $hosts := list -}}
+{{- $label := "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" -}}
+{{- range .Values.passthrough -}}
+{{- $host := .host | default "" | toString -}}
+{{- if or (not (regexMatch "^[a-z0-9-]+([.][a-z0-9-]+)+$" $host)) (regexMatch "^[0-9.]+$" $host) -}}
+{{- $errors = append $errors (printf "host: %q is not a plain host name in lower case" $host) -}}
+{{- end -}}
+{{- if has $host $hosts -}}
+{{- $errors = append $errors (printf "%q is there twice" $host) -}}
+{{- end -}}
+{{- $hosts = append $hosts $host -}}
+{{- if not (regexMatch $label (.service | default "" | toString)) -}}
+{{- $errors = append $errors (printf "%s: service must be the name of a Service, without its namespace" $host) -}}
+{{- end -}}
+{{- if and .namespace (not (regexMatch $label (toString .namespace))) -}}
+{{- $errors = append $errors (printf "%s: %q is not a namespace" $host (toString .namespace)) -}}
+{{- end -}}
+{{- end -}}
+{{- if $errors -}}
+ats-tproxy: passthrough
+{{- range $errors }}
+    {{ . }}
 {{- end -}}
 {{- end -}}
 {{- end -}}

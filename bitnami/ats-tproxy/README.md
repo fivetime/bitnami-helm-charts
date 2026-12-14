@@ -90,6 +90,25 @@ kubectl get configmap -n ats-tproxy ats-tproxy-ca-bundle -o jsonpath='{.data.ca\
 
 已有证书时设 `tls.existingSecret`，已有 CA 时设 `tls.certManager.issuerRef`。这两种情况没有上面的 ConfigMap。
 
+### 原样转发某个域名
+
+让一个域名经过入口到达集群里的另一个 Service，例如给连不到 K8s 的隔离网络提供 `ats-mirrors` 镜像站：
+
+```yaml
+passthrough:
+  - host: mirrors.example.com
+    service: ats-mirrors
+    namespace: ats-mirrors
+```
+
+- HTTPS 不解密，客户端看到的是目标自己的证书，不需要私有 CA。HTTP 的路径和 `Host` 不变。
+- 不需要 ATS 规则，DNS 随入口启动生效。`dnsCachedHostsOnly: true` 时也应答。
+- 只能到达列出的 Service 的这两个端口（默认 80 和 443，可改 `httpPort`、`httpsPort`）。
+- 目标不可用时只有这个域名出错，不影响缓存，也不触发 VIP 切换。
+- 同一个域名也在 `remap.config` 里时，以这里为准。
+- ⚠ 目标看到的客户端地址是入口 Pod 的地址，**按客户端的限制会把所有人算在一起**。`ats-mirrors` 要把入口 Pod 的网段写进 `limits.trustedNetworks`。
+- 设了它之后，每个 HTTPS 缓存连接在入口内部多转一次，所以 haproxy 的总连接上限会自动加倍。
+
 ### 受限的 CA
 
 默认的 CA 可以给任何网站签证书。限制它只能签几个域名：
@@ -199,7 +218,7 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 `cluster.networkPolicy.enabled: true` 只开放 53、80、443，默认关闭。它只管 K8s 入口，隔离网络由 Neutron 安全组控制。
 
 - `allowExternal: false`：只接受 `ingressNSMatchLabels` 选中的命名空间。
-- `allowExternalEgress: false`：只允许访问解析器、K8s API、ATS 和其他入口。API 端口不是 443、6443、8443 时要改 `kubeAPIServerPorts`。
+- `allowExternalEgress: false`：只允许访问解析器、K8s API、ATS、其他入口，以及 `passthrough` 目标所在的命名空间。API 端口不是 443、6443、8443 时要改 `kubeAPIServerPorts`。
 
 ### 资源请求和限制
 
@@ -276,6 +295,12 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `tls.certManager.caCommonName`    | Common name of the CAs. Every CA but "ca" has its name appended                                                          | `Infra Transparent Cache Root CA` |
 | `tls.certManager.caDuration`      | Lifetime of the CAs                                                                                                      | `87600h`                          |
 | `tls.certManager.duration`        | Lifetime of the server certificate (825 days, the most that macOS and iOS accept)                                        | `19800h`                          |
+
+### Passthrough parameters
+
+| Name          | Description                                                 | Value |
+| ------------- | ----------------------------------------------------------- | ----- |
+| `passthrough` | Hosts that are handed over, each with the name of a Service | `[]`  |
 
 ### Entry pod parameters
 
@@ -396,7 +421,7 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `cluster.updateStrategy.rollingUpdate.maxUnavailable` | Pods that may be missing during an update                                                                          | `0`                                                          |
 | `cluster.updateStrategy.rollingUpdate.maxSurge`       | Pods that may be added during an update                                                                            | `1`                                                          |
 | `cluster.preStopSleepSeconds`                         | Seconds that a terminating pod keeps working, until the load balancer no longer uses it                            | `20`                                                         |
-| `cluster.terminationGracePeriodSeconds`               | Seconds that the pods need to terminate gracefully                                                                 | `120`                                                        |
+| `cluster.terminationGracePeriodSeconds`               | Seconds that a terminating pod has for its running downloads, preStopSleepSeconds included                         | `600`                                                        |
 | `cluster.podLabels`                                   | Extra labels for the pods                                                                                          | `{}`                                                         |
 | `cluster.podAnnotations`                              | Annotations for the pods                                                                                           | `{}`                                                         |
 | `cluster.podAffinityPreset`                           | Pod affinity preset. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`                        | `""`                                                         |
@@ -500,6 +525,11 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `rbac.create`                                 | Create the Roles and RoleBindings, one pair of them in the namespace of Traffic Server | `true`  |
 
 ## 升级
+
+### 升级到 0.4.0
+
+- 新增 `passthrough`，默认为空，为空时转发行为不变。
+- K8s 入口更新时，会等客户端收完正在下载的数据才退出，`cluster.terminationGracePeriodSeconds` 默认从 120 改为 600。隔离网络的入口更新时 VIP 会立即切走，正在进行的下载仍会中断。实测新连接中断不超过约 4 秒，apt 会自动续传；dnf 断一次能恢复，两个入口接连更新时，大文件可能报 `No more mirrors to try`，重跑即可。
 
 ### 从 `ats-transparent-proxy` chart 升级（0.1.x、0.2.x）
 

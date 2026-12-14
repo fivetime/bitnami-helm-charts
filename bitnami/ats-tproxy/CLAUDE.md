@@ -39,4 +39,7 @@ npx @bitnami/readme-generator-for-helm -v values.yaml -r README.md   # 改了 va
 - 线上的 release 靠 `nameOverride` 保持旧名字。改名字、selector 或 CA 的 Secret 名之前，先确认升级路径：selector 不能改，CA 换了客户端就不信任。
 - 端口 53、80、443、8404 写死在模板、`check.sh` 和 `networks.py` 的安全组里。客户端不知道有代理，所以不做成参数。
 - `podAntiAffinity` 在隔离网络里必须是硬性的，两个入口在同一节点就没有高可用。
+- `passthrough` 为空时 `haproxy.cfg` 不能有变化。不为空时 443 先看 SNI，再经 `abns@https` 转给 `frontend clients`，缓存连接因此占两个名额，`maxconn` 要加倍，否则外层占满后内层进不来，会卡死。
+- `passthrough` 只在 80 端口按 `Host` 判断，443 只按 SNI 判断。不要让解密后的连接也按 `Host` 转过去。
+- `sync.py` 收到 SIGTERM 后要等 haproxy 退出、内核发完数据才退出：它是 Pod 里最后的容器，提前退出会截断慢客户端的下载。
 - 仓库是公开的，推送到 `main` 会自动发布。示例里不要写真实的网络 ID、地址和内部名称。

@@ -50,7 +50,8 @@ data:
       bind :::80 v4v6
       bind :::443 v4v6 ssl crt /tls/tls.crt alpn h2,http/1.1
       {{- with .Values.haproxy.denyPaths }}
-      http-request deny if { path -i -m beg {{ join " " . }} }
+      # Traffic Server ignores extra slashes in front of the path, so //_stats counts as well
+      http-request deny if { path,url_dec,regsub(/+,/,g) -i -m beg {{ join " " . }} }
       {{- end }}
       # Only requests without side effects are sent twice
       http-request disable-l7-retry unless METH_GET

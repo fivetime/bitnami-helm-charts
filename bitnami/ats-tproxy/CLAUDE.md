@@ -30,6 +30,7 @@ npx @bitnami/readme-generator-for-helm -v values.yaml -r README.md   # 改了 va
 
 - keepalived 容器必须有 `SETGID`，否则检查脚本全部启动失败，两个入口一样"坏"，永远不切换。
 - 健康检查必须等真实应答，只看端口能否连接发现不了卡死的进程。
+- ATS 会忽略路径开头多余的斜杠，`//_stats` 等于 `/_stats`，所以 `denyPaths` 要先解码并合并斜杠再比较。
 - haproxy 按服务器 `id` 做哈希，所有入口算出的结果相同，ATS Pod 换 IP 也不变。不要改成 `server-template`。
 - 证书里只要有一个域名超出 CA 的限制，客户端就会拒绝整张证书，所以 `sync.py` 先过滤再申请。
 - 每份 CA 有自己的服务器证书。共用一份的话，切换的瞬间旧 Pod 也会换上新证书。

@@ -21,6 +21,10 @@ and turned into:
 Hosts in PASSTHROUGH only get the DNS part. haproxy hands them over as they are, so
 they need neither a rule nor a certificate.
 
+Hosts in FORWARD need no rule either: haproxy decrypts them and sends them to another
+Service. Their certificate is a second one that Helm asks for. They are taken over
+once every entry serves it, which no pod from before the upgrade does.
+
 DNS changes last. A host is only taken over while every entry that answers serves
 a valid certificate for it. dnsmasq rereads the files on SIGHUP, and haproxy the
 certificate on SIGUSR2. Every pod runs this script and computes the same result,
@@ -52,6 +56,8 @@ CAS = list(filter(None, os.environ.get("CAS", "").split(",")))
 CA_DIR = os.environ.get("CA_DIR", "/cas")
 PEERS = os.environ["PEERS"]  # a DNS name with the addresses of all entries
 PASSTHROUGH = set(os.environ.get("PASSTHROUGH", "").split())  # hosts that haproxy hands over as they are
+FORWARD = set(os.environ.get("FORWARD", "").split())  # hosts that haproxy decrypts and sends to another Service
+FORWARD_CERTIFICATE_FILE = os.environ.get("FORWARD_CERTIFICATE_FILE", "")  # empty when they are in CERTIFICATE_FILE
 ALLOW_HTTP_ORIGINS = os.environ.get("ALLOW_HTTP_ORIGINS", "false") == "true"
 CLUSTER_DOMAIN = os.environ.get("CLUSTER_DOMAIN", "cluster.local")
 FORWARD_CLUSTER_DOMAIN = os.environ.get("FORWARD_CLUSTER_DOMAIN", "true") == "true"
@@ -238,10 +244,10 @@ def sync_certificate(names, shrink):
     raise NotReady(f"certificate {CERTIFICATE} is being issued")
 
 
-def handshake(address, context):
-    """Return the certificate that the entry serves, as DER and, if it was verified, decoded."""
+def handshake(address, context, name="localhost"):
+    """Return the certificate that the entry serves for the name, as DER and, if it was verified, decoded."""
     with socket.create_connection(address, timeout=3) as connection:
-        with context.wrap_socket(connection, server_hostname="localhost") as tls:
+        with context.wrap_socket(connection, server_hostname=name) as tls:
             return tls.getpeercert(binary_form=True), tls.getpeercert()
 
 
@@ -252,8 +258,10 @@ def unverified_context():
     return context
 
 
-def served_names(address):
+def served_names(address, name="localhost"):
     """Return (names in the certificate of the entry, why clients would reject all of it or None).
+
+    The name only matters for the hosts in FORWARD, the others are in the default certificate.
 
     Whether clients trust the CA cannot be known here, so the certificate is its own
     trust anchor, and the dates and the usage remain. It is fetched first, and the
@@ -264,8 +272,8 @@ def served_names(address):
     context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     context.verify_flags &= ~ssl.VERIFY_X509_STRICT
     try:
-        context.load_verify_locations(cadata=handshake(address, unverified_context())[0])
-        certificate = handshake(address, context)[1]
+        context.load_verify_locations(cadata=handshake(address, unverified_context(), name)[0])
+        certificate = handshake(address, context, name)[1]
     except ssl.SSLCertVerificationError as error:
         return set(), error.verify_message
     except ssl.SSLEOFError:
@@ -288,21 +296,31 @@ def find_uncovered(hosts, entries=PEERS):
             continue  # the pod is starting or stopping, so it serves no clients either
         answered = True
         for host in hosts:
-            if problem or not names & {host, "*." + host.split(".", 1)[1]}:
-                uncovered[host] = problem or "the host is not in it"
+            try:
+                found, why = served_names(address, host) if host in FORWARD else (names, problem)
+            except OSError:
+                continue
+            if why or not found & {host, "*." + host.split(".", 1)[1]}:
+                uncovered[host] = why or "the host is not in it"
     if not answered:
         raise NotReady("no entry answers on HTTPS")
     return uncovered
 
 
 def served_certificate_is_old():
-    """Compare what haproxy of this pod serves with the mounted file."""
-    with open(CERTIFICATE_FILE, encoding="utf-8") as f:
-        wanted = ssl.PEM_cert_to_DER_cert(f.read().split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----\n")
-    try:
-        return handshake(("127.0.0.1", HTTPS_PORT), unverified_context())[0] != wanted
-    except OSError:
-        return False  # not up yet, it will read the current file
+    """Compare what haproxy of this pod serves with the mounted files."""
+    files = {CERTIFICATE_FILE: "localhost"}
+    if FORWARD and FORWARD_CERTIFICATE_FILE:
+        files[FORWARD_CERTIFICATE_FILE] = min(FORWARD)
+    for path, name in files.items():
+        with open(path, encoding="utf-8") as f:
+            wanted = ssl.PEM_cert_to_DER_cert(f.read().split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----\n")
+        try:
+            if handshake(("127.0.0.1", HTTPS_PORT), unverified_context(), name)[0] != wanted:
+                return True
+        except OSError:
+            return False  # not up yet, it will read the current files
+    return False
 
 
 # --- Outputs ----------------------------------------------------------------
@@ -383,6 +401,9 @@ def sync():
     for host in hosts & PASSTHROUGH:
         hosts.remove(host)
         skipped[host] = "it is in the list of passthrough"
+    for host in hosts & FORWARD:
+        skipped[host] = "it is in the list of forward, Traffic Server does not get it"
+    hosts |= FORWARD
     for host in [host for host in hosts if not permitted(host)]:
         hosts.remove(host)
         skipped[host] = "the CA is not allowed to sign it, see permittedDomains"
@@ -395,7 +416,7 @@ def sync():
         publish(old & hosts, addresses)
         return True
     if CERTIFICATE:
-        sync_certificate(sorted(hosts), shrink=changed + 2 * SETTLE_SECONDS < time.time())
+        sync_certificate(sorted(hosts - FORWARD), shrink=changed + 2 * SETTLE_SECONDS < time.time())
         if old is None and find_uncovered(sorted(hosts), "127.0.0.1"):
             # The mounted certificate is older than the one just issued. Without this, a new pod
             # would become ready and send clients to the public addresses
@@ -406,8 +427,9 @@ def sync():
     hosts -= uncovered.keys()
     waiting = set()
     if settling and old is not None:
-        waiting = hosts - old
-        hosts &= old
+        # The hosts in FORWARD have nothing to wait for
+        waiting = hosts - old - FORWARD
+        hosts -= waiting
     log_change("waiting", "INFO", f"waiting for Traffic Server to load the rules of {' '.join(sorted(waiting))}" if waiting else None)
     return publish(hosts, addresses)
 

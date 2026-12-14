@@ -103,6 +103,11 @@ spec:
         - name: tls
           mountPath: /tls
           readOnly: true
+        {{- if include "atstproxy.forwardTlsSecretName" $ }}
+        - name: tls-forward
+          mountPath: /tls-forward
+          readOnly: true
+        {{- end }}
         {{- if $v.haproxy.extraVolumeMounts }}
         {{- include "common.tplvalues.render" (dict "value" $v.haproxy.extraVolumeMounts "context" $) | nindent 8 }}
         {{- end }}
@@ -184,6 +189,14 @@ spec:
         - name: PASSTHROUGH
           value: {{ range $i, $_ := $v.passthrough }}{{ if $i }} {{ end }}{{ .host }}{{ end }}
         {{- end }}
+        {{- if $v.forward }}
+        - name: FORWARD
+          value: {{ range $i, $_ := $v.forward }}{{ if $i }} {{ end }}{{ .host }}{{ end }}
+        {{- end }}
+        {{- if include "atstproxy.forwardTlsSecretName" $ }}
+        - name: FORWARD_CERTIFICATE_FILE
+          value: /tls-forward/tls.crt
+        {{- end }}
         - name: ALLOW_HTTP_ORIGINS
           value: {{ $v.ats.allowHttpOrigins | quote }}
         - name: SETTLE_SECONDS
@@ -205,6 +218,11 @@ spec:
         - name: tls-public
           mountPath: /tls
           readOnly: true
+        {{- if include "atstproxy.forwardTlsSecretName" $ }}
+        - name: tls-forward-public
+          mountPath: /tls-forward
+          readOnly: true
+        {{- end }}
         {{- if include "atstproxy.ownCA" $ }}
         - name: cas-public
           mountPath: /cas
@@ -251,6 +269,17 @@ spec:
         items:
           - key: tls.crt
             path: tls.crt
+    {{- with include "atstproxy.forwardTlsSecretName" $ }}
+    - name: tls-forward
+      secret:
+        secretName: {{ . }}
+    - name: tls-forward-public
+      secret:
+        secretName: {{ . }}
+        items:
+          - key: tls.crt
+            path: tls.crt
+    {{- end }}
     {{- if include "atstproxy.ownCA" $ }}
     - name: cas-public
       projected:

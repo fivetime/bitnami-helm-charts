@@ -36,4 +36,42 @@ spec:
     kind: Issuer
     group: cert-manager.io
     {{- end }}
+{{- if .Values.forward }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "atstproxy.forwardTlsSecretName" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: entry
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  secretName: {{ include "atstproxy.forwardTlsSecretName" . }}
+  commonName: ATS Transparent Proxy
+  # Known here, unlike the cached hosts
+  dnsNames:
+    {{- range .Values.forward }}
+    - {{ .host }}
+    {{- end }}
+  duration: {{ $certManager.duration }}
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  issuerRef:
+    {{- if $certManager.issuerRef.name }}
+    {{- toYaml $certManager.issuerRef | nindent 4 }}
+    {{- else }}
+    name: {{ include "common.names.fullname" . }}-{{ $certManager.signingCA }}
+    kind: Issuer
+    group: cert-manager.io
+    {{- end }}
+{{- end }}
 {{- end }}

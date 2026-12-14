@@ -46,7 +46,7 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ include "atstproxy.ats.namespace" . }}
-    {{- range .Values.passthrough }}
+    {{- range concat .Values.passthrough .Values.forward }}
     # {{ .host }}. The ports of the pods are not known here, and they may differ from the ones of the Service
     - to:
         - namespaceSelector:

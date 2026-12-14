@@ -5,6 +5,9 @@ SPDX-License-Identifier: APACHE-2.0
 
 {{- $ats := .Values.ats }}
 {{- $passthrough := .Values.passthrough }}
+{{- $forward := .Values.forward }}
+{{- /* The hosts in "forward" have a certificate of their own, see certificate.yaml */}}
+{{- $forwardCrt := ternary " crt /tls-forward/tls.crt" "" (not (empty (include "atstproxy.forwardTlsSecretName" .))) }}
 {{- /* Condition for the rules that are only meant for Traffic Server */}}
 {{- $cached := ternary " unless { var(txn.passthrough) -m found }" "" (not (empty $passthrough)) }}
 {{- $headless := printf "%s.%s.svc.%s" ($ats.headlessService | default (printf "%s-headless" $ats.name)) (include "atstproxy.ats.namespace" .) .Values.clusterDomain }}
@@ -57,19 +60,28 @@ data:
     frontend clients
       bind :::80 v4v6
       {{- if $passthrough }}
-      bind abns@https accept-proxy ssl crt /tls/tls.crt alpn h2,http/1.1
+      bind abns@https accept-proxy ssl crt /tls/tls.crt{{ $forwardCrt }} alpn h2,http/1.1
       maxconn {{ .Values.haproxy.maxConnections }}
       # Only on port 80. On port 443 the name in the TLS handshake decides
       http-request set-var(txn.passthrough) req.hdr(host),field(1,:),lower if !{ ssl_fc } { req.hdr(host),field(1,:) -m str -i{{ range $passthrough }} {{ .host }}{{ end }} }
-      {{- range $i, $_ := $passthrough }}
-      use_backend passthrough-{{ $i }}-http if { var(txn.passthrough) -m str {{ .host }} }
-      {{- end }}
       {{- else }}
-      bind :::443 v4v6 ssl crt /tls/tls.crt alpn h2,http/1.1
+      bind :::443 v4v6 ssl crt /tls/tls.crt{{ $forwardCrt }} alpn h2,http/1.1
+      {{- end }}
+      {{- if $forward }}
+      # The name in the TLS handshake and the one in the request must be the same, or the
+      # second one could ask for another site of the same upstream
+      http-request set-var(txn.host) req.hdr(host),field(1,:),lower
+      acl forward var(txn.host) -m str{{ range $forward }} {{ .host }}{{ end }}
+      http-request return status 421 content-type text/plain string "The host is not the one of the TLS handshake\n" if { ssl_fc } { ssl_fc_sni -m found } !{ ssl_fc_sni,lower,strcmp(txn.host) eq 0 }
+      http-request return status 421 content-type text/plain string "The TLS handshake has no host\n" if { ssl_fc } !{ ssl_fc_sni -m found } forward
+      http-request redirect scheme https code 308 if !{ ssl_fc } forward
+      # A connection that leaves HTTP is no longer checked
+      http-request deny deny_status 400 if forward { req.hdr(upgrade) -m found }
+      http-request deny deny_status 400 if forward METH_CONNECT
       {{- end }}
       {{- with .Values.haproxy.denyPaths }}
       # Traffic Server ignores extra slashes in front of the path, so //_stats counts as well
-      http-request deny if { path,url_dec,regsub(/+,/,g) -i -m beg {{ join " " . }} }{{ if $passthrough }} !{ var(txn.passthrough) -m found }{{ end }}
+      http-request deny if { path,url_dec,regsub(/+,/,g) -i -m beg {{ join " " . }} }{{ if $passthrough }} !{ var(txn.passthrough) -m found }{{ end }}{{ if $forward }} !forward{{ end }}
       {{- end }}
       # Only requests without side effects are sent twice
       http-request disable-l7-retry unless METH_GET
@@ -77,6 +89,12 @@ data:
       http-request set-header Host %[req.hdr(host),field(1,:),lower]{{ $cached }}
       # There is no HTTP/3 here, whatever the origin says
       http-response del-header alt-svc
+      {{- range $i, $_ := $passthrough }}
+      use_backend passthrough-{{ $i }}-http if { var(txn.passthrough) -m str {{ .host }} }
+      {{- end }}
+      {{- range $i, $_ := $forward }}
+      use_backend forward-{{ $i }} if { var(txn.host) -m str {{ .host }} }
+      {{- end }}
       default_backend ats
     {{- if $passthrough }}
 
@@ -109,6 +127,16 @@ data:
     backend passthrough-{{ $i }}-http
       server service {{ $service }}:{{ .httpPort | default 80 }} resolvers cluster init-addr libc,none
     {{- end }}
+    {{- end }}
+    {{- range $i, $_ := $forward }}
+    {{- $service := printf "%s.%s.svc.%s" .service (.namespace | default (include "common.names.namespace" $)) $.Values.clusterDomain }}
+
+    # {{ .host }}. Decrypted here and encrypted again, never sent to Traffic Server.
+    # Path and host are written here: the upstream would believe an absolute URL
+    backend forward-{{ $i }}
+      http-request set-uri %[pathq]
+      http-request set-header Host {{ .host }}
+      server service {{ $service }}:{{ .port | default 443 }} ssl verify required ca-file {{ .caFile | default "@system-ca" }} sni str({{ .host }}) verifyhost {{ .host }} alpn h2,http/1.1 resolvers cluster init-addr libc,none
     {{- end }}
 
     # Each URL belongs to one Traffic Server, in all entries. Its server ID decides, so

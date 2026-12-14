@@ -160,6 +160,29 @@ tls:
 ##
 passthrough: []
 
+## @section Forward parameters
+## Hosts that the entries decrypt like the cached ones, with the private CA, and then send over
+## HTTPS to another Service instead of Traffic Server: nothing of them is cached. For sites with
+## logins, like a container registry. The entry sees the requests, so it can refuse the ones that
+## ask for another site of the same upstream, which it cannot do for the hosts in passthrough.
+## With one host or more here, a request for any host is answered with 421 if its host is not
+## the one of the TLS handshake
+##
+
+## @param forward Hosts that are decrypted and sent on over HTTPS, each with the name of a Service
+## The certificate of the Service is verified, for the name in host. caFile: the CAs for that,
+## by default the ones of the haproxy image. A file of your own comes in with haproxy.extraVolumeMounts.
+## Requests that leave HTTP (Upgrade, CONNECT) are refused, so there are no WebSockets
+## e.g.
+## forward:
+##   - host: registry.example.com
+##     service: ingress-nginx-controller
+##     namespace: ingress-nginx   # empty: the one of this release
+##     port: 443
+##     caFile: /etc/ssl/certs/ca-certificates.crt
+##
+forward: []
+
 ## @section Entry pod parameters
 ## An entry is a pod with haproxy, dnsmasq and a program that keeps DNS and certificate in
 ## step with the rules of Traffic Server. These parameters apply to the entries in Kubernetes

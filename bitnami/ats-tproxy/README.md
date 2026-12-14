@@ -109,6 +109,35 @@ passthrough:
 - ⚠ 目标看到的客户端地址是入口 Pod 的地址，**按客户端的限制会把所有人算在一起**。`ats-mirrors` 要把入口 Pod 的网段写进 `limits.trustedNetworks`。
 - 设了它之后，每个 HTTPS 缓存连接在入口内部多转一次，所以 haproxy 的总连接上限会自动加倍。
 
+### 解密后转发到另一个 Service
+
+要登录的站点（例如容器镜像仓库）不适合进 ATS：缓存不检查权限，密码也会明文到达 ATS。`forward` 让入口像对待缓存域名一样用私有 CA 解密，然后用 HTTPS 直接转给集群里的另一个 Service，不经过 ATS，也不缓存：
+
+```yaml
+forward:
+  - host: registry.example.com
+    service: ingress-nginx-controller
+    namespace: ingress-nginx
+```
+
+和 `passthrough` 的区别：
+
+| | `passthrough` | `forward` |
+|---|---|---|
+| 入口是否解密 | 否 | 是，再加密后转给上游 |
+| 客户端看到的证书 | 目标自己的 | 私有 CA 签发的，客户端要信任这个 CA |
+| 上游是多个站点共用的入口时 | 握手写这个域名、`Host` 写别的站点，能到达别的站点 | 握手域名和 `Host` 不一致的请求被拒绝，到不了别的站点 |
+
+- 上游证书会被校验，域名必须是 `host`。默认用 haproxy 镜像自带的 CA，上游用私有证书时设 `caFile`，文件用 `haproxy.extraVolumeMounts` 挂进来。
+- 转给上游的握手域名、`Host` 和路径都由入口写死，不采用客户端的写法。
+- 不需要 ATS 规则。DNS 要等所有入口都能应答这个域名才生效，所以升级期间旧 Pod 不会收到它的请求。
+- 80 端口的请求被重定向到 HTTPS。
+- 协议升级（`Upgrade`、`CONNECT`）被拒绝，因此不支持 WebSocket。
+- 这些域名的证书是单独的一张（`<fullname>-tls-forward`），受限的 CA 必须允许签发它们，否则安装时报错。设了 `tls.existingSecret` 时，要自己把这些域名放进那张证书。
+- 请求的密码和令牌会在入口的内存里出现。日志只有请求行，没有请求头。
+- ⚠ **设了 `forward` 之后，所有域名的 HTTPS 请求都要求握手域名和 `Host` 一致，否则返回 421。**正常客户端两者总是相同；在同一条 HTTP/2 连接上访问证书里其他域名的客户端会收到 421，按规范应当新建连接重试。
+- ⚠ 没有信任私有 CA 的客户端（例如作业里另起的容器）访问这些域名会报证书错误。
+
 ### 受限的 CA
 
 默认的 CA 可以给任何网站签证书。限制它只能签几个域名：
@@ -218,7 +247,7 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 `cluster.networkPolicy.enabled: true` 只开放 53、80、443，默认关闭。它只管 K8s 入口，隔离网络由 Neutron 安全组控制。
 
 - `allowExternal: false`：只接受 `ingressNSMatchLabels` 选中的命名空间。
-- `allowExternalEgress: false`：只允许访问解析器、K8s API、ATS、其他入口，以及 `passthrough` 目标所在的命名空间。API 端口不是 443、6443、8443 时要改 `kubeAPIServerPorts`。
+- `allowExternalEgress: false`：只允许访问解析器、K8s API、ATS、其他入口，以及 `passthrough` 和 `forward` 目标所在的命名空间。目标不是普通 Pod 时（例如 Cilium 的 Ingress），要用 `extraEgress` 另外放行。API 端口不是 443、6443、8443 时要改 `kubeAPIServerPorts`。
 
 ### 资源请求和限制
 
@@ -301,6 +330,12 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | Name          | Description                                                 | Value |
 | ------------- | ----------------------------------------------------------- | ----- |
 | `passthrough` | Hosts that are handed over, each with the name of a Service | `[]`  |
+
+### Forward parameters
+
+| Name      | Description                                                                      | Value |
+| --------- | -------------------------------------------------------------------------------- | ----- |
+| `forward` | Hosts that are decrypted and sent on over HTTPS, each with the name of a Service | `[]`  |
 
 ### Entry pod parameters
 
@@ -525,6 +560,12 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `rbac.create`                                 | Create the Roles and RoleBindings, one pair of them in the namespace of Traffic Server | `true`  |
 
 ## 升级
+
+### 升级到 0.5.0
+
+- 新增 `forward`，默认为空，为空时行为不变。
+- 设了 `forward` 之后，握手域名和 `Host` 不一致的 HTTPS 请求返回 421，对所有域名生效。
+- 从 0.4.0 升级并同时加上 `forward`：滚动更新期间，原有域名不受影响；新域名的 DNS 在旧 Pod 全部退出后才切换过来。
 
 ### 升级到 0.4.0
 

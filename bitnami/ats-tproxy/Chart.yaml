@@ -13,7 +13,7 @@ annotations:
       image: quay.io/openstack.kolla/keepalived:2026.1-debian-trixie
   licenses: Apache-2.0
 apiVersion: v2
-appVersion: 0.4.0
+appVersion: 0.5.0
 dependencies:
 - name: common
   repository: file://../common
@@ -42,4 +42,4 @@ name: ats-tproxy
 sources:
 - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ats-tproxy
 - https://github.com/apache/trafficserver
-version: 0.4.0
+version: 0.5.0

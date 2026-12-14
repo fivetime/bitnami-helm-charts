@@ -97,6 +97,17 @@ update: the old pods keep the old certificate, and the new ones wait until their
 {{- end -}}
 
 {{/*
+Secret with the certificate of the hosts in "forward", and name of its Certificate. Empty if
+there is none. It is not part of the other one: pods of the release before an upgrade would
+take its names out again
+*/}}
+{{- define "atstproxy.forwardTlsSecretName" -}}
+{{- if and .Values.forward (not .Values.tls.existingSecret) -}}
+    {{- printf "%s-forward" (include "atstproxy.tlsSecretName" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Image, Security Context and resources of a container
 {{ include "atstproxy.container" (dict "container" .Values.haproxy "context" $) }}
 Optional: "image" if it is not the one of the container, "extraResources" for requests and limits
@@ -207,7 +218,7 @@ ats-tproxy: dnsmasq.upstreamServers
 {{- $names := list -}}
 {{- range .Values.tls.certManager.cas -}}
 {{- $name := .name | toString -}}
-{{- if or (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$" $name)) (has $name (list "tls" "selfsigned" "controller")) (hasSuffix "-tls" $name) -}}
+{{- if or (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$" $name)) (has $name (list "tls" "tls-forward" "selfsigned" "controller")) (hasSuffix "-tls" $name) -}}
 {{- $errors = append $errors (printf "%q cannot be the name of a CA" $name) -}}
 {{- end -}}
 {{- if has $name $names -}}
@@ -232,29 +243,50 @@ ats-tproxy: tls.certManager.cas
 {{- end -}}
 {{- end -}}
 
-{{/* Validate values of ats-tproxy - Hosts that are handed over to another Service */}}
+{{/* Validate values of ats-tproxy - Hosts that go to another Service instead of Traffic Server */}}
 {{- define "atstproxy.validateValues.passthrough" -}}
 {{- $errors := list -}}
 {{- $hosts := list -}}
 {{- $label := "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" -}}
-{{- range .Values.passthrough -}}
+{{- $permitted := list -}}
+{{- if include "atstproxy.ownCA" . -}}
+{{- range .Values.tls.certManager.cas -}}
+{{- if eq .name $.Values.tls.certManager.signingCA -}}
+{{- $permitted = .permittedDomains | default list -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- range $key := list "passthrough" "forward" -}}
+{{- range (get $.Values $key) -}}
 {{- $host := .host | default "" | toString -}}
 {{- if or (not (regexMatch "^[a-z0-9-]+([.][a-z0-9-]+)+$" $host)) (regexMatch "^[0-9.]+$" $host) -}}
-{{- $errors = append $errors (printf "host: %q is not a plain host name in lower case" $host) -}}
+{{- $errors = append $errors (printf "%s: host %q is not a plain host name in lower case" $key $host) -}}
 {{- end -}}
 {{- if has $host $hosts -}}
-{{- $errors = append $errors (printf "%q is there twice" $host) -}}
+{{- $errors = append $errors (printf "%s: %q is there twice, in this list or in both" $key $host) -}}
 {{- end -}}
 {{- $hosts = append $hosts $host -}}
 {{- if not (regexMatch $label (.service | default "" | toString)) -}}
-{{- $errors = append $errors (printf "%s: service must be the name of a Service, without its namespace" $host) -}}
+{{- $errors = append $errors (printf "%s: %s: service must be the name of a Service, without its namespace" $key $host) -}}
 {{- end -}}
 {{- if and .namespace (not (regexMatch $label (toString .namespace))) -}}
-{{- $errors = append $errors (printf "%s: %q is not a namespace" $host (toString .namespace)) -}}
+{{- $errors = append $errors (printf "%s: %s: %q is not a namespace" $key $host (toString .namespace)) -}}
+{{- end -}}
+{{- if and (eq $key "forward") $permitted -}}
+{{- $inside := false -}}
+{{- range $permitted -}}
+{{- if hasSuffix (printf ".%s" .) (printf ".%s" $host) -}}
+{{- $inside = true -}}
+{{- end -}}
+{{- end -}}
+{{- if not $inside -}}
+{{- $errors = append $errors (printf "forward: the CA %q is not allowed to sign %s, see permittedDomains" $.Values.tls.certManager.signingCA $host) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if $errors -}}
-ats-tproxy: passthrough
+ats-tproxy: passthrough, forward
 {{- range $errors }}
     {{ . }}
 {{- end -}}

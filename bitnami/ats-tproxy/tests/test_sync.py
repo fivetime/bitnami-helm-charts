@@ -108,6 +108,29 @@ class Sync(unittest.TestCase):
             sync.sync()
         self.assertEqual(sync.published(), {"b.org", "m.org"})
 
+    def test_forward_needs_no_rule_and_has_its_own_certificate(self):
+        self.names = {"a.org", "f.org"}  # a rule for it changes nothing
+        with mock.patch.object(sync, "FORWARD", {"f.org", "g.org"}):
+            sync.sync()
+            self.assertEqual(self.certificates[0][0], ["a.org"])
+            self.assertEqual(sync.published(), {"a.org", "f.org", "g.org"})
+            self.bad = {"g.org"}  # a pod from before the upgrade does not serve it
+            sync.sync()
+            self.assertEqual(sync.published(), {"a.org", "f.org"})
+
+    def test_forward_does_not_wait_for_traffic_server(self):
+        sync.sync()
+        self.names, self.changed = {"a.org", "b.org", "c.org"}, time.time()
+        with mock.patch.object(sync, "FORWARD", {"f.org"}):
+            sync.sync()
+        self.assertEqual(sync.published(), {"a.org", "b.org", "f.org"})
+
+    def test_new_pod_waits_for_its_forward_certificate(self):
+        self.own_bad = {"f.org"}
+        with mock.patch.object(sync, "FORWARD", {"f.org"}), self.assertRaises(sync.NotReady):
+            sync.sync()
+        self.assertIsNone(sync.published())
+
     def test_rules_of_dnsmasq(self):
         files = sync.render({"a.org"}, ["10.0.0.1", "fd00::1"])
         self.assertIn("10.0.0.1 a.org\nfd00::1 a.org\n", files["hosts"])
@@ -178,6 +201,60 @@ class ServedCertificate(unittest.TestCase):
     def test_expired_is_rejected(self):
         with self.serve("-not_before", "20200101000000Z", "-not_after", "20200201000000Z", "-addext", "subjectAltName=DNS:a.org"):
             self.assertIn("expired", sync.find_uncovered(["a.org"], "127.0.0.1")["a.org"])
+
+
+class ForwardCertificate(unittest.TestCase):
+    """A server with a default certificate, and another one for the hosts in FORWARD."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        contexts = {}
+        for name in ("a.org", "f.org"):
+            pem = os.path.join(directory.name, name)
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=x", "-keyout", pem + "k",
+                            "-out", pem, "-days", "9", "-addext", "basicConstraints=critical,CA:FALSE",
+                            "-addext", f"subjectAltName=DNS:{name}"], check=True, capture_output=True)
+            contexts[name] = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            contexts[name].load_cert_chain(pem, pem + "k")
+        self.files = {name: os.path.join(directory.name, name) for name in contexts}
+
+        def choose(tls, name, _):
+            if name in self.second:
+                tls.context = contexts["f.org"]
+        contexts["a.org"].sni_callback = choose
+        self.second = {"f.org"}
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+
+        def run():
+            while True:
+                try:
+                    connection, _ = listener.accept()
+                except OSError:
+                    return
+                try:
+                    with contexts["a.org"].wrap_socket(connection, server_side=True) as tls:
+                        tls.recv(1)
+                except OSError:
+                    pass
+        threading.Thread(target=run, daemon=True).start()
+        patch = mock.patch.multiple(sync, HTTPS_PORT=listener.getsockname()[1], FORWARD={"f.org"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_asked_for_by_name(self):
+        self.assertEqual(sync.find_uncovered(["a.org", "f.org"], "127.0.0.1"), {})
+
+    def test_entry_without_it_does_not_count(self):
+        self.second = set()
+        self.assertEqual(set(sync.find_uncovered(["a.org", "f.org"], "127.0.0.1")), {"f.org"})
+
+    def test_reload_when_either_file_changed(self):
+        with mock.patch.multiple(sync, CERTIFICATE_FILE=self.files["a.org"], FORWARD_CERTIFICATE_FILE=self.files["f.org"]):
+            self.assertFalse(sync.served_certificate_is_old())
+        with mock.patch.multiple(sync, CERTIFICATE_FILE=self.files["a.org"], FORWARD_CERTIFICATE_FILE=self.files["a.org"]):
+            self.assertTrue(sync.served_certificate_is_old())
 
 
 class Bundle(unittest.TestCase):

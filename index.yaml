@@ -412,6 +412,52 @@ entries:
           image: quay.io/openstack.kolla/keepalived:2026.1-debian-trixie
       licenses: Apache-2.0
     apiVersion: v2
+    appVersion: 0.4.0
+    created: "2026-12-14T05:09:30.057382878Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Transparent HTTPS cache in front of Apache Traffic Server. Machines
+      keep using their usual download URLs. A split DNS and a private CA send the
+      chosen hosts to the cache, for Kubernetes and for isolated OVN networks.
+    digest: c571b6dcc66f3b729c5c6140aa21c7113af8995414e8bd2dfbfbb54bb928e6f7
+    home: https://trafficserver.apache.org
+    icon: https://trafficserver.apache.org/images/ts_logo.svg
+    keywords:
+    - trafficserver
+    - ats
+    - transparent proxy
+    - https
+    - cache
+    - dns
+    - haproxy
+    - dnsmasq
+    - openstack
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ats-tproxy
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ats-tproxy
+    - https://github.com/apache/trafficserver
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ats-tproxy-0.4.0/ats-tproxy-0.4.0.tgz
+    version: 0.4.0
+  - annotations:
+      images: |
+        - name: haproxy
+          image: docker.io/library/haproxy:3.2-alpine
+        - name: dnsmasq
+          image: ghcr.io/fivetime/dnsmasq:latest
+        - name: python
+          image: docker.io/library/python:3.14-alpine
+        - name: keepalived
+          image: quay.io/openstack.kolla/keepalived:2026.1-debian-trixie
+      licenses: Apache-2.0
+    apiVersion: v2
     appVersion: 0.3.1
     created: "2026-12-14T04:34:11.07392197Z"
     dependencies:
@@ -9236,4 +9282,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-14T04:34:11.293181413Z"
+generated: "2026-12-14T05:09:30.057585125Z"

@@ -8,7 +8,7 @@ annotations:
   licenses: Apache-2.0
   tanzuCategory: clusterUtility
 apiVersion: v2
-appVersion: 0.39.0
+appVersion: 0.40.0
 dependencies:
 - name: common
   repository: oci://registry-1.docker.io/bitnamicharts
@@ -36,4 +36,4 @@ name: ovs-cni
 sources:
 - https://github.com/k8snetworkplumbingwg/ovs-cni
 - https://github.com/bitnami/charts/tree/main/bitnami/ovs-cni
-version: 1.0.0
+version: 1.0.1

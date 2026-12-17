@@ -108,15 +108,14 @@ spec:
 
 **适用**：集群本身就是 OpenStack 的一部分，希望 K8s pod 与 Nova VM **在同一张 Neutron 租户网络上互通**。这是 KubeVirt + OpenStack、Telco CNF 的典型用法。
 
-> ⚠️ **镜像要求**：上游 `ovs-cni-plugin:v0.39.0` 及更早版本有一个 [multus 集成 bug](https://github.com/k8snetworkplumbingwg/ovs-cni/pull/529) —— `cni-args.OvnPort` 经 multus 注入到 StdinData 的 `args.cni.*`，但 ovs-cni 只从 CNI_ARGS env 读 OvnPort，导致 `external_ids:iface-id` 永远不被写，OVN 永远不会绑定 LSP。
->
-> 修复需要 PR #529 合入或使用包含此补丁的 fork 镜像：
+> ⚠️ **镜像要求**：`ovs-cni-plugin` 必须是 **v0.40.0 或更新版本**，默认的官方镜像即可，不需要自己构建：
 > ```yaml
 > image:
 >   registry: ghcr.io
->   repository: fivetime/ovs-cni-plugin   # 含补丁
->   tag: latest
+>   repository: k8snetworkplumbingwg/ovs-cni-plugin
+>   tag: v0.40.0
 > ```
+> v0.39.0 及更早版本只从 CNI_ARGS 环境变量读 `OvnPort`，不读 multus 写进 StdinData 的 `args.cni.*`，`external_ids:iface-id` 不会被写，OVN 也就不会绑定 LSP。[PR #542](https://github.com/k8snetworkplumbingwg/ovs-cni/pull/542) 修复了这个问题，v0.40.0 是第一个包含它的版本。
 
 **节点准备**（每节点必须满足）：
 1. 节点本身是 **Neutron compute / OVN chassis**（跑 `ovn-controller`，已注册到 OVN SB chassis 表）

@@ -30,7 +30,8 @@ spec:
       hostNetwork: true
       {{- if eq .Values.mode "thick" }}
       hostPID: true
-      terminationGracePeriodSeconds: 10
+      {{- /* Since v4.3.1 the daemon keeps serving for 10s after SIGTERM, then shuts down. */}}
+      terminationGracePeriodSeconds: 30
       {{- end }}
       serviceAccountName: {{ include "multus-cni.serviceAccountName" . }}
       {{- if .Values.podSecurityContext.enabled }}

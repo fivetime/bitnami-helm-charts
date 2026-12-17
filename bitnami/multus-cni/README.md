@@ -13,7 +13,7 @@ helm install multus ./multus-cni -n kube-system
 # thick 模式（推荐生产环境，有 Prometheus 指标）
 helm install multus ./multus-cni -n kube-system \
   --set mode=thick \
-  --set image.tag=v4.2.4   # chart 会自动追加 -thick 后缀
+  --set image.tag=v4.3.2   # chart 会自动追加 -thick 后缀
 ```
 
 ## 特性
@@ -153,7 +153,7 @@ helm install multus ./multus-cni -n kube-system
 ```bash
 helm install multus ./multus-cni -n kube-system \
   --set mode=thick \
-  --set image.tag=v4.2.4 \
+  --set image.tag=v4.3.2 \
   --set metrics.enabled=true \
   --set metrics.serviceMonitor.enabled=true   # 如果跑 Prometheus Operator
 ```
@@ -276,6 +276,7 @@ kubectl -n kube-system run -i --rm curl-test --image=curlimages/curl --restart=N
 
 ## 升级历史（fork 改动）
 
+- **2.3.6**：适配 Multus v4.3.2。thick 模式宽限期 10 秒改为 30 秒（v4.3.1 起守护进程收到停止信号后会再服务 10 秒才退出，10 秒会被强杀）；ClusterRole 补 DRA 资源的只读权限。
 - **2.3.2**：metrics endpoint + Service + ServiceMonitor；默认 tolerations 改为全容忍；`mode=thick` 自动 `-thick` tag 后缀。
 - **2.3.1**：`mode=thick` 时 ClusterRole 补 `pods.list/watch`（informer 需要），消除 `pods is forbidden` 错误。
 - **2.3.0**：新增 `mode` 开关，支持 thick 部署模式（ConfigMap、hostPID、所有上游 thick 卷挂载）。

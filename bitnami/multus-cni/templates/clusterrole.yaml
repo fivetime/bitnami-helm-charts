@@ -30,6 +30,16 @@ rules:
       - list
       - watch
       {{- end }}
+  # Since v4.3.1 Multus reads the devices of DRA claims from the API.
+  - apiGroups:
+      - "resource.k8s.io"
+    resources:
+      - resourceclaims
+      - resourceclaims/status
+      - resourceslices
+    verbs:
+      - get
+      - list
   - apiGroups:
       - ""
       - events.k8s.io

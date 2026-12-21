@@ -6558,6 +6558,50 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/ovn-chassis-1.0.0/ovn-chassis-1.0.0.tgz
     version: 1.0.0
+  ovn-ovsdb-relay:
+  - annotations:
+      images: |
+        - name: ovn
+          image: quay.io/airshipit/ovn:ubuntu_noble
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 3.3.9
+    created: "2026-12-21T18:49:22.968587389Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Runs a group of OVSDB relays in front of an EXISTING OVN Northbound
+      or Southbound database cluster. Clients connect to the relay Service instead
+      of the raft members, so the cost of their initial full download lands on the
+      relays and not on the cluster leader. One release serves one database; install
+      the chart twice for Northbound and Southbound, or once per rack group.
+    digest: 4f83eddbe5f0cb720604340756d81b8b6803eb4bb6acd5320023bb7b30430eab
+    home: https://docs.ovn.org/en/latest/tutorials/ovn-ovsdb-relay.html
+    icon: https://www.ovn.org/images/ovn-logo.png
+    keywords:
+    - ovn
+    - ovsdb
+    - relay
+    - openvswitch
+    - openstack
+    - neutron
+    - networking
+    - sdn
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ovn-ovsdb-relay
+    sources:
+    - https://github.com/openvswitch/ovs
+    - https://github.com/bitnami/charts/tree/main/bitnami/ovn-ovsdb-relay
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ovn-ovsdb-relay-0.1.0/ovn-ovsdb-relay-0.1.0.tgz
+    version: 0.1.0
   ovs-cni:
   - annotations:
       images: |
@@ -9402,4 +9446,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-17T14:03:41.554646649Z"
+generated: "2026-12-21T18:49:22.96883975Z"

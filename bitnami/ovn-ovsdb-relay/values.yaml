@@ -1,0 +1,522 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
+## @section Global parameters
+## Global Docker image parameters
+## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
+##
+
+## @param global.imageRegistry Global Docker image registry
+## @param global.imagePullSecrets Global Docker registry secret names as an array
+##
+global:
+  imageRegistry: ""
+  ## E.g.
+  ## imagePullSecrets:
+  ##   - myRegistryKeySecretName
+  ##
+  imagePullSecrets: []
+  ## Compatibility adaptations for Kubernetes platforms
+  ##
+  compatibility:
+    ## Compatibility adaptations for Openshift
+    ##
+    openshift:
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
+      ##
+      adaptSecurityContext: auto
+## @section Common parameters
+##
+
+## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
+##
+kubeVersion: ""
+## @param nameOverride String to partially override common.names.fullname (will maintain the release name)
+##
+nameOverride: ""
+## @param fullnameOverride String to fully override common.names.fullname
+##
+fullnameOverride: ""
+## @param namespaceOverride String to fully override common.names.namespace
+##
+namespaceOverride: ""
+## @param clusterDomain Kubernetes cluster domain name, used in the printed client address and in the generated certificate
+##
+clusterDomain: cluster.local
+## @param commonAnnotations Common annotations to add to all resources (evaluated as a template)
+##
+commonAnnotations: {}
+## @param commonLabels Common labels to add to all resources (evaluated as a template)
+##
+commonLabels: {}
+## @param extraDeploy Array of extra objects to deploy with the release (evaluated as a template)
+##
+extraDeploy: []
+## Enable diagnostic mode in the deployment
+##
+diagnosticMode:
+  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
+  ##
+  enabled: false
+  ## @param diagnosticMode.command Command to override all containers in the deployment
+  ##
+  command:
+    - sleep
+  ## @param diagnosticMode.args Args to override all containers in the deployment
+  ##
+  args:
+    - infinity
+
+## @section Relayed database
+## One release relays exactly one database. Install the chart again for the other one.
+##
+
+## @param database Name of the relayed database: OVN_Northbound, OVN_Southbound, OVN_IC_Northbound or OVN_IC_Southbound
+##
+database: OVN_Southbound
+## @param readinessTable Table queried by the readiness and startup probes. Empty => derived from `database` (NB_Global, SB_Global, IC_NB_Global, IC_SB_Global)
+##
+readinessTable: ""
+
+## Where the relay copies its data from: the members of the existing raft cluster.
+##
+## Use a listener on the cluster that has NO RBAC role. The relay replicates whole
+## tables and forwards transactions on behalf of its own clients, so a listener with
+## role=ovn-controller would reject it. In an OpenStack-Helm deployment with TLS that is
+## typically the plain `pssl:` Northbound port and the second Southbound port without a
+## role, not the one ovn-controller uses.
+##
+## @param source.remotes [array] Members of the existing database cluster, e.g. `ssl:ovn-ovsdb-sb-0.ovn-ovsdb-sb.openstack.svc.cluster.local:6642`. REQUIRED
+## @param source.inactivityProbe Milliseconds the relay waits for an answer from the cluster before it gives up on a member and reconnects. Keep it far above the 5000 default, see below
+## @param source.maxBackoff Maximum milliseconds between reconnection attempts to the cluster. Empty => ovsdb-server default (8000)
+##
+source:
+  remotes: []
+  ## The default 5 seconds is too short once the database is big. When the relay
+  ## (re)connects, the cluster member serialises the whole database in its main loop and
+  ## answers nothing, inactivity probes included, until it is done. That took 40 to 55
+  ## seconds for a Northbound with 100k load balancers. With 5 seconds the relay drops
+  ## the connection, tries the next member, which starts over, and never finishes the
+  ## first download. The command-line form `relay:DB:remotes` (and `ovn-ctl
+  ## start_sb_relay_ovsdb`) cannot change this value, which is why this chart always
+  ## uses --config-file (Open vSwitch 3.3 or later).
+  ##
+  inactivityProbe: 180000
+  maxBackoff: ""
+
+## Listeners the relay offers to ITS clients. Each entry is one ovsdb-server remote and
+## one Service port.
+##
+## @param listen[0].name Name of the container and Service port
+## @param listen[0].protocol `tcp` or `ssl` (ssl needs tls.existingSecret or tls.autoGenerated)
+## @param listen[0].port Port the relay listens on, also used as Service port
+## @param listen[0].role RBAC role of this listener. Use `ovn-controller` on a Southbound port that chassis connect to; leave empty for trusted clients such as neutron-server
+## @param listen[0].inactivityProbe Milliseconds of client idleness before the relay sends an inactivity probe. Empty => ovsdb-server default (5000)
+## @param listen[0].readOnly Reject every write transaction on this listener
+##
+listen:
+  - name: ovsdb
+    protocol: tcp
+    port: 6642
+    role: ""
+    inactivityProbe: 60000
+    readOnly: false
+## @param listenAddress Address the listeners bind to. Empty => all IPv4 addresses. Set `[::]` for IPv6 or dual-stack Pods
+##
+listenAddress: ""
+
+## @section TLS parameters
+## The same certificate is used in both directions: as the server certificate on `ssl`
+## listeners and as the client certificate towards `source.remotes` that start with
+## `ssl:`. It therefore needs both the serverAuth and clientAuth usages and must be
+## signed by a CA the cluster members trust. `ca.crt` is the CA the relay trusts for
+## both the cluster and its own clients.
+##
+
+## @param tls.existingSecret Name of an existing Secret with the certificate, key and CA. Ignored if tls.autoGenerated.enabled is true
+## @param tls.certFilename Certificate filename in tls.existingSecret
+## @param tls.certKeyFilename Certificate key filename in tls.existingSecret
+## @param tls.certCAFilename CA certificate filename in tls.existingSecret
+##
+## Automatic generation only supports the cert-manager engine. A certificate signed by
+## a CA that Helm invents would not be trusted by the database cluster, so use the
+## Issuer that signs the cluster's own certificates.
+##
+## @param tls.autoGenerated.enabled Generate the certificate with cert-manager
+## @param tls.autoGenerated.engine Mechanism to generate the certificate. Only `cert-manager` is supported
+## @param tls.autoGenerated.certManager.existingIssuer Name of an existing Issuer or ClusterIssuer, normally the one that signs the database cluster's certificates
+## @param tls.autoGenerated.certManager.existingIssuerKind Existing Issuer kind, defaults to Issuer
+## @param tls.autoGenerated.certManager.keyAlgorithm Key algorithm for the certificate
+## @param tls.autoGenerated.certManager.keySize Key size for the certificate
+## @param tls.autoGenerated.certManager.duration Duration of the certificate
+## @param tls.autoGenerated.certManager.renewBefore Renewal period of the certificate
+## @param tls.autoGenerated.commonName Certificate common name. Empty => the Service name
+## @param tls.autoGenerated.extraDnsNames Additional DNS names, e.g. a LoadBalancer name used by chassis outside the cluster
+## @param tls.autoGenerated.extraIPAddresses Additional IP SANs
+## @param tls.protocols Value for --ssl-protocols. Empty => ovsdb-server default
+## @param tls.ciphers Value for --ssl-ciphers. Empty => ovsdb-server default
+##
+tls:
+  existingSecret: ""
+  certFilename: tls.crt
+  certKeyFilename: tls.key
+  certCAFilename: ca.crt
+  autoGenerated:
+    enabled: false
+    engine: cert-manager
+    certManager:
+      existingIssuer: ""
+      existingIssuerKind: ""
+      keyAlgorithm: RSA
+      keySize: 2048
+      duration: 2160h
+      renewBefore: 360h
+    commonName: ""
+    extraDnsNames: []
+    extraIPAddresses: []
+  protocols: ""
+  ciphers: ""
+
+## @section Relay parameters
+##
+
+## Any image with ovsdb-server and ovsdb-client 3.3 or later. The OpenStack-Helm OVN
+## images qualify. Older versions have no --config-file and are rejected at startup.
+##
+## @param image.registry [default: REGISTRY_NAME] OVN image registry
+## @param image.repository [default: REPOSITORY_NAME/ovn] OVN image repository
+## @skip image.tag OVN image tag
+## @param image.digest OVN image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param image.pullPolicy OVN image pull policy
+## @param image.pullSecrets Specify docker-registry secret names as an array
+##
+image:
+  registry: quay.io
+  repository: airshipit/ovn
+  tag: ubuntu_noble
+  digest: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+## @param command Override the default container command (useful when using custom images)
+##
+command: []
+## @param args Override the default container args. Replaces extraArgs
+##
+args: []
+## @param extraArgs Extra arguments appended to the ovsdb-server command line
+##
+extraArgs: []
+## @param logLevel Console log level of ovsdb-server (emer, err, warn, info, dbg)
+##
+logLevel: info
+
+## A relay restarts from nothing: it holds the whole database in memory and downloads it
+## again on every start, which takes minutes for a big database. Two replicas is the
+## minimum so that one is always serving while the other resyncs.
+##
+## @param replicaCount Number of relay replicas
+##
+replicaCount: 2
+## @param updateStrategy.type Deployment strategy type
+## @param updateStrategy.rollingUpdate.maxSurge Extra Pods during a rolling update
+## @param updateStrategy.rollingUpdate.maxUnavailable Pods that may be unavailable during a rolling update. Keep 0: a replaced relay is not usable until its first download completes
+##
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+## @param revisionHistoryLimit Number of old ReplicaSets to retain
+##
+revisionHistoryLimit: 10
+
+## Each relay holds a full copy of the database in memory, roughly the size of a raft
+## member's ovsdb-server process (6.8 GiB measured for a Northbound with 100k load
+## balancers). Size the memory from `ovs-appctl -t <ctl> memory/show` on a cluster member
+## and leave headroom for the initial download. No preset fits, so none is applied.
+##
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).
+## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+##
+resourcesPreset: "none"
+resources: {}
+
+## Probes.
+##
+## startup/readiness: run a real `select` on the relayed database through a local unix
+## socket. Before the first download completes the relay answers `list-dbs` already but
+## fails every query with "database not available", so only a query tells you the relay
+## has data. The first download takes minutes on a big database (110-150 s measured for
+## the 100k Northbound), hence the long startup budget.
+##
+## liveness: only checks that ovsdb-server answers its control socket. It deliberately
+## does not query data, and its thresholds are long: a relay serving a client's initial
+## download is blocked in its main loop for tens of seconds, and a data-checking or
+## impatient liveness probe kills healthy relays, which then spend minutes resyncing and
+## get killed again.
+##
+## @param livenessProbe.enabled Enable livenessProbe
+## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+## @param livenessProbe.periodSeconds Period seconds for livenessProbe
+## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+## @param livenessProbe.failureThreshold Failure threshold for livenessProbe
+## @param livenessProbe.successThreshold Success threshold for livenessProbe
+##
+livenessProbe:
+  enabled: true
+  initialDelaySeconds: 0
+  periodSeconds: 30
+  timeoutSeconds: 20
+  failureThreshold: 10
+  successThreshold: 1
+## @param readinessProbe.enabled Enable readinessProbe
+## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+## @param readinessProbe.periodSeconds Period seconds for readinessProbe
+## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+## @param readinessProbe.failureThreshold Failure threshold for readinessProbe
+## @param readinessProbe.successThreshold Success threshold for readinessProbe
+##
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  timeoutSeconds: 10
+  failureThreshold: 6
+  successThreshold: 1
+## @param startupProbe.enabled Enable startupProbe
+## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+## @param startupProbe.periodSeconds Period seconds for startupProbe
+## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
+## @param startupProbe.failureThreshold Failure threshold for startupProbe
+## @param startupProbe.successThreshold Success threshold for startupProbe
+##
+startupProbe:
+  enabled: true
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  timeoutSeconds: 10
+  failureThreshold: 60
+  successThreshold: 1
+## A readiness check that gets NO answer (as opposed to an error or connected:false)
+## means the relay's main loop is busy, usually serving a client's initial download.
+## Measured: one client's initial download through a Northbound relay with 100k load
+## balancers left two consecutive checks unanswered (about 20 s). When many control
+## plane clients restart together this adds up, and failing readiness on it would take
+## healthy relays out of the Service exactly when they are needed. So an unanswered
+## check keeps the relay Ready for up to this many seconds after its last successful
+## check; explicit failures still fail immediately. A relay that stays stuck is
+## restarted by the liveness probe (about 5 minutes with the defaults below).
+##
+## @param readinessBusyGraceSeconds Seconds after the last successful readiness check during which unanswered checks are treated as "busy" and still pass. 0 disables
+##
+readinessBusyGraceSeconds: 180
+## @param customLivenessProbe Custom livenessProbe that overrides the default one
+##
+customLivenessProbe: {}
+## @param customReadinessProbe Custom readinessProbe that overrides the default one
+##
+customReadinessProbe: {}
+## @param customStartupProbe Custom startupProbe that overrides the default one
+##
+customStartupProbe: {}
+
+## @param podSecurityContext.enabled Enable Pod security context
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
+## @param podSecurityContext.fsGroup Group ID for the volumes of the Pod
+##
+podSecurityContext:
+  enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
+  fsGroup: 1001
+## @param containerSecurityContext.enabled Enable container security context
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+## @param containerSecurityContext.runAsUser Set runAsUser in container
+## @param containerSecurityContext.runAsGroup Set runAsGroup in container
+## @param containerSecurityContext.runAsNonRoot Set runAsNonRoot in container
+## @param containerSecurityContext.privileged Set privileged in container
+## @param containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem in container
+## @param containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation in container
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
+## @param containerSecurityContext.seccompProfile.type Set seccomp profile in container
+##
+containerSecurityContext:
+  enabled: true
+  seLinuxOptions: {}
+  runAsUser: 1001
+  runAsGroup: 1001
+  runAsNonRoot: true
+  privileged: false
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: "RuntimeDefault"
+## @param automountServiceAccountToken Mount Service Account token in Pod
+##
+automountServiceAccountToken: false
+## @param hostAliases Pod host aliases
+##
+hostAliases: []
+## @param podLabels Extra labels for the Pods
+##
+podLabels: {}
+## @param podAnnotations Annotations for the Pods
+##
+podAnnotations: {}
+
+## Placement. A relay group per rack group is one release per rack group, each with its
+## own nodeSelector or affinity; clients in that rack group use that release's Service.
+##
+## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+##
+podAffinityPreset: ""
+## @param podAntiAffinityPreset Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+##
+podAntiAffinityPreset: soft
+## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+## @param nodeAffinityPreset.key Node label key to match. Ignored if `affinity` is set
+## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set
+##
+nodeAffinityPreset:
+  type: ""
+  key: ""
+  values: []
+## @param affinity Affinity for the Pods. If set, podAffinityPreset, podAntiAffinityPreset and nodeAffinityPreset are ignored
+##
+affinity: {}
+## @param nodeSelector Node labels for Pod assignment
+##
+nodeSelector: {}
+## @param tolerations Tolerations for Pod assignment
+##
+tolerations: []
+## @param topologySpreadConstraints Topology Spread Constraints for Pod assignment
+##
+topologySpreadConstraints: []
+## @param priorityClassName Pod priority class name
+##
+priorityClassName: ""
+## @param schedulerName Name of the k8s scheduler (other than default)
+##
+schedulerName: ""
+## @param terminationGracePeriodSeconds Seconds the Pod needs to terminate gracefully
+##
+terminationGracePeriodSeconds: ""
+## @param extraEnvVars Extra environment variables for the relay container
+##
+extraEnvVars: []
+## @param extraEnvVarsCM Name of an existing ConfigMap with extra environment variables
+##
+extraEnvVarsCM: ""
+## @param extraEnvVarsSecret Name of an existing Secret with extra environment variables
+##
+extraEnvVarsSecret: ""
+## @param lifecycleHooks Lifecycle hooks for the relay container
+##
+lifecycleHooks: {}
+## @param extraVolumes Extra volumes for the Pods
+##
+extraVolumes: []
+## @param extraVolumeMounts Extra volume mounts for the relay container
+##
+extraVolumeMounts: []
+## @param initContainers Extra init containers
+##
+initContainers: []
+## @param sidecars Extra sidecar containers
+##
+sidecars: []
+
+## @section Traffic Exposure parameters
+##
+
+## @param service.type Service type. LoadBalancer or NodePort lets chassis outside the cluster reach the relays
+## @param service.clusterIP Service Cluster IP
+## @param service.loadBalancerIP Service load balancer IP
+## @param service.loadBalancerSourceRanges Allowed source ranges for a LoadBalancer Service
+## @param service.externalTrafficPolicy Service external traffic policy
+## @param service.nodePorts Node ports by listener name, e.g. `{ovsdb: 30642}`
+## @param service.sessionAffinity Session affinity (None or ClientIP)
+## @param service.sessionAffinityConfig Additional settings for the sessionAffinity
+## @param service.annotations Service annotations
+## @param service.extraPorts Extra ports to expose
+##
+service:
+  type: ClusterIP
+  clusterIP: ""
+  loadBalancerIP: ""
+  loadBalancerSourceRanges: []
+  externalTrafficPolicy: Cluster
+  nodePorts: {}
+  sessionAffinity: None
+  sessionAffinityConfig: {}
+  annotations: {}
+  extraPorts: []
+
+## Network Policy configuration
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+## The listeners without an RBAC role grant full write access to anybody holding a
+## certificate from the same CA. To keep them for trusted clients only, set
+## allowExternal=false and label those clients, or use extraIngress, or run them in a
+## separate release.
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Enable creation of NetworkPolicy resources
+  ##
+  enabled: true
+  ## @param networkPolicy.allowExternal Accept connections to the listeners from any source. When false, only Pods with the client label (see addExternalClientAccess) or matching the selectors below may connect
+  ##
+  allowExternal: true
+  ## @param networkPolicy.allowExternalEgress Allow the Pods to access any destination. When false, only DNS and the ports of source.remotes are allowed
+  ##
+  allowExternalEgress: true
+  ## @param networkPolicy.addExternalClientAccess Allow access from Pods with the label `<fullname>-client: "true"`. Ignored if networkPolicy.allowExternal is true
+  ##
+  addExternalClientAccess: true
+  ## @param networkPolicy.extraIngress [array] Add extra ingress rules to the NetworkPolicy
+  ##
+  extraIngress: []
+  ## @param networkPolicy.extraEgress [array] Add extra egress rules to the NetworkPolicy
+  ##
+  extraEgress: []
+  ## @param networkPolicy.ingressPodMatchLabels [object] Labels to match to allow traffic from other Pods. Ignored if networkPolicy.allowExternal is true
+  ##
+  ingressPodMatchLabels: {}
+  ## @param networkPolicy.ingressNSMatchLabels [object] Labels to match to allow traffic from other namespaces. Ignored if networkPolicy.allowExternal is true
+  ## @param networkPolicy.ingressNSPodMatchLabels [object] Pod labels to match to allow traffic from other namespaces. Ignored if networkPolicy.allowExternal is true
+  ##
+  ingressNSMatchLabels: {}
+  ingressNSPodMatchLabels: {}
+
+## @section Other parameters
+##
+
+## @param serviceAccount.create Create a ServiceAccount for the relays
+## @param serviceAccount.name ServiceAccount name. Empty => generated from the fullname template
+## @param serviceAccount.annotations ServiceAccount annotations
+## @param serviceAccount.automountServiceAccountToken Automount the ServiceAccount token
+##
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+## Keep relays serving through node drains. With 2 replicas maxUnavailable 1 lets a
+## drain proceed one relay at a time.
+##
+## @param pdb.create Create a PodDisruptionBudget
+## @param pdb.minAvailable Minimum available Pods. Ignored if maxUnavailable is set
+## @param pdb.maxUnavailable Maximum unavailable Pods. Defaults to `1` if both pdb.minAvailable and pdb.maxUnavailable are empty
+##
+pdb:
+  create: true
+  minAvailable: ""
+  maxUnavailable: ""

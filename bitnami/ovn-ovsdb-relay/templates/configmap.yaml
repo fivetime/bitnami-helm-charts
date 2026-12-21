@@ -1,0 +1,102 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "common.names.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: relay
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+data:
+  relay.json: |
+    {{- include "ovn-ovsdb-relay.config" . | nindent 4 }}
+  run.sh: |
+    #!/bin/sh
+    # ovsdb-server before 2026-09 opens --config-file read-write, so run from a
+    # writable copy instead of the ConfigMap mount.
+    set -e
+    RUN_DIR={{ include "ovn-ovsdb-relay.runDir" . }}
+    # The emptyDir outlives a container restart. A stale ready-at would let the
+    # busy grace of probe.sh report a relay that is still on its first download
+    # as Ready, so start from a clean runtime directory.
+    rm -f "$RUN_DIR/ready-at" "$RUN_DIR/relay.pid" "$RUN_DIR/relay.ctl" "$RUN_DIR/relay.sock"
+    cp /etc/ovn-relay/relay.json "$RUN_DIR/relay.json"
+    exec ovsdb-server \
+      --no-chdir \
+      --pidfile="$RUN_DIR/relay.pid" \
+      --unixctl="$RUN_DIR/relay.ctl" \
+      -vconsole:{{ .Values.logLevel }} -vsyslog:off -vfile:off \
+      {{- if include "ovn-ovsdb-relay.tlsNeeded" . }}
+      --private-key=/etc/ovn-relay/tls/{{ include "ovn-ovsdb-relay.tlsKeyFile" . }} \
+      --certificate=/etc/ovn-relay/tls/{{ include "ovn-ovsdb-relay.tlsCertFile" . }} \
+      --ca-cert=/etc/ovn-relay/tls/{{ include "ovn-ovsdb-relay.tlsCAFile" . }} \
+      {{- if .Values.tls.protocols }}
+      --ssl-protocols={{ .Values.tls.protocols | quote }} \
+      {{- end }}
+      {{- if .Values.tls.ciphers }}
+      --ssl-ciphers={{ .Values.tls.ciphers | quote }} \
+      {{- end }}
+      {{- end }}
+      --config-file="$RUN_DIR/relay.json" \
+      "$@"
+  probe.sh: |
+    #!/bin/sh
+    # probe.sh ready TIMEOUT
+    #   Ready = the relay holds the database AND is connected to the cluster.
+    #   - `list-dbs` succeeds before the first download completes, so query data.
+    #   - A relay that lost the cluster still answers from its stale copy, but C IDL
+    #     clients (ovn-controller, ovn-nbctl) see `connected: false` in _Server and
+    #     drop it, so it must leave the Service as well.
+    #   An explicit answer (an error, no rows, connected:false) fails at once. No
+    #   answer within TIMEOUT means the main loop is busy, typically serving a
+    #   client's initial download for tens of seconds; that keeps the previous
+    #   result for up to BUSY_GRACE seconds after the last success, so a burst of
+    #   clients does not take healthy relays out of the Service. A process that
+    #   stays stuck is restarted by the liveness probe.
+    # probe.sh alive TIMEOUT: ovsdb-server answers its control socket. No data access.
+    RUN_DIR={{ include "ovn-ovsdb-relay.runDir" . }}
+    SOCK="unix:$RUN_DIR/relay.sock"
+    STATE="$RUN_DIR/ready-at"
+    BUSY_GRACE={{ int .Values.readinessBusyGraceSeconds }}
+    busy() {
+      last=$(cat "$STATE" 2>/dev/null || echo 0)
+      if [ $(( $(date +%s) - last )) -lt "$BUSY_GRACE" ]; then
+        echo "no answer within ${t}s, relay busy; last ready $(( $(date +%s) - last ))s ago"
+        exit 0
+      fi
+      echo "no answer within ${t}s and not ready in the last ${BUSY_GRACE}s"
+      exit 1
+    }
+    case "$1" in
+      ready)
+        t=$(( ($2 + 1) / 2 ))
+        # ovsdb-client --timeout ends with SIGALRM: exit status 142, no answer.
+        out=$(ovsdb-client --timeout="$t" transact "$SOCK" \
+          '[{{ .Values.database | toJson }},{"op":"select","table":{{ include "ovn-ovsdb-relay.readinessTable" . | toJson }},"where":[],"columns":["_uuid"]}]' 2>&1)
+        [ $? -eq 142 ] && busy
+        case "$out" in
+          *'"rows"'*) ;;
+          *) rm -f "$STATE"; echo "database not ready: $out"; exit 1 ;;
+        esac
+        out=$(ovsdb-client --timeout="$t" transact "$SOCK" \
+          '["_Server",{"op":"select","table":"Database","where":[["name","==",{{ .Values.database | toJson }}]],"columns":["connected"]}]' 2>&1)
+        [ $? -eq 142 ] && busy
+        case "$out" in
+          *'"connected":true'*) date +%s > "$STATE"; exit 0 ;;
+        esac
+        rm -f "$STATE"
+        echo "relay not connected to the cluster: $out"
+        exit 1
+        ;;
+      alive)
+        exec ovs-appctl --timeout="$2" -t "$RUN_DIR/relay.ctl" version
+        ;;
+    esac
+    echo "usage: $0 ready|alive TIMEOUT" >&2
+    exit 2

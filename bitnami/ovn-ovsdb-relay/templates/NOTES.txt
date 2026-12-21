@@ -1,0 +1,46 @@
+CHART NAME: {{ .Chart.Name }}
+CHART VERSION: {{ .Chart.Version }}
+APP VERSION: {{ .Chart.AppVersion }}
+
+{{- $fullname := include "common.names.fullname" . }}
+{{- $namespace := include "common.names.namespace" . }}
+
+{{ .Release.Name }} runs {{ .Values.replicaCount }} relay(s) of {{ .Values.database }}, copying from:
+
+    {{ join "," .Values.source.remotes }}
+
+## Client connection strings
+
+{{- range .Values.listen }}
+
+    {{ .protocol }}:{{ $fullname }}.{{ $namespace }}.svc.{{ $.Values.clusterDomain }}:{{ .port }}{{ if .role }}    (RBAC role {{ .role }}){{ end }}{{ if .readOnly }}    (read-only){{ end }}
+{{- end }}
+
+Switching clients over is not done by this chart: set the address above in each
+client's own configuration (ovn-controller's external_ids:ovn-remote, neutron's
+ovn_nb_connection / ovn_sb_connection, ...).
+
+## Before you point clients at the relays
+
+1. Clients that only talk to the raft leader do not connect to a relay. python-ovs
+   (ovsdbapp, neutron, ovn-octavia-provider) defaults to leader_only=True and keeps
+   reconnecting forever; turn leader-only off for every client that uses the relay.
+   The ovn-nbctl and ovn-sbctl tools need --no-leader-only.
+
+2. Never point ovn-northd or ovn-ic at a relay. They must talk to the cluster.
+
+3. Clients that depend on an OVSDB lock must stay on the cluster. Locks live in each
+   server process separately, so two clients on two different relays can both hold
+   the "same" lock.
+
+## Check it worked
+
+    kubectl get pods -n {{ $namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+
+A Pod becomes Ready only after it has downloaded the whole database. On a big
+database that takes minutes; until then the readiness probe reports
+"database not available".
+
+{{- include "common.warnings.resources" (dict "sections" (list "") "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" (list .Values.image) "context" $) }}

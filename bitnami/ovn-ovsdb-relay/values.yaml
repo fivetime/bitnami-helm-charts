@@ -396,7 +396,18 @@ nodeSelector: {}
 ## @param tolerations Tolerations for Pod assignment
 ##
 tolerations: []
-## @param topologySpreadConstraints Topology Spread Constraints for Pod assignment
+## Spread the relay replicas of this release across the values of a node label
+## (for example the physical host that a set of VM nodes runs on). Ignored if
+## `topologySpreadConstraints` is set.
+## @param topologySpreadPreset.topologyKey Node label key to spread replicas over (empty disables the preset)
+## @param topologySpreadPreset.whenUnsatisfiable `ScheduleAnyway` or `DoNotSchedule`
+## ScheduleAnyway keeps a replica schedulable when a whole topology domain is down;
+## DoNotSchedule would leave it Pending until the domain returns.
+##
+topologySpreadPreset:
+  topologyKey: ""
+  whenUnsatisfiable: ScheduleAnyway
+## @param topologySpreadConstraints Topology Spread Constraints for Pod assignment. If set, topologySpreadPreset is ignored
 ##
 topologySpreadConstraints: []
 ## @param priorityClassName Pod priority class name

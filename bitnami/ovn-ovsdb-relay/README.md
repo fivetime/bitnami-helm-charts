@@ -125,6 +125,13 @@ relay 重启后要重新下载整个库，大库要几分钟。所以：
 
 按机架组分摊：每个机架组装一个 release，用 `nodeSelector`、`affinity` 或 `topologySpreadConstraints` 把它放在该组节点上，该组的 chassis 填这个 release 的 Service 地址。默认带 soft 反亲和，副本尽量分到不同节点。
 
+节点是虚拟机、几台虚拟机跑在同一台物理宿主机上时，按节点名分散不够：两个副本可能落在同一台宿主机的两台虚拟机上，宿主机整机停机时 relay 全断。给节点打上表示宿主机的标签（例如 `topology.kubernetes.io/zone`），再设 `topologySpreadPreset.topologyKey` 为这个标签名，chart 会生成一条 `maxSkew: 1` 的 `topologySpreadConstraints`，只统计本 release 的 relay Pod（北向和南向的 release 各自分散，互不影响）。
+
+- `topologySpreadPreset.whenUnsatisfiable` 默认 `ScheduleAnyway`：一台宿主机整机停机时，替补副本仍能在剩下的宿主机上起来。改成 `DoNotSchedule` 时，替补副本会一直 Pending，直到那台宿主机恢复，比两个副本在同一台宿主机上更糟。
+- 节点上没有这个标签时，调度器把这些节点当作不属于任何拓扑域：`ScheduleAnyway` 下这条约束基本不起作用，`DoNotSchedule` 下 Pod 不会调度到没有标签的节点上。先打标签，再打开这个选项。
+- 设置了 `topologySpreadConstraints` 时忽略这个预设。
+- 和 chart 的其他版本升级一样，升到含这个选项的版本会滚动重建 relay Pod（Pod 模板带 chart 版本标签），即使这个选项留空。
+
 ### 探针
 
 - **启动/就绪**：经本地 unix socket 对库做一次真实查询（北向 `NB_Global`、南向 `SB_Global`），并要求 `_Server` 里该库 `connected` 为 true。同步完成前 `list-dbs` 就已经能列出库名，查询则返回 `database not available`，所以不能用 `list-dbs`。首次同步默认最多给 10 分钟（`startupProbe` 60 × 10 秒）。
@@ -334,7 +341,9 @@ relay 重启后要重新下载整个库，大库要几分钟。所以：
 | `affinity`                                          | Affinity for the Pods. If set, podAffinityPreset, podAntiAffinityPreset and nodeAffinityPreset are ignored                                                                                                        | `{}`                  |
 | `nodeSelector`                                      | Node labels for Pod assignment                                                                                                                                                                                    | `{}`                  |
 | `tolerations`                                       | Tolerations for Pod assignment                                                                                                                                                                                    | `[]`                  |
-| `topologySpreadConstraints`                         | Topology Spread Constraints for Pod assignment                                                                                                                                                                    | `[]`                  |
+| `topologySpreadPreset.topologyKey`                  | Node label key to spread replicas over (empty disables the preset)                                                                                                                                                | `""`                  |
+| `topologySpreadPreset.whenUnsatisfiable`            | `ScheduleAnyway` or `DoNotSchedule`                                                                                                                                                                               | `ScheduleAnyway`      |
+| `topologySpreadConstraints`                         | Topology Spread Constraints for Pod assignment. If set, topologySpreadPreset is ignored                                                                                                                           | `[]`                  |
 | `priorityClassName`                                 | Pod priority class name                                                                                                                                                                                           | `""`                  |
 | `schedulerName`                                     | Name of the k8s scheduler (other than default)                                                                                                                                                                    | `""`                  |
 | `terminationGracePeriodSeconds`                     | Seconds the Pod needs to terminate gracefully                                                                                                                                                                     | `""`                  |
@@ -384,6 +393,10 @@ relay 重启后要重新下载整个库，大库要几分钟。所以：
 | `pdb.maxUnavailable`                          | Maximum unavailable Pods. Defaults to `1` if both pdb.minAvailable and pdb.maxUnavailable are empty | `""`    |
 
 ## Upgrading
+
+### To 0.2.0
+
+新增 `topologySpreadPreset`，默认关闭；不设置时除 chart 版本标签外渲染结果不变。
 
 ### To 0.1.0
 

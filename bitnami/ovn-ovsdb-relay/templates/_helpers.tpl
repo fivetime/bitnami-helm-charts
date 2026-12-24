@@ -136,6 +136,9 @@ Validate values.
 {{- if not .Values.source.remotes -}}
 {{- $messages = append $messages "source.remotes: list the members of the existing database cluster, e.g. ssl:ovn-ovsdb-sb-0.ovn-ovsdb-sb.openstack.svc.cluster.local:6642" -}}
 {{- end -}}
+{{- if and .Values.topologySpreadPreset.topologyKey (not (has .Values.topologySpreadPreset.whenUnsatisfiable (list "ScheduleAnyway" "DoNotSchedule"))) -}}
+{{- $messages = append $messages "topologySpreadPreset.whenUnsatisfiable: must be ScheduleAnyway or DoNotSchedule" -}}
+{{- end -}}
 {{- range .Values.source.remotes -}}
 {{- if not (regexMatch "^(tcp|ssl|unix):" (toString .)) -}}
 {{- $messages = append $messages (printf "source.remotes: %q must start with tcp:, ssl: or unix:" (toString .)) -}}

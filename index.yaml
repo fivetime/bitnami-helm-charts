@@ -6520,6 +6520,52 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 24.03.6
+    created: "2026-12-25T01:24:37.577880638Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Turns Kubernetes nodes into OVN chassis that join an EXTERNAL OVN
+      control plane. It runs ovn-controller (and, optionally, Open vSwitch) as a host-network
+      DaemonSet and points it at a Southbound database you already operate - DevStack,
+      OpenStack-Helm, a distro OVN, or an ovsdb-relay fan-out. It deploys no Northbound,
+      no Southbound and no northd, so several Kubernetes clusters can share one OVN
+      without any of them owning it.
+    digest: c40f436a51c28c96ca1deda27e34b7ee698103e1d4dec91f2c463dd10d49303e
+    home: https://www.ovn.org
+    icon: https://www.ovn.org/images/ovn-logo.png
+    keywords:
+    - ovn
+    - openvswitch
+    - ovs
+    - chassis
+    - openstack
+    - neutron
+    - networking
+    - sdn
+    - multus
+    - kubetron
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ovn-chassis
+    sources:
+    - https://github.com/ovn-org/ovn
+    - https://github.com/bitnami/charts/tree/main/bitnami/ovn-chassis
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ovn-chassis-1.1.0/ovn-chassis-1.1.0.tgz
+    version: 1.1.0
+  - annotations:
+      images: |
+        - name: ovn
+          image: quay.io/airshipit/ovn:ubuntu_noble
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 24.03.6
     created: "2026-08-18T03:05:38.915259488Z"
     dependencies:
     - name: common
@@ -9489,4 +9535,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-24T18:07:44.774623827Z"
+generated: "2026-12-25T01:24:37.578117273Z"

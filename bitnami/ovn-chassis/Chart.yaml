@@ -42,4 +42,4 @@ sources:
 - https://github.com/ovn-org/ovn
 - https://github.com/bitnami/charts/tree/main/bitnami/ovn-chassis
 type: application
-version: 1.0.0
+version: 1.1.0

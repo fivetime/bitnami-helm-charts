@@ -50,6 +50,9 @@ A chassis that is up but disconnected accepts no port bindings, so reporting it 
 | `ovn.northbound.address`    | OVN Northbound DB remote(s). Optional; only used by CLI tools inside the pod                  | `""`    |
 | `ovn.tls.enabled`           | Use SSL/TLS for the Southbound connection                                                     | `false` |
 | `ovn.tls.existingSecret`    | Secret with `tls.crt`, `tls.key`, `ca.crt`                                                    | `""`    |
+| `ovn.tls.nodeCertificates`  | Client certificate per node name (`cert`, `key`), instead of `existingSecret`                 | `{}`    |
+| `ovn.tls.caCertificate`     | CA of the Southbound server's certificate; required with `nodeCertificates`                   | `""`    |
+| `ovn.image.repository`      | Image for `ovn-controller` when it is not the top-level `image` (also `.registry`, `.tag`, `.digest`) | `""` |
 
 `ovn-controller` speaks to the Southbound and nothing else — it never opens the Northbound. So `ovn.southbound.address` is the whole integration, and the Northbound is wired in only so `ovn-nbctl` works when you exec into the pod.
 
@@ -64,11 +67,14 @@ The address is passed to ovsdb as a `--remote`, which is what makes relays and H
 
 Relays are worth reaching for earlier than people expect. Every chassis holds an open monitor on the Southbound, so the leader's fan-out cost grows with the fleet; relays absorb that read load and the chassis cannot tell the difference. Both `tcp://host:port` and `tcp:host:port` are accepted — the first is what the docs tend to write, the second is what ovsdb parses, and the chart converts.
 
+**With Southbound RBAC every node needs its own certificate.** A listener with `role=ovn-controller` authorises on the certificate's common name, which has to equal the chassis name (the node name by default). Use `ovn.tls.nodeCertificates` for that. The certificates share one Secret, mounted on every selected node, so a compromised node can pose as another node of the same release. A changed certificate is picked up without restarting the pods.
+
 ### Chassis identity and tunnelling
 
 | Name                    | Description                                                            | Value     |
 | ----------------------- | ---------------------------------------------------------------------- | --------- |
 | `ovn.systemID`          | Chassis system-id. Empty ⇒ the Kubernetes node name                     | `""`      |
+| `ovn.hostnameSuffix`    | Appended to the node name to form the chassis hostname                  | `""`      |
 | `ovn.encapType`         | `geneve` or `vxlan`                                                     | `geneve`  |
 | `ovn.encapInterface`    | Interface whose first IPv4 becomes the tunnel endpoint                  | `""`      |
 | `ovn.encapAddress`      | Tunnel endpoint set literally; wins over `encapInterface`               | `""`      |
@@ -106,6 +112,7 @@ For a cluster where only some nodes are gateways, install the chart twice with d
 | `ovn.provider.bridge`            | Provider bridge name                                               | `br-ex`      |
 | `ovn.provider.physicalNetwork`   | Neutron physnet mapped to it                                       | `external`   |
 | `ovn.provider.createBridge`      | Create the bridge if missing                                       | `false`      |
+| `ovn.provider.protocols`         | OpenFlow versions of a created bridge; empty keeps the OVS default | `OpenFlow13` |
 | `ovn.provider.interface`         | Physical interface to enslave. **Must have no IP**                 | `""`         |
 | `ovn.provider.bridgeMappings`    | Full mapping string, overriding the physnet:bridge pair            | `""`         |
 

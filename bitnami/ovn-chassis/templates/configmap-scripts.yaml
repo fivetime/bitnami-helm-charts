@@ -132,7 +132,7 @@ data:
     echo "chassis=${system_id} encap=${OVN_ENCAP_TYPE}/${encap_ip} sb=${OVN_SB_ADDRESS}"
 
     vsctl set open . external_ids:system-id="${system_id}"
-    vsctl set open . external_ids:hostname="${NODE_NAME}"
+    vsctl set open . external_ids:hostname="${NODE_NAME}${OVN_HOSTNAME_SUFFIX:-}"
     vsctl set open . external_ids:rundir="${OVS_RUN_DIR}"
 
     set_ext ovn-remote           "${OVN_SB_ADDRESS}"
@@ -150,7 +150,7 @@ data:
     {{- if .Values.ovn.provider.createBridge }}
     # Provider bridge. No IP is ever moved onto it - see ovn.provider.interface in
     # values.yaml for why a container must not do that to a live NIC.
-    vsctl --may-exist add-br "${OVN_PROVIDER_BRIDGE}" -- set bridge "${OVN_PROVIDER_BRIDGE}" protocols=OpenFlow13
+    vsctl --may-exist add-br "${OVN_PROVIDER_BRIDGE}" {{ with .Values.ovn.provider.protocols }}-- set bridge "${OVN_PROVIDER_BRIDGE}" protocols={{ . }}{{ end }}
     if [ -n "${OVN_PROVIDER_INTERFACE:-}" ]; then
       if ip link show "${OVN_PROVIDER_INTERFACE}" >/dev/null 2>&1; then
         if ip -4 -o addr show "${OVN_PROVIDER_INTERFACE}" | grep -q inet; then
@@ -168,6 +168,21 @@ data:
     fi
     {{- end }}
 
+    {{- if .Values.ovn.tls.enabled }}
+
+    {{- if .Values.ovn.tls.nodeCertificates }}
+    # The common name has to be this chassis' name, so each node has its own certificate.
+    # ovn-controller reads the files again when a renewal changes them.
+    tls_crt="/etc/ovn/tls/${NODE_NAME}.crt" tls_key="/etc/ovn/tls/${NODE_NAME}.key"
+    if [ ! -s "${tls_crt}" ] || [ ! -s "${tls_key}" ]; then
+      echo "ovn.tls.nodeCertificates has no certificate for node ${NODE_NAME}" >&2
+      exit 1
+    fi
+    {{- else }}
+    tls_crt=/etc/ovn/tls/tls.crt tls_key=/etc/ovn/tls/tls.key
+    {{- end }}
+    {{- end }}
+
     mkdir -p "${OVN_RUNDIR}"
     rm -f "${OVN_RUNDIR}"/ovn-controller.*.ctl "${OVN_RUNDIR}"/ovn-controller.pid
 
@@ -178,7 +193,7 @@ data:
       --no-chdir \
       --pidfile="${OVN_RUNDIR}/ovn-controller.pid" \
       {{- if .Values.ovn.tls.enabled }}
-      -p /etc/ovn/tls/tls.key -c /etc/ovn/tls/tls.crt -C /etc/ovn/tls/ca.crt \
+      -p "${tls_key}" -c "${tls_crt}" -C /etc/ovn/tls/ca.crt \
       {{- end }}
       -vconsole:"${OVN_LOG_LEVEL}" -vsyslog:off -vfile:off
 

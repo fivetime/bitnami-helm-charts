@@ -63,7 +63,7 @@ spec:
       initContainers:
         {{- if and .Values.openvswitch.enabled .Values.openvswitch.loadKernelModule }}
         - name: load-kernel-module
-          image: {{ include "ovn-chassis.image" . }}
+          image: {{ include "ovn-chassis.ovsImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
           {{- if .Values.containerSecurityContext.enabled }}
           securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
@@ -89,7 +89,7 @@ spec:
       containers:
         {{- if .Values.openvswitch.enabled }}
         - name: ovsdb-server
-          image: {{ include "ovn-chassis.image" . }}
+          image: {{ include "ovn-chassis.ovsImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
           {{- if .Values.containerSecurityContext.enabled }}
           securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
@@ -119,7 +119,7 @@ spec:
             - name: ovs-db
               mountPath: {{ .Values.openvswitch.dbPath }}
         - name: ovs-vswitchd
-          image: {{ include "ovn-chassis.image" . }}
+          image: {{ include "ovn-chassis.ovsImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
           {{- if .Values.containerSecurityContext.enabled }}
           securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
@@ -149,7 +149,7 @@ spec:
               readOnly: true
         {{- end }}
         - name: ovn-controller
-          image: {{ include "ovn-chassis.image" . }}
+          image: {{ include "ovn-chassis.ovnImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
           {{- if .Values.containerSecurityContext.enabled }}
           securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
@@ -177,6 +177,8 @@ spec:
               value: {{ .Values.ovn.encapAddress | quote }}
             - name: OVN_SYSTEM_ID
               value: {{ .Values.ovn.systemID | quote }}
+            - name: OVN_HOSTNAME_SUFFIX
+              value: {{ .Values.ovn.hostnameSuffix | quote }}
             - name: OVN_BRIDGE
               value: {{ .Values.ovn.bridge | quote }}
             - name: OVN_BRIDGE_MAPPINGS
@@ -254,7 +256,8 @@ spec:
         {{- if .Values.ovn.tls.enabled }}
         - name: ovn-tls
           secret:
-            secretName: {{ .Values.ovn.tls.existingSecret }}
+            secretName: {{ include "ovn-chassis.tlsSecretName" . }}
+            defaultMode: 0400
         {{- end }}
         {{- if .Values.extraVolumes }}
         {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" $) | nindent 8 }}

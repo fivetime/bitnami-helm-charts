@@ -55,6 +55,18 @@ extraDeploy: []
 ## This is the ONLY section you must fill in. Everything below it has a working default.
 ##
 ovn:
+  ## Image for ovn-controller, when OVN and Open vSwitch ship as separate images.
+  ##
+  ## @param ovn.image.registry ovn-controller image registry
+  ## @param ovn.image.repository ovn-controller image repository. Empty => use the top-level `image`
+  ## @param ovn.image.tag ovn-controller image tag
+  ## @param ovn.image.digest ovn-controller image digest, takes precedence over tag
+  ##
+  image:
+    registry: ""
+    repository: ""
+    tag: ""
+    digest: ""
   ## Southbound database. THE required value.
   ##
   ## ovn-controller speaks to the Southbound DB and nothing else - it never opens the
@@ -83,12 +95,34 @@ ovn:
   ##
   northbound:
     address: ""
-  ## @param ovn.tls.enabled Use SSL/TLS for the Southbound connection. Requires ovn.tls.existingSecret and `ssl:` addresses
+  ## One certificate for all nodes, or one per node.
+  ##
+  ## A Southbound listener with `role=ovn-controller` compares the certificate's common
+  ## name with the chassis name, so a certificate shared by several nodes lets at most one
+  ## of them register. Give every node its own then: the common name must equal the
+  ## chassis name, which is the node name unless ovn.systemID is set.
+  ##
+  ## The per-node certificates all sit in one Secret that is mounted on every selected
+  ## node, because a DaemonSet cannot mount a different Secret on each. A compromised node
+  ## can therefore pose as any other node of this release.
+  ##
+  ## @param ovn.tls.enabled Use SSL/TLS for the Southbound connection. Requires `ssl:` addresses and one of the two certificate sources below
   ## @param ovn.tls.existingSecret Secret holding the client certificate. Keys: tls.crt, tls.key, ca.crt
+  ## @param ovn.tls.nodeCertificates [object] Client certificate per node name, PEM. The chart keeps them in a Secret of its own. Mutually exclusive with existingSecret
+  ## @param ovn.tls.caCertificate CA that signed the Southbound server's certificate, PEM. Required with nodeCertificates
+  ## E.g.
+  ## nodeCertificates:
+  ##   worker1:
+  ##     cert: |
+  ##       -----BEGIN CERTIFICATE-----
+  ##     key: |
+  ##       -----BEGIN PRIVATE KEY-----
   ##
   tls:
     enabled: false
     existingSecret: ""
+    nodeCertificates: {}
+    caCertificate: ""
 
   ## @section Chassis identity and tunnelling
   ##
@@ -106,6 +140,14 @@ ovn:
   ## @param ovn.systemID Chassis system-id. Empty => the Kubernetes node name
   ##
   systemID: ""
+  ## The chassis hostname, which Neutron matches against a port's `binding:host_id`.
+  ##
+  ## It is the node name plus this suffix. Set it when the other chassis of this OVN
+  ## register with their FQDN while Kubernetes knows its nodes by their short names.
+  ##
+  ## @param ovn.hostnameSuffix Appended to the node name to form the chassis hostname, e.g. `.example.com`
+  ##
+  hostnameSuffix: ""
   ## @param ovn.encapType Tunnel encapsulation. `geneve` (Neutron's default) or `vxlan`
   ##
   encapType: geneve
@@ -179,6 +221,9 @@ ovn:
     ## @param ovn.provider.createBridge Create the bridge if missing. Leave false when the bridge is prepared out of band (netplan, ifupdown, another chart)
     ##
     createBridge: false
+    ## @param ovn.provider.protocols OpenFlow versions of a bridge this chart creates. Empty => leave the Open vSwitch default
+    ##
+    protocols: OpenFlow13
     ## Physical interface to enslave to the bridge. Only used when createBridge is true.
     ##
     ## This chart deliberately does NOT migrate the interface's IP onto the bridge. Doing
@@ -207,6 +252,18 @@ ovn:
 ## ovs-vswitchd`) before enabling this, or leave this off and use the host's.
 ##
 openvswitch:
+  ## Image for ovsdb-server, ovs-vswitchd and the kernel module init container.
+  ##
+  ## @param openvswitch.image.registry Open vSwitch image registry
+  ## @param openvswitch.image.repository Open vSwitch image repository. Empty => use the top-level `image`
+  ## @param openvswitch.image.tag Open vSwitch image tag
+  ## @param openvswitch.image.digest Open vSwitch image digest, takes precedence over tag
+  ##
+  image:
+    registry: ""
+    repository: ""
+    tag: ""
+    digest: ""
   ## @param openvswitch.enabled Run Open vSwitch in this DaemonSet. Disable to attach to an OVS already running on the node
   ##
   enabled: true
@@ -244,8 +301,8 @@ openvswitch:
 
 ## Bitnami does not publish an OVN image, so this defaults to the OpenStack-Helm one.
 ## It is the same image the OSH `ovn` chart uses, and it carries ovsdb-server,
-## ovs-vswitchd, ovn-controller and the ovs/ovn CLI tools in one layer - which is why
-## this chart needs only one image for both components.
+## ovs-vswitchd, ovn-controller and the ovs/ovn CLI tools in one layer. When your OVN
+## image has no ovs-vswitchd, set openvswitch.image and ovn.image instead.
 ##
 ## Version rule: ovn-controller must not be NEWER than the Southbound it connects to.
 ## OVN supports central-first upgrades, so an older chassis against a newer SB is a

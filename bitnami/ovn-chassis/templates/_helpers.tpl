@@ -11,6 +11,36 @@ Return the proper OVN image name
 {{- end -}}
 
 {{/*
+Per-component images. Each falls back to .Values.image when its own repository is unset.
+*/}}
+{{- define "ovn-chassis.ovsImage" -}}
+{{- if .Values.openvswitch.image.repository -}}
+{{ include "common.images.image" (dict "imageRoot" .Values.openvswitch.image "global" .Values.global) }}
+{{- else -}}
+{{ include "ovn-chassis.image" . }}
+{{- end -}}
+{{- end -}}
+
+{{- define "ovn-chassis.ovnImage" -}}
+{{- if .Values.ovn.image.repository -}}
+{{ include "common.images.image" (dict "imageRoot" .Values.ovn.image "global" .Values.global) }}
+{{- else -}}
+{{ include "ovn-chassis.image" . }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Secret with the Southbound client certificate(s)
+*/}}
+{{- define "ovn-chassis.tlsSecretName" -}}
+{{- if .Values.ovn.tls.nodeCertificates -}}
+{{ printf "%s-tls" (include "common.names.fullname" .) }}
+{{- else -}}
+{{ .Values.ovn.tls.existingSecret }}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Return the proper Docker Image Registry Secret Names
 */}}
 {{- define "ovn-chassis.imagePullSecrets" -}}
@@ -182,7 +212,13 @@ ovn-chassis: ovn.gateway.enabled is on but this chart will not create the provid
 {{- end -}}
 
 {{- define "ovn-chassis.validateValues.tls" -}}
-{{- if and .Values.ovn.tls.enabled (not .Values.ovn.tls.existingSecret) -}}
-ovn-chassis: ovn.tls.enabled requires ovn.tls.existingSecret (keys: tls.crt, tls.key, ca.crt).
+{{- $tls := .Values.ovn.tls -}}
+{{- if and $tls.enabled (not $tls.existingSecret) (not $tls.nodeCertificates) -}}
+ovn-chassis: ovn.tls.enabled requires ovn.tls.existingSecret (keys: tls.crt, tls.key, ca.crt)
+    or ovn.tls.nodeCertificates.
+{{- else if and $tls.enabled $tls.existingSecret $tls.nodeCertificates -}}
+ovn-chassis: set either ovn.tls.existingSecret or ovn.tls.nodeCertificates, not both.
+{{- else if and $tls.enabled $tls.nodeCertificates (not $tls.caCertificate) -}}
+ovn-chassis: ovn.tls.nodeCertificates requires ovn.tls.caCertificate.
 {{- end -}}
 {{- end -}}

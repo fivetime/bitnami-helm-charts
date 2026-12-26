@@ -1,0 +1,91 @@
+# 本 fork 的说明
+
+本仓库 fork 自 [bitnami/charts](https://github.com/bitnami/charts)，在官方 chart 之外增加了自己的 chart。这里列出哪些是我们添加的，方便维护和同步上游。
+
+chart 发布在 <https://fivetime.github.io/bitnami-helm-charts>：
+
+```console
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm repo update
+```
+
+## 我们添加的 chart
+
+共 23 个，上游都没有。版本以各目录的 `Chart.yaml` 为准，用法见各自的 README。
+
+### OpenStack 与容器网络
+
+| Chart | 说明 |
+| --- | --- |
+| [kubetron](bitnami/kubetron) | 对接 OpenStack Neutron/Octavia，让普通 Kubernetes 工作负载在 OVN 租户网络上拥有固定的网络身份 |
+| [ovn-chassis](bitnami/ovn-chassis) | 把 Kubernetes 节点变成 OVN chassis，加入已有的外部 OVN 控制面 |
+| [ovn-ovsdb-relay](bitnami/ovn-ovsdb-relay) | 在已有的 OVN 北向或南向数据库前部署 OVSDB relay，分担集群 leader 的压力 |
+| [ovs-cni](bitnami/ovs-cni) | 把 Pod 或虚拟机的网卡接到节点的 Open vSwitch 网桥 |
+| [userspace-cni](bitnami/userspace-cni) | 为 DPDK 应用提供 OVS-DPDK 或 VPP 的用户态网络接口（memif、vhost-user） |
+
+### DNS
+
+| Chart | 说明 |
+| --- | --- |
+| [powerdns-auth](bitnami/powerdns-auth) | PowerDNS 权威 DNS 服务器 |
+| [powerdns-recursor](bitnami/powerdns-recursor) | PowerDNS 递归解析器，支持 DNSSEC 验证、RPZ 和 Lua 脚本 |
+| [powerdns-dnsdist](bitnami/powerdns-dnsdist) | DNS 负载均衡器，支持 DoH、DoT、DoQ。**发布的 chart 名是 `dnsdist`** |
+| [powerdns-admin](bitnami/powerdns-admin) | PowerDNS 的 Web 管理界面 |
+
+### 代理与缓存
+
+| Chart | 说明 |
+| --- | --- |
+| [traffic-server](bitnami/traffic-server) | Apache Traffic Server，HTTP 代理和缓存。**发布的 chart 名是 `trafficserver`** |
+| [ats-mirrors](bitnami/ats-mirrors) | 基于 Traffic Server 的系统软件包镜像站，按需回源，不做全量同步 |
+| [ats-tproxy](bitnami/ats-tproxy) | 基于 Traffic Server 的透明 HTTPS 缓存，靠分离式 DNS 和私有 CA 接管指定域名，客户端不用改下载地址 |
+| [envoy](bitnami/envoy) | 只含 Envoy 数据面，动态配置由外部 xDS 控制面下发（不是 Envoy Gateway） |
+
+### 存储
+
+| Chart | 说明 |
+| --- | --- |
+| [ceph-consumer](bitnami/ceph-consumer) | 让 Kubernetes 集群使用外部的 Rook-Ceph 存储，自动同步 Mon 地址、CSI 凭据和 StorageClass |
+| [ceph-mon](bitnami/ceph-mon) | 地址固定的外部 Ceph Mon（每个实例一个 LoadBalancer VIP），可与 Rook 管理的集群共存 |
+| [juicefs-csi-driver](bitnami/juicefs-csi-driver) | 在 Kubernetes 中创建和挂载 JuiceFS 卷 |
+| [juicefs-operator](bitnami/juicefs-operator) | 用自定义资源管理 JuiceFS 的缓存组、预热和同步任务 |
+| [juicefs-s3-gateway](bitnami/juicefs-s3-gateway) | 通过 S3 兼容接口访问 JuiceFS 卷，使用 TiKV 元数据引擎和 Ceph RADOS 对象存储 |
+| [daemonclaim](bitnami/daemonclaim) | 让 DaemonSet 也能像 StatefulSet 一样，为每个节点提供独立的 PVC |
+
+### 数据库、中间件与其他
+
+| Chart | 说明 |
+| --- | --- |
+| [citus](bitnami/citus) | 分布式 PostgreSQL，由一个 coordinator 和多个 worker 组成 |
+| [nacos](bitnami/nacos) | 服务发现、配置管理和服务管理平台 |
+| [geoip-database](bitnami/geoip-database) | 自动更新 GeoLite2/GeoIP2 数据库，通过 RWX PVC 共享给其他应用 |
+| [dockerd](bitnami/dockerd) | 以 DaemonSet 向选定节点提供 Docker 守护进程，直接使用节点上已有的 containerd |
+
+## 改过的官方 chart
+
+以下 chart 来自上游，但含有我们的改动，同步上游时要注意冲突：
+
+| Chart | 改动 |
+| --- | --- |
+| [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像 |
+| [multus-cni](bitnami/multus-cni) | 增加 thick 插件模式、监控指标和相关 CRD，跟进新版本 |
+| [rabbitmq-cluster-operator](bitnami/rabbitmq-cluster-operator) | 改用 RabbitMQ 官方镜像 |
+| [redis](bitnami/redis) | 兼容非 Bitnami 的 Redis 镜像 |
+| [vault](bitnami/vault) | 增加 S3 备份与恢复、TLS 支持，适配 HashiCorp 官方镜像 |
+| [whereabouts](bitnami/whereabouts) | 改用上游官方镜像，增加 Fast IPAM 的 CRD 和 token 监视进程 |
+
+## 重新核对清单
+
+```console
+git remote add upstream https://github.com/bitnami/charts.git   # 只需执行一次
+git fetch upstream main
+
+export LC_ALL=C
+# 我们添加的 chart
+comm -23 <(git ls-tree -d --name-only HEAD bitnami/ | sort) \
+         <(git ls-tree -d --name-only upstream/main bitnami/ | sort)
+# 相对上游改过的文件
+git diff --name-only "$(git merge-base HEAD upstream/main)" HEAD -- bitnami
+```
+
+上游以后删除的官方 chart 也会出现在第一条命令的结果里，需要人工排除。

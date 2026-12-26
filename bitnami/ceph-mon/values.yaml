@@ -1,188 +1,473 @@
-# Copyright fivetime.
-# SPDX-License-Identifier: Apache-2.0
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
 
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
+##
 
+## @param global.imageRegistry Global Docker image registry
+## @param global.imagePullSecrets Global Docker registry secret names as an array
+##
 global:
-  ## @param global.imageRegistry Global Docker Image registry
   imageRegistry: ""
-  ## @param global.imagePullSecrets Global Docker registry secret names as an array
   imagePullSecrets: []
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    allowInsecureImages: false
+  compatibility:
+    openshift:
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
+      ##
+      adaptSecurityContext: auto
 
 ## @section Common parameters
+##
 
-## @param kubeVersion Override Kubernetes version reported by .Capabilities
-kubeVersion: ""
-## @param nameOverride String to partially override common.names.name
+## @param nameOverride String to partially override common.names.fullname template (will maintain the release name)
+##
 nameOverride: ""
-## @param fullnameOverride String to fully override common.names.fullname
-fullnameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
+##
 namespaceOverride: ""
+## @param fullnameOverride String to fully override common.names.fullname template
+##
+fullnameOverride: ""
 ## @param commonLabels Labels to add to all deployed objects
+##
 commonLabels: {}
 ## @param commonAnnotations Annotations to add to all deployed objects
+##
 commonAnnotations: {}
-## @param clusterDomain Kubernetes cluster domain name
-clusterDomain: cluster.local
 ## @param extraDeploy Array of extra objects to deploy with the release
+##
 extraDeploy: []
-
-## @section Ceph mon image parameters
-
-image:
-  ## @param image.registry [default: quay.io] Ceph image registry
-  registry: quay.io
-  ## @param image.repository [default: ceph/ceph] Ceph image repository
-  repository: ceph/ceph
-  ## @param image.tag Ceph image tag. MUST match the Ceph version of the Rook cluster (see the Rook mon deployments)
-  tag: v20.2.5
-  ## @param image.digest Ceph image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
-  digest: ""
-  ## @param image.pullPolicy Ceph image pull policy
-  pullPolicy: IfNotPresent
-  ## @param image.pullSecrets Ceph image pull secrets
-  pullSecrets: []
+## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
+##
+kubeVersion: ""
+## Enable diagnostic mode in the deployment
+##
+diagnosticMode:
+  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes and the init containers of the chart will be disabled and the command will be overridden)
+  ##
+  enabled: false
+  ## @param diagnosticMode.command Command to override the containers of the monitors
+  ##
+  command:
+    - sleep
+  ## @param diagnosticMode.args Args to override the containers of the monitors
+  ##
+  args:
+    - infinity
 
 ## @section Ceph cluster parameters
-## How the external mons join the existing (Rook-managed) Ceph cluster
+## The existing Ceph cluster that the monitors join. The defaults are the Secrets that Rook maintains
+##
 
 cluster:
-  ## @param cluster.fsid Ceph cluster fsid. Leave empty to read it at runtime from the Rook `rook-ceph-mon`
-  ## secret (same-cluster install). Set it explicitly when deploying into a DIFFERENT Kubernetes cluster,
-  ## which also drops the dependency on that secret.
+  ## @param cluster.fsid ID of the Ceph cluster. Read from `cluster.existingFsidSecret` when empty
+  ##
   fsid: ""
-  ## @param cluster.namespace Namespace of the Rook cluster (where the mon keyring/config secrets live)
-  ## The release itself should normally be installed into this same namespace so the
-  ## mon pods can mount the Rook secrets directly.
-  namespace: "rook-ceph"
-  ## @param cluster.keyringSecretName Existing secret holding the mon keyring ([mon.] + [client.admin]), as created by Rook
-  keyringSecretName: "rook-ceph-mons-keyring"
-  ## @param cluster.keyringSecretKey Key inside the keyring secret
-  keyringSecretKey: "keyring"
-  ## @param cluster.monSecretName Existing Rook secret holding the fsid (key `fsid`), used when cluster.fsid is empty
-  monSecretName: "rook-ceph-mon"
-  ## @param cluster.configSecretName Existing Rook secret with the CURRENT mon addresses. Rook keeps it up to
-  ## date on every monmap change, and env vars resolve at pod creation — exactly when a fresh
-  ## store needs current addresses (first mkfs, or re-sync after a node move). Once a mon has
-  ## a store, its own monmap takes precedence and a stale --mon-host is harmless.
-  configSecretName: "rook-ceph-config"
-  ## @param cluster.monHostKey Key with the mon address list (--mon-host)
-  monHostKey: "mon_host"
-  ## @param cluster.monInitialMembersKey Key with the mon names (--mon-initial-members)
-  monInitialMembersKey: "mon_initial_members"
+  ## @param cluster.existingFsidSecret Name of an existing Secret with the ID of the Ceph cluster. Ignored if `cluster.fsid` is set
+  ## @param cluster.existingFsidSecretKey Key of the ID in the Secret
+  ##
+  existingFsidSecret: rook-ceph-mon
+  existingFsidSecretKey: fsid
+  ## @param cluster.keyring.existingSecret Name of an existing Secret with the keyring of the monitors
+  ## @param cluster.keyring.existingSecretKey Key of the keyring in the Secret
+  ##
+  keyring:
+    existingSecret: rook-ceph-mons-keyring
+    existingSecretKey: keyring
+  ## Addresses a monitor uses to find the others when it has no data yet. The addresses in `mons` are always added
+  ##
+  config:
+    ## @param cluster.config.monHost Addresses of the existing monitors, e.g. `v2:192.0.2.1:3300,v2:192.0.2.2:3300`. Read from `cluster.config.existingSecret` when empty
+    ##
+    monHost: ""
+    ## @param cluster.config.monInitialMembers Names of the existing monitors, separated by commas, without those in `mons`. Required with `cluster.config.monHost`
+    ## Only these monitors can form a new quorum. That keeps the monitors of the chart from starting a second cluster
+    ##
+    monInitialMembers: ""
+    ## @param cluster.config.existingSecret Name of an existing Secret with the addresses and names of the existing monitors. Ignored if `cluster.config.monHost` is set
+    ## @param cluster.config.existingSecretMonHostKey Key of the addresses in the Secret
+    ## @param cluster.config.existingSecretMonInitialMembersKey Key of the names in the Secret
+    ##
+    existingSecret: rook-ceph-config
+    existingSecretMonHostKey: mon_host
+    existingSecretMonInitialMembersKey: mon_initial_members
 
-## @section External mon instances
-## One entry per mon. Each instance gets its own LoadBalancer Service (the VIP it
-## advertises via --public-addr) and a single-replica StatefulSet (at-most-one
-## semantics: a mon identity must never run twice concurrently). The pod uses the
-## ordinary pod network and binds its pod IP (--public-bind-addr from the downward
-## API) while always advertising its VIP, so it can float freely: the LB follows the
-## pod, the monmap entry never changes, and there is no host port to collide with
-## (Rook's own host-network mons occupy 3300 on their nodes).
-## Instances repel each other via podAntiAffinityPreset.
+## @section Ceph monitor parameters
+##
 
-## @param mons [array] External mon instances
-## Each entry:
-##   name: mon ID as it appears in the monmap / `ceph mon stat` (also used in Rook's spec.mon.externalMonIDs)
-##   vip: the stable address this mon ADVERTISES (--public-addr) and the Service requests
-##        (spec.loadBalancerIP). Must be known up front: a mon cannot start without its
-##        advertised address, so auto-allocated LB IPs are not supported.
-##        Write it bare, without brackets, in either family; the chart adds the brackets
-##        an IPv6 literal needs wherever Ceph parses it. Note that an IPv6 vip also needs
-##        an IPv6-capable Service (spec.ipFamilies), which this chart does not set, and
-##        that a v6-reachable mon does not by itself make Ceph usable from IPv6-only
-##        clients -- see the IPv6 caveat in README.md.
-##   serviceAnnotations: optional per-instance Service annotations (e.g. io.cilium/lb-ipam-ips)
-##   serviceLabels: optional per-instance Service labels (e.g. io.cilium/ip-pool-private: "true")
-## e.g.:
+## Ceph image
+## ref: https://quay.io/repository/ceph/ceph?tab=tags
+## @param image.registry [default: REGISTRY_NAME] Ceph image registry
+## @param image.repository [default: REPOSITORY_NAME] Ceph image repository
+## @param image.tag Ceph image tag. It has to be the version of the existing Ceph cluster
+## @param image.digest Ceph image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param image.pullPolicy Ceph image pull policy
+## @param image.pullSecrets Ceph image pull secrets
+##
+image:
+  registry: quay.io
+  repository: ceph/ceph
+  tag: v20.2.5
+  digest: ""
+  ## Specify a imagePullPolicy
+  ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
+  ##
+  pullPolicy: IfNotPresent
+  ## Optionally specify an array of imagePullSecrets.
+  ## Secrets must be manually created in the namespace.
+  ## e.g:
+  ## pullSecrets:
+  ##   - myRegistryKeySecretName
+  ##
+  pullSecrets: []
+## @param mons Monitors to deploy. Each one has a `name`, a `loadBalancerIP` and optionally `service.labels` and `service.annotations`
+## `name` is the ID of the monitor in Ceph, and `loadBalancerIP` the address it is known by. Write IPv6 addresses without brackets
+## e.g:
 ## mons:
 ##   - name: ext1
-##     vip: 10.224.18.21
-##     serviceLabels:
-##       io.cilium/ip-pool-private: "true"
-##       io.cilium/bgp-advertise-external-ip: "true"
+##     loadBalancerIP: 192.0.2.21
+##     service:
+##       labels: {}
+##       annotations: {}
+##
 mons: []
-
-## @section Mon runtime parameters
-
-## @param msgr2Only Run msgr2 only (--ms-bind-msgr1=false). Keep in sync with the Rook cluster (`requireMsgr2`)
-msgr2Only: true
-## @param monPort msgr2 port the mon listens on and the Service exposes
-monPort: 3300
-## @param extraArgs Additional command-line arguments for ceph-mon
+## @param msgr1.enabled Accept connections with the old protocol, msgr1, on port 6789. Only for new monitors
+## A monitor that joined without msgr1 crashes when a client connects to port 6789
+##
+msgr1:
+  enabled: false
+## @param command Override default container command (useful when using custom images)
+##
+command: []
+## @param args Override default container args (useful when using custom images)
+##
+args: []
+## @param extraArgs Additional arguments for ceph-mon, one per item, e.g. `--name=value`. Evaluated as a template
+##
 extraArgs: []
-
-## @section Persistence (mon store.db)
-
-persistence:
-  ## @param persistence.hostPath Base hostPath directory on each node; the mon store lives in <hostPath>/<name>
-  hostPath: /var/lib/ceph-mon
-
-## @section Service parameters (per-instance LoadBalancer)
-
-service:
-  ## @param service.type Per-instance Service type (the VIP). Only LoadBalancer gives a stable address
-  type: LoadBalancer
-  ## @param service.annotations Annotations applied to every per-instance Service (merged with per-instance ones)
-  annotations: {}
-  ## @param service.labels Labels applied to every per-instance Service (merged with per-instance ones)
-  labels: {}
-  ## @param service.loadBalancerClass loadBalancerClass for the Services
-  loadBalancerClass: ""
-  ## @param service.externalTrafficPolicy External traffic policy
-  externalTrafficPolicy: Cluster
-
-## @section Pod parameters
-
-## @param podLabels Extra labels for mon pods
+## @param extraEnvVars Array of extra environment variables for the monitors
+##
+extraEnvVars: []
+## @param extraEnvVarsCM Name of an existing ConfigMap with extra environment variables for the monitors
+##
+extraEnvVarsCM: ""
+## @param extraEnvVarsSecret Name of an existing Secret with extra environment variables for the monitors
+##
+extraEnvVarsSecret: ""
+## @param lifecycleHooks lifecycleHooks for the containers of the monitors
+##
+lifecycleHooks: {}
+## @param automountServiceAccountToken Mount Service Account token in pod
+##
+automountServiceAccountToken: false
+## @param hostAliases Pod host aliases
+##
+hostAliases: []
+## @param podLabels Extra labels for the pods
+##
 podLabels: {}
-## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+## @param podAnnotations Annotations for the pods
+##
+podAnnotations: {}
+## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: soft, hard
+##
 podAffinityPreset: ""
-## @param podAntiAffinityPreset Pod anti-affinity preset (between the mons of this release). Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+## @param podAntiAffinityPreset Pod anti-affinity preset between the monitors of the release. Ignored if `affinity` is set. Allowed values: soft, hard
+##
 podAntiAffinityPreset: hard
-## Node affinity preset. Ignored if `affinity` is set
-## @param nodeAffinityPreset.type Node affinity preset type. Allowed values: `soft` or `hard`
-## @param nodeAffinityPreset.key Node label key to match
-## @param nodeAffinityPreset.values Node label values to match
+## Node affinity preset
+## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: soft, hard
+## @param nodeAffinityPreset.key Node label key to match. Ignored if `affinity` is set
+## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set
+##
 nodeAffinityPreset:
   type: ""
   key: ""
   values: []
-## @param affinity Affinity for pod assignment. Overrides the presets above
+## @param affinity Affinity for pod assignment. Overrides podAffinityPreset/podAntiAffinityPreset/nodeAffinityPreset
+##
 affinity: {}
 ## @param nodeSelector Node labels for pod assignment
+##
 nodeSelector: {}
-## @param podAnnotations Extra annotations for mon pods
-podAnnotations: {}
-## @param priorityClassName Pod priority class name (Rook uses system-node-critical for mons)
-priorityClassName: ""
-## @param tolerations Tolerations for mon pods
+## @param tolerations Tolerations for pod assignment
+## Do not tolerate all taints: the monitor would stay on a failed node
+##
 tolerations: []
-## @param resources Resource requests/limits for the mon container
+## @param topologySpreadConstraints Topology spread constraints for pod assignment
+##
+topologySpreadConstraints: []
+## @param priorityClassName Priority class name of the pods
+##
+priorityClassName: system-cluster-critical
+## @param runtimeClassName Name of the runtime class of the pods
+##
+runtimeClassName: ""
+## @param schedulerName Name of the k8s scheduler (other than default)
+##
+schedulerName: ""
+## @param terminationGracePeriodSeconds Seconds the pod needs to terminate gracefully
+##
+terminationGracePeriodSeconds: 30
+## @param updateStrategy.type Update strategy of the StatefulSets
+## Every monitor has its own StatefulSet. With RollingUpdate, an upgrade restarts all of them at the same time.
+## With OnDelete, a monitor is only updated when its pod is deleted
+##
+updateStrategy:
+  type: OnDelete
+## @param podSecurityContext.enabled Enable Security Context of the pods
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
+## @param podSecurityContext.fsGroup Set the pod's Security Context fsGroup
+##
+podSecurityContext:
+  enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
+  fsGroup: 167
+## 167 is the user ceph of the image
+## @param containerSecurityContext.enabled Enable Security Context of the containers
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the containers
+## @param containerSecurityContext.runAsUser Set the containers' Security Context runAsUser
+## @param containerSecurityContext.runAsGroup Set the containers' Security Context runAsGroup
+## @param containerSecurityContext.runAsNonRoot Set the containers' Security Context runAsNonRoot
+## @param containerSecurityContext.privileged Set the containers' Security Context privileged
+## @param containerSecurityContext.allowPrivilegeEscalation Set the containers' Security Context allowPrivilegeEscalation
+## @param containerSecurityContext.readOnlyRootFilesystem Set the containers' Security Context readOnlyRootFilesystem
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
+## @param containerSecurityContext.seccompProfile.type Set the containers' Security Context seccomp profile
+##
+containerSecurityContext:
+  enabled: true
+  seLinuxOptions: {}
+  runAsUser: 167
+  runAsGroup: 167
+  runAsNonRoot: true
+  privileged: false
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if resources is set
+## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+##
+resourcesPreset: medium
+## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
 ## e.g:
 ## resources:
 ##   requests:
-##     cpu: 200m
-##     memory: 512Mi
+##     cpu: 500m
+##     memory: 1Gi
 ##   limits:
 ##     memory: 2Gi
-resources:
-  requests:
-    cpu: 200m
-    memory: 512Mi
-  limits:
-    memory: 2Gi
-## @param containerSecurityContext.enabled Enabled containers' Security Context
-## @param containerSecurityContext.runAsUser Set containers' Security Context runAsUser (ceph uid via --setuser instead)
-containerSecurityContext:
-  enabled: false
-  runAsUser: 0
+##
+resources: {}
+## The probes only check that the monitor listens. A monitor has to be reachable at its address before it can join the
+## quorum, so do not make the readiness depend on the quorum
+##
+## @param livenessProbe.enabled Enable livenessProbe on the monitors
+## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+## @param livenessProbe.periodSeconds Period seconds for livenessProbe
+## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+## @param livenessProbe.failureThreshold Failure threshold for livenessProbe
+## @param livenessProbe.successThreshold Success threshold for livenessProbe
+##
+livenessProbe:
+  enabled: true
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 6
+  successThreshold: 1
+## @param readinessProbe.enabled Enable readinessProbe on the monitors
+## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+## @param readinessProbe.periodSeconds Period seconds for readinessProbe
+## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+## @param readinessProbe.failureThreshold Failure threshold for readinessProbe
+## @param readinessProbe.successThreshold Success threshold for readinessProbe
+##
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+## @param startupProbe.enabled Enable startupProbe on the monitors
+## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+## @param startupProbe.periodSeconds Period seconds for startupProbe
+## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
+## @param startupProbe.failureThreshold Failure threshold for startupProbe
+## @param startupProbe.successThreshold Success threshold for startupProbe
+##
+startupProbe:
+  enabled: true
+  initialDelaySeconds: 2
+  periodSeconds: 5
+  timeoutSeconds: 5
+  failureThreshold: 120
+  successThreshold: 1
+## @param customLivenessProbe Custom livenessProbe that overrides the default one
+##
+customLivenessProbe: {}
+## @param customReadinessProbe Custom readinessProbe that overrides the default one
+##
+customReadinessProbe: {}
+## @param customStartupProbe Custom startupProbe that overrides the default one
+##
+customStartupProbe: {}
+## @param extraVolumes Optionally specify extra list of additional volumes for the pods
+##
+extraVolumes: []
+## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the containers of the monitors
+##
+extraVolumeMounts: []
+## @param initContainers Add additional init containers to the pods
+##
+initContainers: []
+## @param sidecars Add additional sidecar containers to the pods
+##
+sidecars: []
+## Pod Disruption Budget configuration, for all monitors of the release
+## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb
+## @param pdb.create Enable/disable a Pod Disruption Budget creation
+## @param pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
+## @param pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty.
+##
+pdb:
+  create: true
+  minAvailable: ""
+  maxUnavailable: ""
 
-## @section Diagnostics
+## @section Traffic exposure parameters
+##
 
-diagnosticMode:
-  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes disabled, command overridden to sleep)
-  enabled: false
+## Every monitor has its own service of type LoadBalancer
+##
+service:
+  ## @param service.labels Additional custom labels for the services
+  ##
+  labels: {}
+  ## @param service.annotations Additional custom annotations for the services
+  ##
+  annotations: {}
+  ## @param service.loadBalancerClass Load balancer class of the services. It cannot be changed later
+  ##
+  loadBalancerClass: ""
+  ## @param service.loadBalancerSourceRanges Addresses that are allowed to connect
+  ## ref: https://kubernetes.io/docs/tasks/access-application-cluster/configure-cloud-provider-firewall/#restrict-access-for-loadbalancer-service
+  ##
+  loadBalancerSourceRanges: []
+  ## @param service.allocateLoadBalancerNodePorts Whether to allocate node ports for the services
+  ##
+  allocateLoadBalancerNodePorts: true
+  ## @param service.externalTrafficPolicy External traffic policy of the services
+  ## ref: https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip
+  ##
+  externalTrafficPolicy: Cluster
+  ## @param service.ipFamilyPolicy IP family policy of the services. The one of Kubernetes when empty
+  ## @param service.ipFamilies IP families of the services, e.g. `[IPv6]`. The ones of Kubernetes when empty
+  ##
+  ipFamilyPolicy: ""
+  ipFamilies: []
+## Network Policy configuration
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Enable creation of a NetworkPolicy for the monitors
+  ##
+  enabled: true
+  ## @param networkPolicy.allowExternal The Policy model to apply
+  ## When set to false, only pods with the label `<fullname>-client: "true"` can connect. The other monitors, the Ceph
+  ## daemons and the clients outside of the cluster then have to be allowed with networkPolicy.extraIngress
+  ##
+  allowExternal: true
+  ## @param networkPolicy.allowExternalEgress Allow the pods to access any range of port and all destinations. When set to false, only DNS and the ports of Ceph monitors are allowed
+  ##
+  allowExternalEgress: true
+  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+  ## e.g:
+  ## extraIngress:
+  ##   - ports:
+  ##       - port: 3300
+  ##     from:
+  ##       - ipBlock:
+  ##           cidr: 192.0.2.0/24
+  ##
+  extraIngress: []
+  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy
+  ##
+  extraEgress: []
+  ## @param networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
+  ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
+  ##
+  ingressNSMatchLabels: {}
+  ingressNSPodMatchLabels: {}
+
+## @section Persistence parameters
+##
+
+persistence:
+  ## @param persistence.hostPath Directory on the nodes. The data of a monitor is in `<hostPath>/<name>`
+  ## A monitor that starts on another node copies its data from the quorum
+  ##
+  hostPath: /var/lib/ceph-mon
+## Init container that gives the data directory to the user of the monitors
+##
+volumePermissions:
+  ## @param volumePermissions.enabled Enable the init container that changes the owner of the data directory. Kubernetes creates it for root
+  ##
+  enabled: true
+  ## @param volumePermissions.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if volumePermissions.resources is set
+  ##
+  resourcesPreset: nano
+  ## @param volumePermissions.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ##
+  resources: {}
+  ## @param volumePermissions.containerSecurityContext.enabled Enable Security Context of the init container
+  ## @param volumePermissions.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the container
+  ## @param volumePermissions.containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+  ## @param volumePermissions.containerSecurityContext.privileged Set the container's Security Context privileged
+  ## @param volumePermissions.containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+  ## @param volumePermissions.containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+  ## @param volumePermissions.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param volumePermissions.containerSecurityContext.capabilities.add List of capabilities to be added
+  ## @param volumePermissions.containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 0
+    privileged: false
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+      add: ["CHOWN", "DAC_READ_SEARCH"]
+    seccompProfile:
+      type: RuntimeDefault
+
+## @section Other parameters
+##
+
+## ServiceAccount configuration
+## @param serviceAccount.create Enable creation of a ServiceAccount for the monitors
+## @param serviceAccount.name Name of the created ServiceAccount. Generated when empty and create is true
+## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
+## @param serviceAccount.automountServiceAccountToken Auto-mount the ServiceAccount token
+##
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false

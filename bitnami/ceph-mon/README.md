@@ -1,233 +1,487 @@
-# ceph-mon
+<!--- app-name: Ceph Monitors -->
 
-External Ceph monitors with **stable per-instance LoadBalancer (VIP) addresses**, coexisting
-with a Rook-managed cluster. Modeled after the per-broker LoadBalancer pattern used for
-Redpanda/Kafka external access: one instance = one VIP.
+# Ceph Monitors packaged by Broadcom
 
-## Why
+为已有的 Ceph 集群增加地址固定的 Monitor（下称 Mon）。每个 Mon 有自己的 LoadBalancer 地址，Pod 换节点后地址不变，客户端只要配置这几个地址。Ceph 集群由 Rook 管理，可以在同一个 Kubernetes 集群，也可以在另一个。
 
-Rook mons on `network.provider: host` advertise **node IPs** and get a **new name and
-address** on every failover — clients, libvirt XML and hand-written `ceph.conf` files go
-stale. A mon deployed by this chart advertises a VIP (`--public-addr`) while binding its
-pod IP (`--public-bind-addr`, resolved at runtime via the downward API); msgr2 accepts
-this because the address clients dial equals the address the mon advertises. The pods run
-on the ordinary pod network (no hostNetwork, so no port-3300 collision with Rook's own
-host-network mons) and are **not pinned**: instances repel each other with a hard
-anti-affinity and can be rescheduled to any node — the LoadBalancer follows the pod, the
-VIP (and therefore the monmap entry) never changes, and the mon store re-syncs from
-quorum wherever it lands. Each mon is a single-replica StatefulSet (pod name `...-0`) for
-at-most-one semantics: a mon identity must never run twice concurrently.
+[Overview of Ceph](https://ceph.io)
 
-Clients can then bootstrap with nothing but the VIPs:
+## TL;DR
 
-```
-mon_host = v2:10.224.18.21:3300,v2:10.224.18.22:3300
+```console
+helm install ceph-mon oci://REGISTRY_NAME/REPOSITORY_NAME/ceph-mon --namespace rook-ceph --values values.yaml
 ```
 
-and learn the full monmap (including the Rook mons) automatically.
+> 注意：把 `REGISTRY_NAME` 和 `REPOSITORY_NAME` 换成 chart 所在仓库的地址和名字。
 
-Verified 2026-08-17 on Ceph 20.2 (tentacle) / Rook v1.20.4 / Cilium LB-IPAM: quorum join,
-Rook `externalMonIDs` acceptance, automatic propagation to `rook-ceph-mon-endpoints`
-and the CSI config, and `ceph -s` / `rbd ls` / `ceph df` with the VIP as the only
-`mon_host`. A freshly created mon logs `failed to assign global_id` for up to ~1 minute
-while auth paxos catches up — this is a normal transient.
+## Introduction
+
+Rook 使用主机网络时，它的 Mon 用节点的地址，故障转移后名字和地址都会变，写在客户端配置里的地址会逐渐失效。
+
+这个 chart 的 Mon 对外公布 LoadBalancer 地址，自己监听 Pod 地址。客户端用其中任意一个连上后，会自动得到所有 Mon 的地址：
+
+```ini
+[global]
+mon_host = v2:192.0.2.21:3300,v2:192.0.2.22:3300
+```
+
+| 资源 | 数量 | 作用 |
+| --- | --- | --- |
+| StatefulSet | 每个 Mon 一个，固定一个副本 | 运行 Mon，保证同一个 Mon 不会同时运行两份 |
+| Service | 每个 Mon 一个，类型为 LoadBalancer | 提供固定地址 |
+| PodDisruptionBudget | 一个 | 维护节点时，每次只允许停一个 Mon |
+
+不要给 Rook 自己的 Mon 加 LoadBalancer。msgr2 协议要求客户端使用 Mon 公布的地址，否则会拒绝连接。
 
 ## Prerequisites
 
-- An existing Rook Ceph cluster in `cluster.namespace` (default `rook-ceph`); the chart
-  mounts Rook's `rook-ceph-mons-keyring` and `rook-ceph-mon` secrets, so install the
-  release **into the same namespace**.
-- A LoadBalancer implementation that honors `spec.loadBalancerIP` (Cilium LB-IPAM does;
-  add its pool-selector labels via `serviceLabels`).
-- `image.tag` must match the Rook cluster's Ceph version.
-- Register the mon IDs in Rook **before** installing (see below), or Rook's health
-  checker will remove the unknown mons from quorum. `spec.mon.externalMonIDs` is a Rook
-  *experimental* feature (v1.17+).
-- Keep the total mon count odd: Rook `mon.count` + `len(mons)`.
+- Kubernetes 1.25+
+- Helm 3.8.0+
+- Rook 1.17+ 管理的 Ceph 集群，且不是 stretch 模式
+- 支持 `spec.loadBalancerIP` 的 LoadBalancer，例如 Cilium 或 MetalLB
+- `image.tag` 与 Ceph 集群的版本一致
+- 各节点的时钟误差小于 50 毫秒
 
-## Install
+## Installing the Chart
 
-```bash
-# 1. Tell Rook about the mons FIRST
-kubectl -n rook-ceph patch cephcluster rook-ceph --type=merge \
-  -p '{"spec":{"mon":{"externalMonIDs":["ext1","ext2"]}}}'
+下文假设 release 名为 `ceph-mon`，命名空间和 CephCluster 都是 `rook-ceph`。
 
-# 2. Install (values-production.yaml example below)
-helm install ceph-mon ./ceph-mon -n rook-ceph -f my-values.yaml
-```
+1. **先在 Rook 里登记 Mon 的名字**，否则 Rook 会把它们从 Ceph 集群移除。这条命令会替换整个列表，要写上所有外部 Mon：
+
+    ```console
+    kubectl patch cephcluster rook-ceph --namespace rook-ceph --type merge --patch '{"spec":{"mon":{"externalMonIDs":["ext1","ext2"]}}}'
+    ```
+
+2. 准备 `values.yaml`：
+
+    ```yaml
+    mons:
+      - name: ext1
+        loadBalancerIP: 192.0.2.21
+      - name: ext2
+        loadBalancerIP: 192.0.2.22
+    ```
+
+3. 安装：
+
+    ```console
+    helm install ceph-mon oci://REGISTRY_NAME/REPOSITORY_NAME/ceph-mon --namespace rook-ceph --values values.yaml
+    ```
+
+4. 确认新的 Mon 已加入仲裁，并且只用它的地址就能连接：
+
+    ```console
+    kubectl exec --namespace rook-ceph deploy/rook-ceph-tools -- ceph mon stat
+    kubectl exec --namespace rook-ceph deploy/rook-ceph-tools -- ceph -s -m v2:192.0.2.21:3300
+    ```
+
+> **每次修改 `externalMonIDs`、增加或移除 Mon，Rook 都可能逐个重启所有 OSD。** 重启可能立即发生，也可能推迟到 Rook 下一次完整检查时，所以请安排在维护时段，并一次改完。
+
+## Uninstalling the Chart
+
+见 [Remove a monitor](#remove-a-monitor)。直接卸载时，Ceph 会一直等待这些 Mon，并失去相应的容错能力。
+
+## Configuration and installation details
+
+### Number of monitors
+
+仲裁需要超过半数的 Mon 在线。Rook 的 `mon.count` 加上 `mons` 的数量应为奇数：
+
+| Mon 总数 | 最多可以停几个 |
+| --- | --- |
+| 3 | 1 |
+| 5 | 2 |
+
+默认情况下，同一个 release 的 Mon 不会在同一个节点上，但**可能与 Rook 的 Mon 在同一个节点**，这时停一个节点会少两个 Mon。节点足够时，可以用 `affinity` 避开。它会代替默认的规则，所以两条都要写：
 
 ```yaml
-# my-values.yaml
-# No mon bootstrap addresses needed: --mon-host / --mon-initial-members resolve at pod
-# creation from the Rook-maintained `rook-ceph-config` secret (Rook rewrites it on every
-# monmap change, and a fresh store needs current addresses exactly when a new pod is
-# created; an already-initialized mon trusts its own monmap and ignores stale values).
-# On a foreign cluster, create an equivalent secret by hand (see below).
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/instance: ceph-mon
+            app.kubernetes.io/component: mon
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            app: rook-ceph-mon
+```
+
+### Load balancer addresses
+
+`loadBalancerIP` 必须事先确定，不支持自动分配。负载均衡器需要的标签和注解可以写在 `service` 下，对所有 Mon 生效，也可以写在单个 Mon 下：
+
+```yaml
 mons:
   - name: ext1
-    vip: 10.224.18.21
-    serviceLabels:
-      io.cilium/ip-pool-private: "true"
-      io.cilium/bgp-advertise-external-ip: "true"
-  - name: ext2
-    vip: 10.224.18.22
-    serviceLabels:
-      io.cilium/ip-pool-private: "true"
-      io.cilium/bgp-advertise-external-ip: "true"
+    loadBalancerIP: 192.0.2.21
+    service:
+      labels: {}
+      annotations: {}
 ```
 
-Scheduling is free-floating by default (`podAntiAffinityPreset: hard` keeps the mons on
-different nodes). Use `nodeSelector` / `nodeAffinityPreset` / `affinity` to constrain
-placement if you want to.
+**Mon 加入 Ceph 集群后，修改 `loadBalancerIP` 不会改变它公布的地址。** 需要换地址时，先移除这个 Mon，再用新的地址重新添加。
 
-## Verify
+端口固定为 3300。
 
-```bash
-TB="kubectl -n rook-ceph exec deploy/rook-ceph-tools --"
-$TB ceph quorum_status -f json | jq .quorum_names        # includes ext1, ext2 (allow ~1 min)
-$TB ceph -s -m v2:10.224.18.21:3300 --connect-timeout 20 # bootstrap from the VIP alone
-kubectl -n rook-ceph get cm rook-ceph-mon-endpoints -o jsonpath='{.data.data}'  # Rook publishes the VIPs
+### Old clients
+
+`msgr1.enabled=true` 时，Mon 还接受旧协议 msgr1 的连接，端口是 6789。Ceph 集群设置了 `requireMsgr2: true` 时不需要启用。
+
+**只能在安装全新的 Mon 时启用。** 已加入 Ceph 集群的 Mon 启用后，一旦有客户端连接 6789 端口，它就会崩溃重启。需要时另装一个 release，或者先移除 Mon 再重新添加。
+
+### Deploy to another Kubernetes cluster
+
+chart 可以装在另一个 Kubernetes 集群里。下面把运行 Rook 的集群叫 A，安装 chart 的集群叫 B。
+
+**B 里的 Mon 必须少于总数的一半。** 否则 B 停机或两个集群之间断网时，整个 Ceph 都会停止服务。
+
+网络要求：
+
+- B 的 Mon 能访问 A 的所有 Mon
+- A 的所有 Ceph 组件和客户端能访问 B 的 LoadBalancer 地址
+
+步骤：
+
+1. 在 A 里登记 Mon 的名字，见 [Installing the Chart](#installing-the-chart) 的第 1 步。
+
+2. 把 Mon 的 keyring 复制到 B。**它包含 Ceph 的管理员密钥**，能访问它的人可以控制整个 Ceph 集群：
+
+    ```console
+    kubectl --context A get secret rook-ceph-mons-keyring --namespace rook-ceph --output go-template='{{index .data "keyring" | base64decode}}' > keyring
+    kubectl --context B create namespace ceph-mon
+    kubectl --context B create secret generic rook-ceph-mons-keyring --namespace ceph-mon --from-file=keyring
+    rm keyring
+    ```
+
+3. 在 A 里查看集群 ID 和现有的 Mon：
+
+    ```console
+    kubectl --context A exec --namespace rook-ceph deploy/rook-ceph-tools -- ceph fsid
+    kubectl --context A exec --namespace rook-ceph deploy/rook-ceph-tools -- ceph mon dump
+    ```
+
+4. 写进 `values.yaml`，然后安装到 B：
+
+    ```yaml
+    mons:
+      - name: ext1
+        loadBalancerIP: 192.0.2.21
+    cluster:
+      fsid: FSID
+      config:
+        monHost: v2:192.0.2.1:3300,v2:192.0.2.2:3300,v2:192.0.2.3:3300
+        monInitialMembers: a,b,c
+    ```
+
+    ```console
+    helm --kube-context B install ceph-mon oci://REGISTRY_NAME/REPOSITORY_NAME/ceph-mon --namespace ceph-mon --values values.yaml
+    ```
+
+    `monInitialMembers` 只写 A 里已有的 Mon，不写 `mons` 里的名字，这样新的 Mon 只能加入现有的集群，不会自己组成第二个。
+
+- `monHost` 只在 Mon 没有数据时使用，只要其中有一个地址可用就行。chart 还会自动加上 `mons` 里的所有地址。
+- B 已经用 Rook 的外部模式连接这个 Ceph 时，命名空间里会有 `rook-ceph-config`，不需要设置 `cluster.config`。
+- 两个集群之间延迟较高时，可以[禁止 B 的 Mon 当选 leader](https://docs.ceph.com/en/latest/rados/operations/change-mon-elections/)。
+
+### Data and node failures
+
+Mon 的数据在节点的 `<persistence.hostPath>/<name>` 目录里。Pod 换到没有数据的节点时，会新建目录，再从其他 Mon 复制数据，不需要人工处理。
+
+- 旧节点上留下的目录可以删除。请先确认这个 Mon 没有在该节点上运行。
+- **节点失联时，Kubernetes 不会自动把 Mon 移到其他节点**，以免同一个 Mon 运行两份。确认节点已经关机后，用下面的命令让它迁移，节点恢复后再去掉这个污点：
+
+    ```console
+    kubectl taint nodes NODE node.kubernetes.io/out-of-service=nodeshutdown:NoExecute
+    ```
+
+- **不要在 `tolerations` 里写不带 `key` 的 `operator: Exists`。** 它容忍所有污点，包括节点失联的污点，Mon 不会迁移，手动删除 Pod 后还可能被调度回故障节点。请只写需要容忍的污点。
+- Mon 停止时，只要还有超过半数在线，Ceph 就继续工作，状态显示 `MON_DOWN`。
+
+### Remove a monitor
+
+一次移除一个，移除后确认其他 Mon 都在仲裁里：
+
+1. 从 CephCluster 的 `spec.mon.externalMonIDs` 里删除名字。Rook 会在几分钟内把它移出 Ceph 集群，用 `ceph mon stat` 确认。没有移除时，执行 `ceph mon rm NAME`。
+2. 从 `mons` 里删除它，再升级 chart。移除最后一个时，用 `helm uninstall` 卸载。
+3. 删除节点上的 `<persistence.hostPath>/<name>` 目录。**不删除的话，以后用同样的名字添加的 Mon 会拒绝启动。**
+
+跨集群部署时，不再需要后还应删除 B 里的 `rook-ceph-mons-keyring`。
+
+### Network policies
+
+`networkPolicy.enabled` 默认创建策略，只开放 Mon 的端口。
+
+`networkPolicy.allowExternal=false` 时，默认只有同一个 release 的 Mon 和带有标签 `<fullname>-client: "true"` 的 Pod 能连接。Rook 的 Mon、其他 Ceph 组件和集群外的客户端**要用 `networkPolicy.extraIngress` 放行，否则都连不上这些 Mon**。这时 `ceph mon stat` 仍可能显示正常，因为 Mon 能主动连接其他 Mon，请另外用客户端检查。`service.externalTrafficPolicy` 是 `Cluster` 时，看到的来源可能是节点或负载均衡器的地址，也要放行。
+
+`networkPolicy.allowExternalEgress=false` 时，只允许访问 DNS 和 Mon 的端口。
+
+### Resource requests and limits
+
+`resourcesPreset` 只适合测试。生产环境请设置 `resources`，并避免限制 CPU，否则 Mon 可能因为响应太慢而退出仲裁：
+
+```yaml
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
 ```
 
-## Deploying into a different Kubernetes cluster
+### Updating the monitors
 
-Deployment priority: **provider cluster first** (Rook maintains `rook-ceph-config`
-natively — zero config), **consumer cluster second** (a cluster already consuming
-this Ceph externally: its Rook-external operator plus a consumer-sync CronJob keep
-`rook-ceph-config` maintained, so the only extra step is copying the mon keyring).
-Do not deploy into a cluster that is neither — a mon there has no purpose and no
-maintained address source.
+每个 Mon 是一个 StatefulSet，升级 chart 时互不等待。因此 `updateStrategy.type` 默认是 `OnDelete`：**升级后 Mon 不会自动重启，需要逐个删除 Pod**，并等它回到仲裁后再处理下一个：
 
-For the consumer-cluster case:
+```console
+kubectl delete pod ceph-mon-ext1-0 --namespace rook-ceph
+kubectl exec --namespace rook-ceph deploy/rook-ceph-tools -- ceph mon stat
+```
 
-1. Copy the mon keyring to the target cluster (sensitive: `[mon.]` + `[client.admin]`):
+- `helm --wait` 不会等待 `OnDelete` 的 StatefulSet，安装和升级后都要自己确认 Mon 的状态。
+- 只有一个 Mon 时可以改成 `RollingUpdate`。
 
-   ```bash
-   kubectl --context source -n rook-ceph get secret rook-ceph-mons-keyring -o yaml \
-     | kubectl --context target -n ceph-mon apply -f -
-   ```
+升级 Ceph 时，先让 Rook 升级它管理的组件，再修改 `image.tag`。
 
-2. Address source: on a consumer cluster `rook-ceph-config` already exists
-   (maintained by the local Rook-external operator from the synced endpoints) —
-   nothing to create. Its value may lag behind the live monmap; that is fine,
-   bootstrap only needs one live address. Only in the theoretical no-Rook case
-   would you hand-create it (`mon_host` = the source mon VIPs, which never change;
-   `mon_initial_members` = source mon names only).
+### Diagnostic mode
 
-   The chart automatically prepends its **own VIPs** to `--mon-host` at pod creation,
-   so a recreated pod can always bootstrap through a surviving sibling even if this
-   secret has gone stale — you do not need to (but harmlessly may) list the VIPs here.
-   **Never list this chart's mon names in `mon_initial_members`**: that field controls
-   who may form a brand-new quorum, and keeping the chart's mons out of it means a
-   fresh mon can only ever *join* the existing cluster, never found a same-fsid
-   split-brain when all other bootstrap addresses are dead.
+Mon 无法启动时，设置 `diagnosticMode.enabled=true` 并删除 Pod。新的 Pod 不启动 Mon，也不运行 chart 的初始化容器，可以进入容器检查数据和配置。
 
-3. Set `cluster.fsid` explicitly in values — this drops the dependency on the
-   `rook-ceph-mon` secret entirely.
+### IPv6
 
-4. Requirements: L3 reachability both ways (target mons -> every address in the source
-   monmap; every source client/daemon -> the target VIPs), NTP within 50 ms, and the
-   same Ceph image version. Register the IDs in the **source** cluster's CephCluster
-   `externalMonIDs` as usual — Rook only looks at quorum membership, not where the
-   pods run. If the remote site has higher latency, put the mons in
-   [disallow mode](https://docs.ceph.com/en/latest/rados/operations/change-mon-elections/)
-   so they are never elected leader.
-
-## Node moves
-
-Nothing to do — when the scheduler moves a pod, the mkfs init container creates a fresh
-store on the new node and the mon re-syncs from quorum (mon↔mon and client sessions are
-long-lived but reconnect automatically; expect a seconds-long blip). Old
-`<persistence.hostPath>/<name>` directories left on previous nodes are harmless and can
-be wiped at leisure.
-
-## Failure tolerance
-
-Verified 2026-08-18 by stopping both chart mons while their IDs stayed registered:
-Ceph reports `MON_DOWN` (HEALTH_WARN) and the remaining majority keeps serving; the
-monmap is left untouched. After ~3 minutes Rook's health checker only drops the
-unreachable mons from `rook-ceph-mon-endpoints` and the CSI config (so CSI clients
-stop dialing dead addresses) — it does **not** touch the monmap, attempt a failover,
-or restart any daemon. When the pods return, the existing stores rejoin quorum in
-seconds and Rook re-publishes the endpoints. Worst case is a transient warning.
-
-## Removing a mon
-
-Reverse order, one at a time, quorum stays odd:
-
-1. Remove the ID from `CephCluster spec.mon.externalMonIDs`. Rook's health checker
-   (45 s interval) then removes the mon from the monmap by itself
-   (`external mon ... not in quorum: removing it`) and cleans it out of
-   `rook-ceph-mon-endpoints` — verified 2026-08-18; steps 2 and 4 are only a
-   fallback in case that automation does not kick in.
-2. `ceph mon rm <name>` from the toolbox (usually reports "already been removed").
-3. `helm upgrade` with the entry removed (or `helm uninstall`).
-4. Check `rook-ceph-mon-endpoints` for a stale entry; edit manually only if one remains.
-5. Wipe `<persistence.hostPath>/<name>` on the node.
-
-A full uninstall of a foreign-cluster deployment was verified 2026-08-18: quorum
-re-elects in seconds, CSI is untouched, and nothing rolled immediately. Note however
-that any monmap change leaves the OSD deployments' mon-address env stale, and the
-operator syncs it by updating OSD deployments one by one (respecting ok-to-stop) at
-the **next** full reconcile — possibly hours later. Treat every monmap change as a
-scheduled, non-disruptive OSD rolling restart even if nothing rolls immediately.
-Scope the cleanup to what the chart owns: the Helm release, the copied
-`rook-ceph-mons-keyring`, the hostPath stores, and the chart files — leave any
-consumer-sync machinery (`rook-ceph-config`, `rook-ceph-mon`, the endpoints
-ConfigMap, sync CronJobs) alone.
+`loadBalancerIP` 可以是 IPv6 地址，不要加方括号，同时设置 `service.ipFamilies=[IPv6]`。Ceph 集群本身也要使用 IPv6：Mon 只监听一个地址族，OSD 没有 IPv6 地址时，只有 IPv6 的客户端仍然不能读写数据。
 
 ## Parameters
 
-See `values.yaml` — all parameters are documented inline in Bitnami `@param` style.
+### Global parameters
 
-## Caveats
+| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`    |
+| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
+| `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
+| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
 
-- Do not front Rook's own host-network mons with a LoadBalancer: msgr2 rejects
-  connections whose target address is not in the mon's advertised addrvec
-  (`handle_client_ident ... which is not us`). Only a mon that *advertises* the VIP
-  (what this chart does) can sit behind one. For the same reason, dialing this chart's
-  mon by its **bind address** is rejected — the VIP is its one true identity.
-- The Rook cluster must keep at least one Rook-managed mon (`mon.count >= 1`;
-  Rook resets `count: 0` back to 3).
-- `--public-addr` (and therefore a changed `vip`) only takes effect on a mon that is
-  **not yet in the monmap**: `ceph_mon.cc` takes its addresses from the monmap when the
-  ID is already there and ignores the flag. Changing a live mon's advertised address
-  means `ceph mon set-addrs <id> <addrvec>`, after which that mon respawns once and
-  converges (the new monmap is stashed in `mon_sync/temp_newer_monmap` before the
-  respawn). Never do this to Rook's own host-network mons: they get no
-  `--public-bind-addr`, so they would try to bind an address the node does not have
-  and exit.
-- **IPv6**: `vip` may be an IPv6 literal — write it bare and the chart brackets it
-  wherever Ceph parses an address. This matters because an unbracketed
-  `v2:fc00:c:1:2:3::21:3300` does **not** fail: `entity_addr_t::parse`
-  (`ceph src/msg/msg_types.cc`) scans the colons and hex digits into the address
-  itself, `inet_pton()` succeeds, and you silently get `fc00:c:1:2:3:0:21:3300`
-  with port 0. Correct formatting is necessary but nowhere near sufficient for
-  serving IPv6-only clients, and this chart is not the lever for that:
-  - The Service is not made dual-stack here (`spec.ipFamilies` is unset), so an
-    IPv6 `vip` needs that added first.
-  - A mon can *advertise* both families in one addrvec (msgr2 validates the address
-    the client dialled against the advertised vector, not against the bound socket)
-    but can only *bind* one: `public_bind_addr` is a single address and there is no
-    `public_bind_addrv`.
-  - An IPv6-only extra mon cannot join an IPv4 quorum at all — mon↔mon traffic goes
-    through the same connect path as everything else.
-  - That connect path (`AsyncMessenger::create_connect`) takes the **first** address
-    of a peer's addrvec and never falls back to another, and RBD needs a session to
-    every OSD. So RBD from an IPv6-only client requires the whole cluster — OSDs
-    included — to change address family; mon reachability alone leaves the first I/O
-    hanging. Upstream `cephadm` forces `ms_bind_ipv4=false` when IPv6 is enabled and
-    notes that Ceph does not fully support dual stack.
-- `requireMsgr2: true` clusters must keep `msgr2Only: true` (default).
-- **Changing `spec.mon.externalMonIDs` (and any monmap change) schedules a
-  rolling restart of every OSD deployment — immediately if a full reconcile runs
-  right away, otherwise at the next one (operator restart / any CR change), which
-  can be hours later.** Observed 2026-08-17: one patch rolled all 21 OSDs within two minutes;
-  the old/new OSD overlap caused transient `MemoryPressure` on the storage nodes and
-  kubelet evicted the burstable pods there (MDS / exporter / crashcollector), leaving
-  MDS rescheduled onto unintended nodes (their placement is only a *preferred*
-  affinity) plus dozens of Failed pod husks. Rook's "safe to stop" checks kept PGs
-  active+clean throughout, but treat the change as a cluster-wide OSD restart: apply
-  it **once** (list all mon IDs in a single patch, avoid add/remove churn), and
-  afterwards check `kubectl get pod -o wide | grep mds` is back on labeled nodes and
-  clean up `phase=Failed` debris.
+### Common parameters
+
+| Name                     | Description                                                                                                                  | Value          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `nameOverride`           | String to partially override common.names.fullname template (will maintain the release name)                                 | `""`           |
+| `namespaceOverride`      | String to fully override common.names.namespace                                                                              | `""`           |
+| `fullnameOverride`       | String to fully override common.names.fullname template                                                                      | `""`           |
+| `commonLabels`           | Labels to add to all deployed objects                                                                                        | `{}`           |
+| `commonAnnotations`      | Annotations to add to all deployed objects                                                                                   | `{}`           |
+| `extraDeploy`            | Array of extra objects to deploy with the release                                                                            | `[]`           |
+| `kubeVersion`            | Force target Kubernetes version (using Helm capabilities if not set)                                                         | `""`           |
+| `diagnosticMode.enabled` | Enable diagnostic mode (all probes and the init containers of the chart will be disabled and the command will be overridden) | `false`        |
+| `diagnosticMode.command` | Command to override the containers of the monitors                                                                           | `["sleep"]`    |
+| `diagnosticMode.args`    | Args to override the containers of the monitors                                                                              | `["infinity"]` |
+
+### Ceph cluster parameters
+
+| Name                                                | Description                                                                                                                          | Value                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| `cluster.fsid`                                      | ID of the Ceph cluster. Read from `cluster.existingFsidSecret` when empty                                                            | `""`                     |
+| `cluster.existingFsidSecret`                        | Name of an existing Secret with the ID of the Ceph cluster. Ignored if `cluster.fsid` is set                                         | `rook-ceph-mon`          |
+| `cluster.existingFsidSecretKey`                     | Key of the ID in the Secret                                                                                                          | `fsid`                   |
+| `cluster.keyring.existingSecret`                    | Name of an existing Secret with the keyring of the monitors                                                                          | `rook-ceph-mons-keyring` |
+| `cluster.keyring.existingSecretKey`                 | Key of the keyring in the Secret                                                                                                     | `keyring`                |
+| `cluster.config.monHost`                            | Addresses of the existing monitors, e.g. `v2:192.0.2.1:3300,v2:192.0.2.2:3300`. Read from `cluster.config.existingSecret` when empty | `""`                     |
+| `cluster.config.monInitialMembers`                  | Names of the existing monitors, separated by commas, without those in `mons`. Required with `cluster.config.monHost`                 | `""`                     |
+| `cluster.config.existingSecret`                     | Name of an existing Secret with the addresses and names of the existing monitors. Ignored if `cluster.config.monHost` is set         | `rook-ceph-config`       |
+| `cluster.config.existingSecretMonHostKey`           | Key of the addresses in the Secret                                                                                                   | `mon_host`               |
+| `cluster.config.existingSecretMonInitialMembersKey` | Key of the names in the Secret                                                                                                       | `mon_initial_members`    |
+
+### Ceph monitor parameters
+
+| Name                                                | Description                                                                                                                                                    | Value                     |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `image.registry`                                    | Ceph image registry                                                                                                                                            | `REGISTRY_NAME`           |
+| `image.repository`                                  | Ceph image repository                                                                                                                                          | `REPOSITORY_NAME`         |
+| `image.tag`                                         | Ceph image tag. It has to be the version of the existing Ceph cluster                                                                                          | `v20.2.5`                 |
+| `image.digest`                                      | Ceph image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                           | `""`                      |
+| `image.pullPolicy`                                  | Ceph image pull policy                                                                                                                                         | `IfNotPresent`            |
+| `image.pullSecrets`                                 | Ceph image pull secrets                                                                                                                                        | `[]`                      |
+| `mons`                                              | Monitors to deploy. Each one has a `name`, a `loadBalancerIP` and optionally `service.labels` and `service.annotations`                                        | `[]`                      |
+| `msgr1.enabled`                                     | Accept connections with the old protocol, msgr1, on port 6789. Only for new monitors                                                                           | `false`                   |
+| `command`                                           | Override default container command (useful when using custom images)                                                                                           | `[]`                      |
+| `args`                                              | Override default container args (useful when using custom images)                                                                                              | `[]`                      |
+| `extraArgs`                                         | Additional arguments for ceph-mon, one per item, e.g. `--name=value`. Evaluated as a template                                                                  | `[]`                      |
+| `extraEnvVars`                                      | Array of extra environment variables for the monitors                                                                                                          | `[]`                      |
+| `extraEnvVarsCM`                                    | Name of an existing ConfigMap with extra environment variables for the monitors                                                                                | `""`                      |
+| `extraEnvVarsSecret`                                | Name of an existing Secret with extra environment variables for the monitors                                                                                   | `""`                      |
+| `lifecycleHooks`                                    | lifecycleHooks for the containers of the monitors                                                                                                              | `{}`                      |
+| `automountServiceAccountToken`                      | Mount Service Account token in pod                                                                                                                             | `false`                   |
+| `hostAliases`                                       | Pod host aliases                                                                                                                                               | `[]`                      |
+| `podLabels`                                         | Extra labels for the pods                                                                                                                                      | `{}`                      |
+| `podAnnotations`                                    | Annotations for the pods                                                                                                                                       | `{}`                      |
+| `podAffinityPreset`                                 | Pod affinity preset. Ignored if `affinity` is set. Allowed values: soft, hard                                                                                  | `""`                      |
+| `podAntiAffinityPreset`                             | Pod anti-affinity preset between the monitors of the release. Ignored if `affinity` is set. Allowed values: soft, hard                                         | `hard`                    |
+| `nodeAffinityPreset.type`                           | Node affinity preset type. Ignored if `affinity` is set. Allowed values: soft, hard                                                                            | `""`                      |
+| `nodeAffinityPreset.key`                            | Node label key to match. Ignored if `affinity` is set                                                                                                          | `""`                      |
+| `nodeAffinityPreset.values`                         | Node label values to match. Ignored if `affinity` is set                                                                                                       | `[]`                      |
+| `affinity`                                          | Affinity for pod assignment. Overrides podAffinityPreset/podAntiAffinityPreset/nodeAffinityPreset                                                              | `{}`                      |
+| `nodeSelector`                                      | Node labels for pod assignment                                                                                                                                 | `{}`                      |
+| `tolerations`                                       | Tolerations for pod assignment                                                                                                                                 | `[]`                      |
+| `topologySpreadConstraints`                         | Topology spread constraints for pod assignment                                                                                                                 | `[]`                      |
+| `priorityClassName`                                 | Priority class name of the pods                                                                                                                                | `system-cluster-critical` |
+| `runtimeClassName`                                  | Name of the runtime class of the pods                                                                                                                          | `""`                      |
+| `schedulerName`                                     | Name of the k8s scheduler (other than default)                                                                                                                 | `""`                      |
+| `terminationGracePeriodSeconds`                     | Seconds the pod needs to terminate gracefully                                                                                                                  | `30`                      |
+| `updateStrategy.type`                               | Update strategy of the StatefulSets                                                                                                                            | `OnDelete`                |
+| `podSecurityContext.enabled`                        | Enable Security Context of the pods                                                                                                                            | `true`                    |
+| `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                             | `Always`                  |
+| `podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                 | `[]`                      |
+| `podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                    | `[]`                      |
+| `podSecurityContext.fsGroup`                        | Set the pod's Security Context fsGroup                                                                                                                         | `167`                     |
+| `containerSecurityContext.enabled`                  | Enable Security Context of the containers                                                                                                                      | `true`                    |
+| `containerSecurityContext.seLinuxOptions`           | Set SELinux options in the containers                                                                                                                          | `{}`                      |
+| `containerSecurityContext.runAsUser`                | Set the containers' Security Context runAsUser                                                                                                                 | `167`                     |
+| `containerSecurityContext.runAsGroup`               | Set the containers' Security Context runAsGroup                                                                                                                | `167`                     |
+| `containerSecurityContext.runAsNonRoot`             | Set the containers' Security Context runAsNonRoot                                                                                                              | `true`                    |
+| `containerSecurityContext.privileged`               | Set the containers' Security Context privileged                                                                                                                | `false`                   |
+| `containerSecurityContext.allowPrivilegeEscalation` | Set the containers' Security Context allowPrivilegeEscalation                                                                                                  | `false`                   |
+| `containerSecurityContext.readOnlyRootFilesystem`   | Set the containers' Security Context readOnlyRootFilesystem                                                                                                    | `true`                    |
+| `containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                             | `["ALL"]`                 |
+| `containerSecurityContext.seccompProfile.type`      | Set the containers' Security Context seccomp profile                                                                                                           | `RuntimeDefault`          |
+| `resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if resources is set | `medium`                  |
+| `resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                              | `{}`                      |
+| `livenessProbe.enabled`                             | Enable livenessProbe on the monitors                                                                                                                           | `true`                    |
+| `livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                        | `0`                       |
+| `livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                               | `10`                      |
+| `livenessProbe.timeoutSeconds`                      | Timeout seconds for livenessProbe                                                                                                                              | `5`                       |
+| `livenessProbe.failureThreshold`                    | Failure threshold for livenessProbe                                                                                                                            | `6`                       |
+| `livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                            | `1`                       |
+| `readinessProbe.enabled`                            | Enable readinessProbe on the monitors                                                                                                                          | `true`                    |
+| `readinessProbe.initialDelaySeconds`                | Initial delay seconds for readinessProbe                                                                                                                       | `0`                       |
+| `readinessProbe.periodSeconds`                      | Period seconds for readinessProbe                                                                                                                              | `10`                      |
+| `readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                             | `5`                       |
+| `readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                           | `3`                       |
+| `readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                           | `1`                       |
+| `startupProbe.enabled`                              | Enable startupProbe on the monitors                                                                                                                            | `true`                    |
+| `startupProbe.initialDelaySeconds`                  | Initial delay seconds for startupProbe                                                                                                                         | `2`                       |
+| `startupProbe.periodSeconds`                        | Period seconds for startupProbe                                                                                                                                | `5`                       |
+| `startupProbe.timeoutSeconds`                       | Timeout seconds for startupProbe                                                                                                                               | `5`                       |
+| `startupProbe.failureThreshold`                     | Failure threshold for startupProbe                                                                                                                             | `120`                     |
+| `startupProbe.successThreshold`                     | Success threshold for startupProbe                                                                                                                             | `1`                       |
+| `customLivenessProbe`                               | Custom livenessProbe that overrides the default one                                                                                                            | `{}`                      |
+| `customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                           | `{}`                      |
+| `customStartupProbe`                                | Custom startupProbe that overrides the default one                                                                                                             | `{}`                      |
+| `extraVolumes`                                      | Optionally specify extra list of additional volumes for the pods                                                                                               | `[]`                      |
+| `extraVolumeMounts`                                 | Optionally specify extra list of additional volumeMounts for the containers of the monitors                                                                    | `[]`                      |
+| `initContainers`                                    | Add additional init containers to the pods                                                                                                                     | `[]`                      |
+| `sidecars`                                          | Add additional sidecar containers to the pods                                                                                                                  | `[]`                      |
+| `pdb.create`                                        | Enable/disable a Pod Disruption Budget creation                                                                                                                | `true`                    |
+| `pdb.minAvailable`                                  | Minimum number/percentage of pods that should remain scheduled                                                                                                 | `""`                      |
+| `pdb.maxUnavailable`                                | Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty.                 | `""`                      |
+
+### Traffic exposure parameters
+
+| Name                                    | Description                                                                                                                             | Value     |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `service.labels`                        | Additional custom labels for the services                                                                                               | `{}`      |
+| `service.annotations`                   | Additional custom annotations for the services                                                                                          | `{}`      |
+| `service.loadBalancerClass`             | Load balancer class of the services. It cannot be changed later                                                                         | `""`      |
+| `service.loadBalancerSourceRanges`      | Addresses that are allowed to connect                                                                                                   | `[]`      |
+| `service.allocateLoadBalancerNodePorts` | Whether to allocate node ports for the services                                                                                         | `true`    |
+| `service.externalTrafficPolicy`         | External traffic policy of the services                                                                                                 | `Cluster` |
+| `service.ipFamilyPolicy`                | IP family policy of the services. The one of Kubernetes when empty                                                                      | `""`      |
+| `service.ipFamilies`                    | IP families of the services, e.g. `[IPv6]`. The ones of Kubernetes when empty                                                           | `[]`      |
+| `networkPolicy.enabled`                 | Enable creation of a NetworkPolicy for the monitors                                                                                     | `true`    |
+| `networkPolicy.allowExternal`           | The Policy model to apply                                                                                                               | `true`    |
+| `networkPolicy.allowExternalEgress`     | Allow the pods to access any range of port and all destinations. When set to false, only DNS and the ports of Ceph monitors are allowed | `true`    |
+| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                            | `[]`      |
+| `networkPolicy.extraEgress`             | Add extra egress rules to the NetworkPolicy                                                                                             | `[]`      |
+| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                                  | `{}`      |
+| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                              | `{}`      |
+
+### Persistence parameters
+
+| Name                                                                  | Description                                                                                                                                                                      | Value                         |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `persistence.hostPath`                                                | Directory on the nodes. The data of a monitor is in `<hostPath>/<name>`                                                                                                          | `/var/lib/ceph-mon`           |
+| `volumePermissions.enabled`                                           | Enable the init container that changes the owner of the data directory. Kubernetes creates it for root                                                                           | `true`                        |
+| `volumePermissions.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if volumePermissions.resources is set | `nano`                        |
+| `volumePermissions.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                | `{}`                          |
+| `volumePermissions.containerSecurityContext.enabled`                  | Enable Security Context of the init container                                                                                                                                    | `true`                        |
+| `volumePermissions.containerSecurityContext.seLinuxOptions`           | Set SELinux options in the container                                                                                                                                             | `{}`                          |
+| `volumePermissions.containerSecurityContext.runAsUser`                | Set the container's Security Context runAsUser                                                                                                                                   | `0`                           |
+| `volumePermissions.containerSecurityContext.privileged`               | Set the container's Security Context privileged                                                                                                                                  | `false`                       |
+| `volumePermissions.containerSecurityContext.allowPrivilegeEscalation` | Set the container's Security Context allowPrivilegeEscalation                                                                                                                    | `false`                       |
+| `volumePermissions.containerSecurityContext.readOnlyRootFilesystem`   | Set the container's Security Context readOnlyRootFilesystem                                                                                                                      | `true`                        |
+| `volumePermissions.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                               | `["ALL"]`                     |
+| `volumePermissions.containerSecurityContext.capabilities.add`         | List of capabilities to be added                                                                                                                                                 | `["CHOWN","DAC_READ_SEARCH"]` |
+| `volumePermissions.containerSecurityContext.seccompProfile.type`      | Set the container's Security Context seccomp profile                                                                                                                             | `RuntimeDefault`              |
+
+### Other parameters
+
+| Name                                          | Description                                                                 | Value   |
+| --------------------------------------------- | --------------------------------------------------------------------------- | ------- |
+| `serviceAccount.create`                       | Enable creation of a ServiceAccount for the monitors                        | `true`  |
+| `serviceAccount.name`                         | Name of the created ServiceAccount. Generated when empty and create is true | `""`    |
+| `serviceAccount.annotations`                  | Additional custom annotations for the ServiceAccount                        | `{}`    |
+| `serviceAccount.automountServiceAccountToken` | Auto-mount the ServiceAccount token                                         | `false` |
+
+## Troubleshooting
+
+| 现象 | 原因和处理 |
+| --- | --- |
+| 新的 Mon 日志里有 `failed to assign global_id` | 加入仲裁时的正常现象，一分钟左右会消失 |
+| Mon 加入后很快又被移除 | 名字没有写进 `externalMonIDs` |
+| Service 没有地址 | 负载均衡器没有分配 `loadBalancerIP`，检查地址池和 Service 的标签 |
+| 客户端用 Pod 地址连接失败 | 只能使用 LoadBalancer 地址 |
+| 日志里有 `must have been removed`，Mon 反复重启 | 这个 Mon 已被移出 Ceph 集群。要重新添加时，先删除节点上的数据目录 |
+| Pod 一直是 `Pending` | 同一个 release 的 Mon 不能在同一个节点上，节点数不够 |
+
+Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
+
+## Upgrading
+
+### To 1.0.0
+
+参数按 Bitnami 的惯例调整，**不再支持旧的名字**，升级前请修改 values：
+
+| 0.x | 1.0.0 |
+| --- | --- |
+| `mons[].vip` | `mons[].loadBalancerIP` |
+| `mons[].serviceLabels` | `mons[].service.labels` |
+| `mons[].serviceAnnotations` | `mons[].service.annotations` |
+| `cluster.keyringSecretName` | `cluster.keyring.existingSecret` |
+| `cluster.keyringSecretKey` | `cluster.keyring.existingSecretKey` |
+| `cluster.monSecretName` | `cluster.existingFsidSecret` |
+| `cluster.configSecretName` | `cluster.config.existingSecret` |
+| `cluster.monHostKey` | `cluster.config.existingSecretMonHostKey` |
+| `cluster.monInitialMembersKey` | `cluster.config.existingSecretMonInitialMembersKey` |
+| `msgr2Only: false` | `msgr1.enabled: true`，但[只能用于全新的 Mon](#old-clients) |
+| `monPort`、`service.type`、`cluster.namespace`、`clusterDomain` | 已删除 |
+
+资源的名字和数据目录不变，可以直接升级，不需要重建 Mon：
+
+1. 把更新策略改成 `OnDelete`。这一步不会重启 Mon，但能避免升级时所有 Mon 同时重启，以及使用 server-side apply 时升级失败：
+
+    ```console
+    kubectl patch statefulset ceph-mon-ext1 ceph-mon-ext2 --namespace rook-ceph --patch '{"spec":{"updateStrategy":{"type":"OnDelete","rollingUpdate":null}}}'
+    ```
+
+2. 升级 chart。
+
+3. [逐个重启 Mon](#updating-the-monitors)。
+
+其他变化：
+
+- **权限**：Mon 不再以 root 启动，也不再挂载 ServiceAccount 的令牌。初始化容器会修正数据目录的所有者。
+- **优先级**：`priorityClassName` 默认是 `system-cluster-critical`。
+- **资源**：默认的 `resources` 改为 `resourcesPreset`，请按[建议](#resource-requests-and-limits)设置。
+- **新增**：PodDisruptionBudget、NetworkPolicy 和 ServiceAccount。
+
+## License
+
+Copyright &copy; 2026 Broadcom. The term "Broadcom" refers to Broadcom Inc. and/or its subsidiaries.
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at
+
+<http://www.apache.org/licenses/LICENSE-2.0>
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.

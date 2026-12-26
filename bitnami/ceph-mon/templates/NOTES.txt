@@ -1,44 +1,52 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
 CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-{{ include "ceph-mon.validateValues" . }}
+{{- $namespace := include "common.names.namespace" . }}
+{{- if .Values.diagnosticMode.enabled }}
 
-External Ceph monitors deployed:
+The chart has been deployed in diagnostic mode. The monitors do not run and all probes have been disabled:
 
-{{- range .Values.mons }}
-  * mon.{{ .name }}  VIP {{ .vip }}:{{ $.Values.monPort }}
+  command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" .) | nindent 4 }}
+  args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" .) | nindent 4 }}
+
+Get the list of pods by executing:
+
+    kubectl get pods --namespace {{ $namespace }} --selector app.kubernetes.io/name={{ include "common.names.name" . }},app.kubernetes.io/instance={{ .Release.Name }}
+{{- else }}
+
+Monitors:
+{{ range .Values.mons }}
+    {{ .name }}  {{ include "ceph-mon.address" .loadBalancerIP }}:3300
 {{- end }}
 
-** IMPORTANT — do these BEFORE the mons are useful: **
+1. The names have to be in spec.mon.externalMonIDs of the CephCluster, or Rook removes the monitors. If they are missing, add them:
 
-1. Tell Rook about the external mons, or its health checker will REMOVE them
-   from quorum (do this BEFORE installing this chart on first deploy):
+    kubectl patch cephcluster CEPHCLUSTER_NAME --namespace {{ $namespace }} --type merge --patch '{"spec":{"mon":{"externalMonIDs":[{{- $ids := list }}{{- range .Values.mons }}{{- $ids = append $ids (toString .name | quote) }}{{- end }}{{ join "," $ids }}]}}}'
 
-     kubectl -n {{ .Values.cluster.namespace }} patch cephcluster rook-ceph --type=merge \
-       -p '{"spec":{"mon":{"externalMonIDs":[{{- $ids := list }}{{- range .Values.mons }}{{- $ids = append $ids (printf "%q" .name) }}{{- end }}{{ join "," $ids }}]}}}'
+   This replaces the whole list. If the Ceph cluster runs in another Kubernetes cluster, run the command there.
 
-2. Keep the TOTAL mon count odd (Rook `mon.count` + number of entries in `mons`).
+2. Check that the monitors joined the quorum, which can take a minute:
 
-3. Watch the join (a brand-new mon logs `failed to assign global_id` for up to
-   ~1 minute while auth paxos catches up — this is normal, do not panic):
+    kubectl exec --namespace {{ $namespace }} deploy/rook-ceph-tools -- ceph quorum_status --format json-pretty
+{{- if eq (toString .Values.updateStrategy.type) "OnDelete" }}
 
-     kubectl -n {{ .Values.cluster.namespace }} exec deploy/rook-ceph-tools -- ceph quorum_status -f json-pretty
+An upgrade does not restart the monitors. Update them one after the other, and wait until each one is in the quorum again:
+{{ range .Values.mons }}
+    kubectl delete pod --namespace {{ $namespace }} {{ include "ceph-mon.mon.fullname" (dict "mon" . "context" $) }}-0
+{{- end }}
+{{- else if gt (len .Values.mons) 1 }}
 
-4. Verify a client can bootstrap from the VIP alone:
-
-     kubectl -n {{ .Values.cluster.namespace }} exec deploy/rook-ceph-tools -- \
-       ceph -s -m v2:{{ (first .Values.mons).vip }}:{{ .Values.monPort }} --connect-timeout 20
-
-Rook automatically publishes these mons to `rook-ceph-mon-endpoints` (and the CSI
-config) once they are in quorum.
-
-** Removing a mon ** (reverse order, one at a time):
-
-  1. remove its ID from CephCluster spec.mon.externalMonIDs
-     (Rook then removes it from the monmap and endpoints by itself within ~45s;
-      steps 2 and 4 are fallbacks)
-  2. kubectl -n {{ .Values.cluster.namespace }} exec deploy/rook-ceph-tools -- ceph mon rm <name>
-  3. helm upgrade with the entry removed from `mons` (or uninstall)
-  4. check the rook-ceph-mon-endpoints ConfigMap; edit manually only if a stale entry remains
-  5. wipe {{ .Values.persistence.hostPath }}/<name> on the node
+WARNING: updateStrategy.type is {{ .Values.updateStrategy.type }}. An upgrade restarts all monitors of the release at the same time.
+{{- end }}
+{{- end }}
+{{- include "common.warnings.rollingTag" .Values.image }}
+{{- include "common.warnings.resources" (dict "sections" (list "" "volumePermissions") "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "ceph-mon.validateValues" . }}

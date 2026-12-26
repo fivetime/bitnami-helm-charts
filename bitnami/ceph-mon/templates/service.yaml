@@ -1,0 +1,49 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- range $mon := .Values.mons }}
+{{- $monService := $mon.service | default dict }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ceph-mon.mon.fullname" (dict "mon" $mon "context" $) }}
+  namespace: {{ include "common.names.namespace" $ | quote }}
+  {{- $labels := include "common.tplvalues.merge" (dict "values" (list ($monService.labels | default dict) $.Values.service.labels $.Values.commonLabels) "context" $) }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" $labels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: mon
+    ceph-mon.fivetime.io/mon: {{ $mon.name | quote }}
+  {{- include "ceph-mon.annotations" (dict "annotations" (list ($monService.annotations | default dict) $.Values.service.annotations) "context" $) | nindent 2 }}
+spec:
+  type: LoadBalancer
+  loadBalancerIP: {{ $mon.loadBalancerIP | quote }}
+  {{- if $.Values.service.loadBalancerClass }}
+  loadBalancerClass: {{ $.Values.service.loadBalancerClass | quote }}
+  {{- end }}
+  {{- if $.Values.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges: {{- toYaml $.Values.service.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  allocateLoadBalancerNodePorts: {{ $.Values.service.allocateLoadBalancerNodePorts }}
+  externalTrafficPolicy: {{ $.Values.service.externalTrafficPolicy | quote }}
+  {{- if $.Values.service.ipFamilyPolicy }}
+  ipFamilyPolicy: {{ $.Values.service.ipFamilyPolicy | quote }}
+  {{- end }}
+  {{- if $.Values.service.ipFamilies }}
+  ipFamilies: {{- toYaml $.Values.service.ipFamilies | nindent 4 }}
+  {{- end }}
+  # Clients expect the ports the monitor advertises, which are the default ones of Ceph
+  ports:
+    - name: tcp-msgr2
+      port: 3300
+      targetPort: tcp-msgr2
+      protocol: TCP
+    {{- if $.Values.msgr1.enabled }}
+    - name: tcp-msgr1
+      port: 6789
+      targetPort: tcp-msgr1
+      protocol: TCP
+    {{- end }}
+  selector: {{- include "ceph-mon.mon.matchLabels" (dict "mon" $mon "context" $) | nindent 4 }}
+{{- end }}

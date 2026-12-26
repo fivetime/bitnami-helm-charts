@@ -730,6 +730,43 @@ entries:
     version: 0.1.4
   ceph-mon:
   - annotations:
+      images: |
+        - name: ceph
+          image: quay.io/ceph/ceph:v20.2.5
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 20.2.5
+    created: "2026-12-26T15:20:20.41794734Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Ceph monitors with fixed LoadBalancer addresses that join an existing
+      Ceph cluster managed by Rook, in the same or in another Kubernetes cluster.
+    digest: 6e3517f2dfd85c59dd575d1e549005457cc83b19fe33b97b97fe5d6f7ffde660
+    home: https://ceph.io
+    icon: https://ceph.io/assets/bitmaps/Ceph_Logo_Standard_RGB_120411_fa.png
+    keywords:
+    - ceph
+    - monitor
+    - rook
+    - storage
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ceph-mon
+    sources:
+    - https://github.com/ceph/ceph
+    - https://github.com/bitnami/charts/tree/main/bitnami/ceph-mon
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ceph-mon-1.0.0/ceph-mon-1.0.0.tgz
+    version: 1.0.0
+  - annotations:
       category: Storage
       licenses: Apache-2.0
     apiVersion: v2
@@ -9884,4 +9921,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-26T13:39:37.768405355Z"
+generated: "2026-12-26T15:20:20.418236412Z"

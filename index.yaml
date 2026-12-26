@@ -3062,6 +3062,47 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/flux-2.4.37/flux-2.4.37.tgz
     version: 2.4.37
   geoip-database:
+  - annotations:
+      images: |
+        - name: geoipupdate
+          image: ghcr.io/maxmind/geoipupdate:v8.0.0
+        - name: kubectl
+          image: docker.io/bitnami/kubectl:latest
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 8.0.0
+    created: "2026-12-26T07:34:43.236759386Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Keeps the GeoLite2 and GeoIP2 databases of MaxMind up to date on
+      a ReadWriteMany volume that other applications mount. The databases come from
+      MaxMind directly, or from the releases of a GitHub repository that relays them.
+    digest: 9f1a56c9182b506b037130f0123200379a6fb10c57b5462aaff4270d02dce387
+    home: https://github.com/maxmind/geoipupdate
+    keywords:
+    - geoip
+    - geoip2
+    - geolite2
+    - maxmind
+    - ip-geolocation
+    - database
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: geoip-database
+    sources:
+    - https://github.com/maxmind/geoipupdate
+    - https://dev.maxmind.com/geoip/geolite2-free-geolocation-data
+    - https://github.com/bitnami/charts/tree/main/bitnami/geoip-database
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/geoip-database-1.0.0/geoip-database-1.0.0.tgz
+    version: 1.0.0
   - apiVersion: v2
     appVersion: "2026.01"
     created: "2026-12-10T03:01:02.980686662Z"
@@ -9627,4 +9668,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-26T05:45:01.821618078Z"
+generated: "2026-12-26T07:34:43.236930115Z"

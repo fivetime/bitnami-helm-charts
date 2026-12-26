@@ -2,58 +2,26 @@
 
 # daemonclaim packaged by Broadcom
 
-Gives DaemonSets the per-node PersistentVolumeClaims that StatefulSets get from `volumeClaimTemplates`.
+让 DaemonSet 也能像 StatefulSet 的 `volumeClaimTemplates` 那样，为每个节点提供独立的 PVC。
+
+[Overview of daemonclaim](https://github.com/fivetime/daemonclaim)
 
 ## TL;DR
 
 ```console
-helm install my-release oci://REGISTRY_NAME/REPOSITORY_NAME/daemonclaim \
+helm install daemonclaim oci://REGISTRY_NAME/REPOSITORY_NAME/daemonclaim \
   --set webhook.certificate.certManager.enabled=true
 ```
 
-Then, for any DaemonSet, add one label and one placeholder to its pod template and create a `DaemonClaim`:
-
-```yaml
-# in the DaemonSet
-spec:
-  template:
-    metadata:
-      labels:
-        daemonclaim.fivetime.io/enabled: "true"
-    spec:
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: data          # replaced per node when the pod is created
----
-apiVersion: daemonclaim.fivetime.io/v1alpha1
-kind: DaemonClaim
-metadata:
-  name: fluent-bit-data
-spec:
-  daemonSetRef:
-    name: fluent-bit
-  volumeClaimTemplates:
-    - metadata:
-        name: data                   # the volume above
-      spec:
-        accessModes: [ReadWriteOnce]
-        storageClassName: local-path-daemon
-        resources:
-          requests:
-            storage: 10Gi
-  persistentVolumeClaimRetentionPolicy:
-    whenDeleted: Retain
-    whenUnscheduled: Retain
-```
+> 注意：把 `REGISTRY_NAME` 和 `REPOSITORY_NAME` 换成 chart 所在仓库的地址和名字。集群里没有 cert-manager 时，去掉第二行。
 
 ## Introduction
 
-A DaemonSet that needs node-local storage which outlives its pod — a log buffer, a build cache, a local time-series database — has exactly one option today: `hostPath`. That means no capacity limit, nothing Kubernetes can see, nothing that gets cleaned up, and no say in what filesystem the data lands on. `StatefulSet` solved all of this with `volumeClaimTemplates`; `DaemonSet` never got them ([kubernetes/kubernetes#78902](https://github.com/kubernetes/kubernetes/issues/78902)).
+DaemonSet 需要节点本地存储、而且数据要比 Pod 活得久时（日志缓冲、构建缓存、本地时序数据库等），通常只能用 `hostPath`：没有容量限制，Kubernetes 看不到，也没有人清理。StatefulSet 用 `volumeClaimTemplates` 解决了这个问题，但 DaemonSet 一直没有（[kubernetes/kubernetes#78902](https://github.com/kubernetes/kubernetes/issues/78902)）。
 
-This chart deploys [daemonclaim](https://github.com/fivetime/daemonclaim), which closes the gap out of tree:
+[daemonclaim](https://github.com/fivetime/daemonclaim) 由一个控制器和两个 webhook 补上这个功能：
 
-```
+```text
   DaemonSet controller ──► Pod (pinned to node N)
                               │
                      mutating webhook: claimName: data ──► <daemonset>-data-N
@@ -63,104 +31,216 @@ This chart deploys [daemonclaim](https://github.com/fivetime/daemonclaim), which
                  StorageClass (WaitForFirstConsumer) binds it on node N
 ```
 
-- One PVC per (DaemonSet, node, claim template), named `<daemonset>-<template>-<node>`. The pod on that node is pointed at it at admission time, so a pod restart or a rollout finds the same claim and the same data.
-- A `persistentVolumeClaimRetentionPolicy` shaped like StatefulSet's: `whenDeleted` (the DaemonSet is gone) and `whenUnscheduled` (a node stopped being one the DaemonSet runs on). Both default to `Retain`. `Delete` on `whenUnscheduled` only acts after a grace period **and** once the node no longer matches the DaemonSet's selection, so a rollout or an eviction is never mistaken for a node leaving.
-- Storage-agnostic. Any CSI driver, any `StorageClass` with `volumeBindingMode: WaitForFirstConsumer`.
-
-What it deliberately does not do: provision storage, or mount a volume at a caller-chosen host path. Workloads whose data is read by a node process at a fixed absolute path stay on `hostPath`.
+- 每个 DaemonSet、节点和模板的组合对应一个 PVC，名为 `<daemonset>-<template>-<node>`。Pod 重启或滚动更新后，使用的还是同一个 PVC。
+- 可以使用任何 `volumeBindingMode: WaitForFirstConsumer` 的 StorageClass。
+- 它不提供存储，也不能把存储卷挂载到节点上的指定路径。节点上的进程要从固定路径读取数据时，仍需使用 `hostPath`。
 
 ## Prerequisites
 
 - Kubernetes 1.25+
 - Helm 3.8.0+
-- A `StorageClass` with `volumeBindingMode: WaitForFirstConsumer` for the claims. The [daemonclaim repository](https://github.com/fivetime/daemonclaim/tree/main/contrib/local-path) ships one served by an unmodified [local-path-provisioner](https://github.com/rancher/local-path-provisioner).
-- For `webhook.certificate.certManager.enabled=true`: [cert-manager](https://cert-manager.io/) installed.
+- 一个 `volumeBindingMode: WaitForFirstConsumer` 的 StorageClass，例如 [local-path-provisioner](https://github.com/rancher/local-path-provisioner)
+- 使用 `webhook.certificate.certManager.enabled=true` 时，需要先安装 [cert-manager](https://cert-manager.io/)
 
 ## Installing the Chart
 
-```console
-helm install my-release oci://REGISTRY_NAME/REPOSITORY_NAME/daemonclaim
-```
-
-> Note: You need to substitute the placeholders `REGISTRY_NAME` and `REPOSITORY_NAME` with a reference to your Helm chart registry and repository. For example, in the case of Bitnami, you need to use `REGISTRY_NAME=registry-1.docker.io` and `REPOSITORY_NAME=bitnamicharts`.
-
-The chart installs the `DaemonClaim` CRD from its `crds/` directory. Helm installs CRDs but never upgrades them; when a chart upgrade changes the CRD, apply it by hand first:
+下文都假设 release 名为 `daemonclaim`，并且装在单独的命名空间里：
 
 ```console
-kubectl apply -f https://raw.githubusercontent.com/fivetime/daemonclaim/main/config/crd/bases/daemonclaim.fivetime.io_daemonclaims.yaml
+helm install daemonclaim oci://REGISTRY_NAME/REPOSITORY_NAME/daemonclaim \
+  --namespace daemonclaim-system --create-namespace
 ```
+
+一个集群只需要安装一次，它对所有命名空间生效。
+
+## Using the Chart
+
+1. 在 DaemonSet 的 Pod 模板里加一个标签和一个占位的 PVC 名字：
+
+   ```yaml
+   spec:
+     template:
+       metadata:
+         labels:
+           daemonclaim.fivetime.io/enabled: "true"
+       spec:
+         volumes:
+           - name: data
+             persistentVolumeClaim:
+               claimName: data # replaced per node when the pod is created
+   ```
+
+2. 在同一个命名空间创建 DaemonClaim：
+
+   ```yaml
+   apiVersion: daemonclaim.fivetime.io/v1alpha1
+   kind: DaemonClaim
+   metadata:
+     name: fluent-bit-data
+   spec:
+     daemonSetRef:
+       name: fluent-bit
+     volumeClaimTemplates:
+       - metadata:
+           name: data # the volume above
+         spec:
+           accessModes: [ReadWriteOnce]
+           storageClassName: STORAGE_CLASS
+           resources:
+             requests:
+               storage: 10Gi
+     persistentVolumeClaimRetentionPolicy:
+       whenDeleted: Retain
+       whenUnscheduled: Retain
+   ```
+
+3. 查看结果，每个节点有一个 PVC：
+
+   ```console
+   kubectl get daemonclaim,pvc
+   ```
+
+两个对象的创建顺序没有关系：先创建 DaemonSet 时，控制器会删除还在 Pending 的 Pod，让它们重新创建。
+
+`persistentVolumeClaimRetentionPolicy` 决定何时删除 PVC，默认都保留：
+
+| 字段 | 设为 `Delete` 时 |
+| --- | --- |
+| `whenDeleted` | 删除 DaemonSet 时，同时删除 PVC |
+| `whenUnscheduled` | 节点不再符合 DaemonSet 的选择条件，并且超过宽限期（`unscheduledGracePeriod`，默认 30 分钟，最短 5 分钟）后，删除该节点的 PVC |
+
+滚动更新、驱逐 Pod、节点 `NotReady` 或只是加了污点，都不会删除 PVC。
+
+## Uninstalling the Chart
+
+DaemonClaim 带有 finalizer，由控制器处理。**先删除所有 DaemonClaim，再卸载 chart**，否则它们会一直停在删除中：
+
+```console
+kubectl get daemonclaim --all-namespaces
+```
+
+1. 对列出的每个 DaemonClaim，先删除它的 DaemonSet，再删除 DaemonClaim。DaemonSet 还在时，控制器会阻止删除 DaemonClaim。要保留 DaemonSet，先加上注解：
+
+   ```console
+   kubectl annotate daemonclaim NAME daemonclaim.fivetime.io/allow-orphan=true
+   ```
+
+   之后新建的 Pod 不会再得到每节点的 PVC，请同时修改 DaemonSet 的存储卷。
+
+2. 卸载 chart：
+
+   ```console
+   helm uninstall daemonclaim --namespace daemonclaim-system
+   ```
+
+策略为 `Retain` 的 PVC 会保留。CRD 也会保留，这是 Helm 的规则。确定不再需要时手动删除：
+
+```console
+kubectl delete crd daemonclaims.daemonclaim.fivetime.io
+```
+
+已经先卸载了 chart、DaemonClaim 删不掉时，重新安装 chart 就能继续处理。
 
 ## Configuration and installation details
 
-### The webhook certificate
+### Webhook certificate
 
-Two admission webhooks do the work, and the API server has to trust their serving certificate. Three ways to get one, tried in this order:
+API server 必须信任 webhook 的证书。有三种方式：
 
-| Setting | What happens |
-|---|---|
-| `webhook.certificate.existingSecret` | You provide a TLS Secret with `tls.crt`, `tls.key` and `ca.crt`. The `ca.crt` is what the API server is told to trust. |
-| `webhook.certificate.certManager.enabled=true` | cert-manager issues and rotates the certificate and injects the CA into the webhook configurations. With no `issuerRef`, a self-signed `Issuer` is created for the release. **Use this wherever cert-manager is available.** |
-| neither (default) | Helm generates a CA and certificate at install time, stores them in a Secret, and reuses them on every upgrade. Nothing rotates them, so they are valid for `webhook.certificate.autoGenerated.validityDays` (ten years). |
+| 参数 | 说明 |
+| --- | --- |
+| `webhook.certificate.certManager.enabled=true` | 由 cert-manager 签发和续期，**推荐**。没有设置 `issuerRef` 时，chart 会创建一个自签名的 Issuer |
+| `webhook.certificate.existingSecret` | 使用已有的 Secret，里面要有 `tls.crt`、`tls.key` 和 `ca.crt` |
+| 都不设置（默认） | 安装时由 Helm 生成，升级时沿用。有效期为 `webhook.certificate.autoGenerated.validityDays`（默认十年），不会自动续期 |
 
-### `failurePolicy` is `Fail`, and should stay that way
+使用 `existingSecret` 时：
 
-The mutating webhook has an `objectSelector` for the label `daemonclaim.fivetime.io/enabled=true`, so only pods that opted in reach it. When the webhook is unreachable, `Fail` refuses those pods and nothing else — loud, scoped, and safe. `Ignore` would admit them with the placeholder `claimName` they were written with, and every node's pod would then share one claim or all sit Pending on a name that does not exist. `webhook.failurePolicy` exists for completeness; the chart warns on install if it is set to `Ignore`.
+- 安装前要先创建好 Secret。Helm 从里面读取 `ca.crt`，读不到就会报错。
+- Secret 里没有 `ca.crt`，或者用 `helm template`、Argo CD 等不能读取集群的工具时，用 `webhook.certificate.caBundle` 提供 CA。
+- 更换 CA 后需要再执行一次 `helm upgrade`。
 
-Because the webhook sits in the admission path of every opted-in DaemonSet, give the controller a `priorityClassName` on clusters where eviction under pressure is a real possibility, and consider `replicaCount: 2` — leader election keeps reconciliation single-writer while every replica serves the webhooks.
+默认方式也要读取集群里已有的 Secret。上面这类工具每次都会生成新的证书，请改用另外两种方式。
 
-### What the controller is allowed to do
+从 cert-manager 换回默认方式时，旧的 Secret 不归 Helm 管理，升级会报错 `exists and cannot be imported`。先删除 Certificate 和 Secret，再升级：
 
-`rbac.create` grants a ClusterRole that mirrors the one generated from the controller's source: read nodes, pods, DaemonSets and StorageClasses; create, patch and delete PersistentVolumeClaims in every namespace; delete pods. The PVC grant is the one that matters: anyone who can create a `DaemonClaim` can cause claims to appear in their own namespace, subject to that namespace's `ResourceQuota`, which the controller does not bypass. The pod grant is used for exactly one thing — deleting a Pending pod that was admitted before its DaemonClaim existed, so the DaemonSet recreates it through the webhook.
+```console
+kubectl delete certificate daemonclaim-webhook --namespace daemonclaim-system
+kubectl delete secret daemonclaim-webhook-tls --namespace daemonclaim-system
+```
 
-### Ordering does not matter
+卸载后也会留下这个 Secret。之后改用默认方式重新安装时，同样要先删除它。
 
-If the DaemonSet is created before its DaemonClaim, its first pods are admitted with the placeholder `claimName`. The controller deletes those pods (only Pending ones) and the DaemonSet replaces them through the webhook. Create the two objects in whichever order is convenient.
+更换证书后，Pod 最多要一两分钟才会读到新的证书，这期间新建 Pod 会暂时失败，之后自动恢复。想立即生效，可以重启控制器：
+
+```console
+kubectl rollout restart deployment daemonclaim --namespace daemonclaim-system
+```
+
+### Failure policy
+
+只有带标签 `daemonclaim.fivetime.io/enabled=true` 的 Pod 才会经过 webhook，其他 Pod 完全不受影响。
+
+默认 `webhook.failurePolicy=Fail`：webhook 不可用时，这些 Pod 暂时不能创建，恢复后自动继续。**请不要改成 `Ignore`**：那样 Pod 会带着占位的名字创建出来，所有节点共用一个 PVC，或者一直 Pending。
+
+### High availability
+
+```yaml
+replicaCount: 2
+priorityClassName: system-cluster-critical
+```
+
+所有副本都提供 webhook，只有 leader 处理 DaemonClaim。多副本时会自动创建 PodDisruptionBudget。
+
+### Permissions
+
+`rbac.create=true` 会创建一个 ClusterRole：
+
+- 在所有命名空间创建、修改和删除 PVC。能创建 DaemonClaim 的人，就能在自己的命名空间里创建 PVC，仍受 ResourceQuota 限制。
+- 删除 Pod，只用于还在 Pending、没有经过 webhook 的 Pod。
+- 读取节点、Pod、DaemonSet 和 StorageClass。
+
+### Network policy
+
+默认创建 NetworkPolicy，只开放 webhook 和指标的端口。
+
+- webhook 的端口对所有来源开放，因为 API server 的地址无法用策略选中。
+- `networkPolicy.allowExternal=false`：只有带标签 `daemonclaim-client: "true"` 的 Pod 可以读取指标。Prometheus 在其他命名空间时，用 `networkPolicy.ingressNSMatchLabels` 放行。
+- `networkPolicy.allowExternalEgress=false`：只能访问 DNS 和 API server。API server 使用其他端口时，修改 `networkPolicy.kubeAPIServerPorts`。
 
 ### Metrics
 
-With `metrics.enabled`, the controller serves Prometheus metrics on `metrics.port`, without TLS: controller-runtime's own, plus
+指标默认启用，不加密，在 Service `daemonclaim-metrics` 的 8080 端口。使用 Prometheus Operator 时，设置 `metrics.serviceMonitor.enabled=true`。
 
-- `daemonclaim_claims{namespace,daemonclaim,state}` — claims per DaemonClaim, by `bound`, `unbound`, `unscheduled`
-- `daemonclaim_webhook_rewrites_total{result,reason}` — pod admissions by outcome. Alert on `result="passthrough"` with any `reason` other than `not_opted_in`: those pods will sit Pending.
-- `daemonclaim_retention_decisions_total{decision}` — what happened to claims on nodes with no pod
+| 指标 | 说明 |
+| --- | --- |
+| `daemonclaim_claims` | 每个 DaemonClaim 的 PVC 数，按状态 `bound`、`unbound`、`unscheduled` 分 |
+| `daemonclaim_webhook_rewrites_total` | webhook 处理的 Pod 数，按结果和原因分 |
+| `daemonclaim_retention_decisions_total` | 对没有 Pod 的 PVC 做出的决定 |
 
-`metrics.serviceMonitor.enabled` creates a ServiceMonitor for the Prometheus Operator.
+建议对 `daemonclaim_webhook_rewrites_total` 设置告警：`result="passthrough"` 而 `reason` 不是 `not_opted_in` 时，说明有 Pod 没有得到 PVC。
 
-### Resource requests and limits
+### Resources
 
-Bitnami charts allow setting resource requests and limits for all containers inside the chart deployment. These are inside the `resources` value (check parameter table). Setting requests is essential for production workloads and these should be adapted to your specific use case.
+默认的 `resourcesPreset=nano` 适合小集群。生产环境请根据实际负载设置 `resources`。
 
-To make this process easier, the chart contains the `resourcesPreset` values, which automatically sets the `resources` section according to different presets. Check these presets in [the bitnami/common chart](https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15). However, in production workloads using `resourcesPreset` is discouraged as it may not fully adapt to your specific needs. Find more information on container resource management in the [official Kubernetes documentation](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/).
+### Extra objects
 
-### Additional environment variables
+可以用 `extraDeploy` 部署其他对象，例如 StorageClass。不要用它创建 DaemonClaim：卸载时控制器会先被删除，没有人处理 finalizer，卸载会一直卡住。
 
-In case you want to add extra environment variables (useful for advanced operations like custom init scripts), you can use the `extraEnvVars` property.
+### Private registry
 
-```yaml
-extraEnvVars:
-  - name: LOG_LEVEL
-    value: debug
-```
-
-Alternatively, you can use a ConfigMap or a Secret with the environment variables. To do so, use the `extraEnvVarsCM` or the `extraEnvVarsSecret` values.
-
-### Sidecars and init containers
-
-If additional containers are needed in the same pod as the controller (such as additional metrics or logging exporters), they can be defined using the `sidecars` parameter. Similarly, you can add extra init containers using the `initContainers` parameter.
-
-### Deploying extra resources
-
-There are cases where you may want to deploy extra objects, such as the `DaemonClaim` objects themselves or a `StorageClass`. For covering this case, the chart allows adding the full specification of other objects using the `extraDeploy` parameter.
+使用 `global.imageRegistry` 或改用其他镜像时，Bitnami 的检查会要求同时设置 `global.security.allowInsecureImages=true`。
 
 ## Parameters
 
 ### Global parameters
 
-| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value  |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`   |
-| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`   |
-| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto` |
+| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`    |
+| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
+| `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
+| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
 
 ### Common parameters
 
@@ -172,6 +252,7 @@ There are cases where you may want to deploy extra objects, such as the `DaemonC
 | `namespaceOverride`      | String to fully override common.names.namespace                                         | `""`            |
 | `commonLabels`           | Labels to add to all deployed objects                                                   | `{}`            |
 | `commonAnnotations`      | Annotations to add to all deployed objects                                              | `{}`            |
+| `clusterDomain`          | Kubernetes cluster domain name                                                          | `cluster.local` |
 | `extraDeploy`            | Array of extra objects to deploy with the release                                       | `[]`            |
 | `diagnosticMode.enabled` | Enable diagnostic mode (all probes will be disabled and the command will be overridden) | `false`         |
 | `diagnosticMode.command` | Command to override all containers in the deployment                                    | `["sleep"]`     |
@@ -179,176 +260,211 @@ There are cases where you may want to deploy extra objects, such as the `DaemonC
 
 ### Controller parameters
 
-| Name                 | Description                                                                                                                       | Value                  |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| `image.registry`     | daemonclaim image registry                                                                                                        | `ghcr.io`              |
-| `image.repository`   | daemonclaim image repository                                                                                                      | `fivetime/daemonclaim` |
-| `image.digest`       | daemonclaim image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                       | `""`                   |
-| `image.pullPolicy`   | daemonclaim image pull policy                                                                                                     | `IfNotPresent`         |
-| `image.pullSecrets`  | daemonclaim image pull secrets                                                                                                    | `[]`                   |
-| `replicaCount`       | Number of controller replicas. Leader election makes more than one safe; only the leader reconciles, every replica serves the webhooks | `1`               |
-| `leaderElection`     | Enable leader election. Required for replicaCount > 1, harmless at 1                                                              | `true`                 |
-| `logLevel`           | Log verbosity: `info` or `debug`                                                                                                  | `info`                 |
-| `extraArgs`          | Extra arguments for the controller binary                                                                                         | `[]`                   |
-| `command`            | Override the container command                                                                                                    | `[]`                   |
-| `args`               | Override the container args                                                                                                       | `[]`                   |
-| `extraEnvVars`       | Extra environment variables for the controller container                                                                          | `[]`                   |
-| `extraEnvVarsCM`     | Name of an existing ConfigMap with extra environment variables                                                                    | `""`                   |
-| `extraEnvVarsSecret` | Name of an existing Secret with extra environment variables                                                                       | `""`                   |
+| Name                 | Description                                                                                                                            | Value                  |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `image.registry`     | daemonclaim image registry                                                                                                             | `ghcr.io`              |
+| `image.repository`   | daemonclaim image repository                                                                                                           | `fivetime/daemonclaim` |
+| `image.digest`       | daemonclaim image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                            | `""`                   |
+| `image.pullPolicy`   | daemonclaim image pull policy                                                                                                          | `IfNotPresent`         |
+| `image.pullSecrets`  | daemonclaim image pull secrets                                                                                                         | `[]`                   |
+| `replicaCount`       | Number of controller replicas. Leader election makes more than one safe; only the leader reconciles, every replica serves the webhooks | `1`                    |
+| `leaderElection`     | Enable leader election. Required for replicaCount > 1, harmless at 1                                                                   | `true`                 |
+| `logLevel`           | Log verbosity. Allowed values: `debug`, `info`, `error`                                                                                | `info`                 |
+| `extraArgs`          | Extra arguments for the controller binary                                                                                              | `[]`                   |
+| `command`            | Override the container command                                                                                                         | `[]`                   |
+| `args`               | Override the container args                                                                                                            | `[]`                   |
+| `extraEnvVars`       | Extra environment variables for the controller container                                                                               | `[]`                   |
+| `extraEnvVarsCM`     | Name of an existing ConfigMap with extra environment variables                                                                         | `""`                   |
+| `extraEnvVarsSecret` | Name of an existing Secret with extra environment variables                                                                            | `""`                   |
 
 ### Webhook parameters
 
-| Name                                                | Description                                                                                                                                                                                                                                                | Value   |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `webhook.port`                                      | Port the webhook server listens on inside the pod                                                                                                                                                                                                          | `9443`  |
-| `webhook.timeoutSeconds`                            | Admission timeout the API server allows each webhook                                                                                                                                                                                                       | `10`    |
-| `webhook.certificate.existingSecret`                | Name of an existing TLS Secret with `tls.crt`, `tls.key` and `ca.crt`. The CA is what the API server is told to trust                                                                                                                                       | `""`    |
-| `webhook.certificate.certManager.enabled`           | Issue the certificate with cert-manager                                                                                                                                                                                                                    | `false` |
-| `webhook.certificate.certManager.issuerRef`         | Reference to an existing Issuer or ClusterIssuer. Empty means a self-signed Issuer is created for this release                                                                                                                                             | `{}`    |
-| `webhook.certificate.certManager.duration`          | Validity of the issued certificate                                                                                                                                                                                                                         | `2160h` |
-| `webhook.certificate.certManager.renewBefore`       | How long before expiry cert-manager renews it                                                                                                                                                                                                              | `360h`  |
-| `webhook.certificate.autoGenerated.validityDays`    | Validity, in days, of the generated CA and certificate                                                                                                                                                                                                     | `3650`  |
-| `webhook.failurePolicy`                             | What the API server does when the webhook cannot be reached. `Fail` refuses opted-in pods, which is loud and safe; `Ignore` admits them with a placeholder claimName that every node's pod would then share                                                | `Fail`  |
+| Name                                             | Description                                                                                                                                                                                                 | Value   |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `webhook.timeoutSeconds`                         | Admission timeout the API server allows each webhook                                                                                                                                                        | `10`    |
+| `webhook.certificate.existingSecret`             | Name of an existing TLS Secret with `tls.crt` and `tls.key`. The API server is told to trust its `ca.crt`, unless `webhook.certificate.caBundle` is set                                                     | `""`    |
+| `webhook.certificate.caBundle`                   | CA, in PEM format, that issued the certificate of the existing Secret. Needed when the Secret has no `ca.crt`, or when the tool that renders the chart cannot read it from the cluster                      | `""`    |
+| `webhook.certificate.certManager.enabled`        | Issue the certificate with cert-manager                                                                                                                                                                     | `false` |
+| `webhook.certificate.certManager.issuerRef`      | Reference to an existing Issuer or ClusterIssuer. Empty means a self-signed Issuer is created for this release                                                                                              | `{}`    |
+| `webhook.certificate.certManager.duration`       | Validity of the issued certificate                                                                                                                                                                          | `2160h` |
+| `webhook.certificate.certManager.renewBefore`    | How long before expiry cert-manager renews it                                                                                                                                                               | `360h`  |
+| `webhook.certificate.autoGenerated.validityDays` | Validity, in days, of the generated CA and certificate                                                                                                                                                      | `3650`  |
+| `webhook.failurePolicy`                          | What the API server does when the webhook cannot be reached. `Fail` refuses opted-in pods, which is loud and safe; `Ignore` admits them with a placeholder claimName that every node's pod would then share | `Fail`  |
 
 ### RBAC and ServiceAccount parameters
 
-| Name                                          | Description                                                                                                                | Value  |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `rbac.create`                                 | Create the ClusterRole, Role and bindings the controller needs                                                             | `true` |
-| `serviceAccount.create`                       | Specifies whether a ServiceAccount should be created                                                                       | `true` |
+| Name                                          | Description                                                                                                                        | Value  |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `rbac.create`                                 | Create the ClusterRole, Role and bindings the controller needs                                                                     | `true` |
+| `serviceAccount.create`                       | Specifies whether a ServiceAccount should be created                                                                               | `true` |
 | `serviceAccount.name`                         | The name of the ServiceAccount to use. If not set and create is true, a name is generated using the common.names.fullname template | `""`   |
-| `serviceAccount.annotations`                  | Additional Service Account annotations (evaluated as a template)                                                          | `{}`   |
-| `serviceAccount.automountServiceAccountToken` | Automount service account token for the server service account                                                             | `true` |
+| `serviceAccount.annotations`                  | Additional Service Account annotations (evaluated as a template)                                                                   | `{}`   |
+| `serviceAccount.automountServiceAccountToken` | Automount service account token for the server service account                                                                     | `true` |
 
 ### Metrics parameters
 
-| Name                                       | Description                                                                                                                                       | Value       |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `metrics.enabled`                          | Serve Prometheus metrics: controller-runtime's own plus `daemonclaim_claims`, `daemonclaim_webhook_rewrites_total` and `daemonclaim_retention_decisions_total` | `true` |
-| `metrics.port`                             | Port the metrics endpoint listens on inside the pod                                                                                               | `8080`      |
-| `metrics.service.enabled`                  | Create a Service for the metrics endpoint                                                                                                         | `true`      |
-| `metrics.service.type`                     | Metrics Service type                                                                                                                              | `ClusterIP` |
-| `metrics.service.port`                     | Metrics Service port                                                                                                                              | `8080`      |
-| `metrics.service.annotations`              | Annotations for the metrics Service                                                                                                               | `{}`        |
-| `metrics.serviceMonitor.enabled`           | Create a ServiceMonitor (requires the Prometheus Operator CRDs)                                                                                   | `false`     |
-| `metrics.serviceMonitor.namespace`         | Namespace for the ServiceMonitor. Defaults to the release namespace                                                                               | `""`        |
-| `metrics.serviceMonitor.interval`          | Scrape interval                                                                                                                                   | `""`        |
-| `metrics.serviceMonitor.scrapeTimeout`     | Scrape timeout                                                                                                                                    | `""`        |
-| `metrics.serviceMonitor.labels`            | Additional labels, e.g. for the Prometheus instance's serviceMonitorSelector                                                                      | `{}`        |
-| `metrics.serviceMonitor.relabelings`       | RelabelConfigs to apply to samples before scraping                                                                                                | `[]`        |
-| `metrics.serviceMonitor.metricRelabelings` | MetricRelabelConfigs to apply to samples before ingestion                                                                                         | `[]`        |
-| `metrics.serviceMonitor.honorLabels`       | Honor metrics labels                                                                                                                              | `false`     |
-| `metrics.serviceMonitor.jobLabel`          | The name of the label on the target service to use as the job name in Prometheus                                                                  | `""`        |
+| Name                                       | Description                                                                                                                                                    | Value       |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `metrics.enabled`                          | Serve Prometheus metrics: controller-runtime's own plus `daemonclaim_claims`, `daemonclaim_webhook_rewrites_total` and `daemonclaim_retention_decisions_total` | `true`      |
+| `metrics.service.enabled`                  | Create a Service for the metrics endpoint                                                                                                                      | `true`      |
+| `metrics.service.type`                     | Metrics Service type                                                                                                                                           | `ClusterIP` |
+| `metrics.service.port`                     | Metrics Service port                                                                                                                                           | `8080`      |
+| `metrics.service.annotations`              | Annotations for the metrics Service                                                                                                                            | `{}`        |
+| `metrics.serviceMonitor.enabled`           | Create a ServiceMonitor (requires the Prometheus Operator CRDs)                                                                                                | `false`     |
+| `metrics.serviceMonitor.namespace`         | Namespace for the ServiceMonitor. Defaults to the release namespace                                                                                            | `""`        |
+| `metrics.serviceMonitor.interval`          | Scrape interval                                                                                                                                                | `""`        |
+| `metrics.serviceMonitor.scrapeTimeout`     | Scrape timeout                                                                                                                                                 | `""`        |
+| `metrics.serviceMonitor.labels`            | Additional labels, e.g. for the Prometheus instance's serviceMonitorSelector                                                                                   | `{}`        |
+| `metrics.serviceMonitor.annotations`       | Additional annotations for the ServiceMonitor                                                                                                                  | `{}`        |
+| `metrics.serviceMonitor.selector`          | Additional labels to select the metrics Service with                                                                                                           | `{}`        |
+| `metrics.serviceMonitor.relabelings`       | RelabelConfigs to apply to samples before scraping                                                                                                             | `[]`        |
+| `metrics.serviceMonitor.metricRelabelings` | MetricRelabelConfigs to apply to samples before ingestion                                                                                                      | `[]`        |
+| `metrics.serviceMonitor.honorLabels`       | Honor metrics labels                                                                                                                                           | `false`     |
+| `metrics.serviceMonitor.jobLabel`          | The name of the label on the target service to use as the job name in Prometheus                                                                               | `""`        |
+
+### Network policy parameters
+
+| Name                                    | Description                                                                     | Value  |
+| --------------------------------------- | ------------------------------------------------------------------------------- | ------ |
+| `networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                                      | `true` |
+| `networkPolicy.allowExternal`           | Allow any source to read the metrics                                            | `true` |
+| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                 | `true` |
+| `networkPolicy.kubeAPIServerPorts`      | Ports of the API server, allowed when `networkPolicy.allowExternalEgress=false` | `[]`   |
+| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                    | `[]`   |
+| `networkPolicy.extraEgress`             | Add extra egress rules to the NetworkPolicy                                     | `[]`   |
+| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow the metrics to be read from other namespaces           | `{}`   |
+| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow the metrics to be read from other namespaces       | `{}`   |
 
 ### Deployment parameters
 
-| Name                                                | Description                                                                                                                                                      | Value            |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `updateStrategy.type`                               | Deployment strategy type                                                                                                                                         | `RollingUpdate`  |
-| `updateStrategy.rollingUpdate`                      | Deployment rolling update configuration parameters                                                                                                               | `{}`             |
-| `revisionHistoryLimit`                              | Number of old ReplicaSets to retain                                                                                                                              | `10`             |
-| `podLabels`                                         | Extra labels for controller pods                                                                                                                                 | `{}`             |
-| `podAnnotations`                                    | Annotations for controller pods                                                                                                                                  | `{}`             |
-| `automountServiceAccountToken`                      | Mount the ServiceAccount token in the pod. The controller talks to the API server, so it needs one                                                               | `true`           |
-| `hostAliases`                                       | Deployment pod host aliases                                                                                                                                      | `[]`             |
-| `priorityClassName`                                 | Priority class for the controller pods. The webhook sits in the admission path of every opted-in DaemonSet, so it should not be the first thing evicted          | `""`             |
-| `schedulerName`                                     | Name of the Kubernetes scheduler to use                                                                                                                          | `""`             |
-| `topologySpreadConstraints`                         | Topology spread constraints for the controller pods                                                                                                              | `[]`             |
-| `podAffinityPreset`                                 | Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                              | `""`             |
-| `podAntiAffinityPreset`                             | Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                         | `soft`           |
-| `nodeAffinityPreset.type`                           | Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                        | `""`             |
-| `nodeAffinityPreset.key`                            | Node label key to match. Ignored if `affinity` is set                                                                                                            | `""`             |
-| `nodeAffinityPreset.values`                         | Node label values to match. Ignored if `affinity` is set                                                                                                         | `[]`             |
-| `affinity`                                          | Affinity for pod assignment. Evaluated as a template                                                                                                             | `{}`             |
-| `nodeSelector`                                      | Node labels for pod assignment. Evaluated as a template                                                                                                          | `{}`             |
-| `tolerations`                                       | Tolerations for pod assignment. Evaluated as a template                                                                                                          | `[]`             |
-| `terminationGracePeriodSeconds`                     | Seconds the controller pod is given to stop                                                                                                                      | `10`             |
-| `podSecurityContext.enabled`                        | Enable pod security context                                                                                                                                      | `true`           |
-| `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                               | `Always`         |
-| `podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                   | `[]`             |
-| `podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                      | `[]`             |
-| `podSecurityContext.fsGroup`                        | Group ID for the pod's volumes                                                                                                                                   | `65532`          |
-| `containerSecurityContext.enabled`                  | Enable container security context                                                                                                                                | `true`           |
-| `containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                 | `{}`             |
-| `containerSecurityContext.runAsUser`                | User ID for the container                                                                                                                                        | `65532`          |
-| `containerSecurityContext.runAsGroup`               | Group ID for the container                                                                                                                                       | `65532`          |
-| `containerSecurityContext.runAsNonRoot`             | Run container as non-root                                                                                                                                        | `true`           |
-| `containerSecurityContext.privileged`               | Run container as privileged                                                                                                                                      | `false`          |
-| `containerSecurityContext.readOnlyRootFilesystem`   | Mount the container root filesystem read-only                                                                                                                    | `true`           |
-| `containerSecurityContext.allowPrivilegeEscalation` | Allow privilege escalation                                                                                                                                       | `false`          |
-| `containerSecurityContext.capabilities.drop`        | Linux capabilities to drop                                                                                                                                       | `["ALL"]`        |
-| `containerSecurityContext.seccompProfile.type`      | Seccomp profile type                                                                                                                                             | `RuntimeDefault` |
-| `resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano` |
-| `resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                | `{}`             |
-| `livenessProbe.enabled`                             | Enable livenessProbe                                                                                                                                             | `true`           |
-| `livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                          | `10`             |
-| `livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                 | `20`             |
-| `livenessProbe.timeoutSeconds`                      | Timeout seconds for livenessProbe                                                                                                                                | `5`              |
-| `livenessProbe.failureThreshold`                    | Failure threshold for livenessProbe                                                                                                                              | `3`              |
-| `livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                              | `1`              |
-| `readinessProbe.enabled`                            | Enable readinessProbe                                                                                                                                            | `true`           |
-| `readinessProbe.initialDelaySeconds`                | Initial delay seconds for readinessProbe                                                                                                                         | `5`              |
-| `readinessProbe.periodSeconds`                      | Period seconds for readinessProbe                                                                                                                                | `10`             |
-| `readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                               | `5`              |
-| `readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                             | `3`              |
-| `readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                             | `1`              |
-| `startupProbe.enabled`                              | Enable startupProbe                                                                                                                                              | `false`          |
-| `startupProbe.initialDelaySeconds`                  | Initial delay seconds for startupProbe                                                                                                                           | `5`              |
-| `startupProbe.periodSeconds`                        | Period seconds for startupProbe                                                                                                                                  | `5`              |
-| `startupProbe.timeoutSeconds`                       | Timeout seconds for startupProbe                                                                                                                                 | `5`              |
-| `startupProbe.failureThreshold`                     | Failure threshold for startupProbe                                                                                                                               | `12`             |
-| `startupProbe.successThreshold`                     | Success threshold for startupProbe                                                                                                                               | `1`              |
-| `customLivenessProbe`                               | Custom livenessProbe that overrides the default one                                                                                                              | `{}`             |
-| `customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                             | `{}`             |
-| `customStartupProbe`                                | Custom startupProbe that overrides the default one                                                                                                               | `{}`             |
-| `lifecycleHooks`                                    | Lifecycle hooks for the controller container                                                                                                                     | `{}`             |
-| `extraVolumes`                                      | Extra volumes for the controller pod                                                                                                                             | `[]`             |
-| `extraVolumeMounts`                                 | Extra volume mounts for the controller container                                                                                                                 | `[]`             |
-| `sidecars`                                          | Extra sidecar containers for the controller pod                                                                                                                  | `[]`             |
-| `initContainers`                                    | Extra init containers for the controller pod                                                                                                                     | `[]`             |
-| `pdb.create`                                        | Create a PodDisruptionBudget. Only meaningful with replicaCount > 1                                                                                              | `true`           |
-| `pdb.minAvailable`                                  | Minimum number/percentage of pods that must remain available                                                                                                     | `""`             |
-| `pdb.maxUnavailable`                                | Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both this and `pdb.minAvailable` are empty                                    | `""`             |
-
-Specify each parameter using the `--set key=value[,key=value]` argument to `helm install`. For example,
-
-```console
-helm install my-release --set webhook.certificate.certManager.enabled=true oci://REGISTRY_NAME/REPOSITORY_NAME/daemonclaim
-```
-
-Alternatively, a YAML file that specifies the values for the parameters can be provided while installing the chart. For example,
-
-```console
-helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/daemonclaim
-```
+| Name                                                | Description                                                                                                                                                                                                       | Value            |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `containerPorts.webhook`                            | Port the webhook server listens on                                                                                                                                                                                | `9443`           |
+| `containerPorts.health`                             | Port the health probes are served on                                                                                                                                                                              | `8081`           |
+| `containerPorts.metrics`                            | Port the metrics are served on                                                                                                                                                                                    | `8080`           |
+| `updateStrategy.type`                               | Deployment strategy type                                                                                                                                                                                          | `RollingUpdate`  |
+| `updateStrategy.rollingUpdate`                      | Deployment rolling update configuration parameters                                                                                                                                                                | `{}`             |
+| `revisionHistoryLimit`                              | Number of old ReplicaSets to retain                                                                                                                                                                               | `10`             |
+| `podLabels`                                         | Extra labels for controller pods                                                                                                                                                                                  | `{}`             |
+| `podAnnotations`                                    | Annotations for controller pods                                                                                                                                                                                   | `{}`             |
+| `automountServiceAccountToken`                      | Mount the ServiceAccount token in the pod. The controller talks to the API server, so it needs one                                                                                                                | `true`           |
+| `hostAliases`                                       | Deployment pod host aliases                                                                                                                                                                                       | `[]`             |
+| `priorityClassName`                                 | Priority class for the controller pods. The webhook sits in the admission path of every opted-in DaemonSet, so it should not be the first thing evicted                                                           | `""`             |
+| `schedulerName`                                     | Name of the Kubernetes scheduler to use                                                                                                                                                                           | `""`             |
+| `topologySpreadConstraints`                         | Topology spread constraints for the controller pods                                                                                                                                                               | `[]`             |
+| `podAffinityPreset`                                 | Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                               | `""`             |
+| `podAntiAffinityPreset`                             | Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                          | `soft`           |
+| `nodeAffinityPreset.type`                           | Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                         | `""`             |
+| `nodeAffinityPreset.key`                            | Node label key to match. Ignored if `affinity` is set                                                                                                                                                             | `""`             |
+| `nodeAffinityPreset.values`                         | Node label values to match. Ignored if `affinity` is set                                                                                                                                                          | `[]`             |
+| `affinity`                                          | Affinity for pod assignment. Evaluated as a template                                                                                                                                                              | `{}`             |
+| `nodeSelector`                                      | Node labels for pod assignment. Evaluated as a template                                                                                                                                                           | `{}`             |
+| `tolerations`                                       | Tolerations for pod assignment. Evaluated as a template                                                                                                                                                           | `[]`             |
+| `terminationGracePeriodSeconds`                     | Seconds the controller pod is given to stop                                                                                                                                                                       | `10`             |
+| `podSecurityContext.enabled`                        | Enable pod security context                                                                                                                                                                                       | `true`           |
+| `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                | `Always`         |
+| `podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                    | `[]`             |
+| `podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                       | `[]`             |
+| `podSecurityContext.fsGroup`                        | Group ID for the pod's volumes                                                                                                                                                                                    | `65532`          |
+| `containerSecurityContext.enabled`                  | Enable container security context                                                                                                                                                                                 | `true`           |
+| `containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                  | `{}`             |
+| `containerSecurityContext.runAsUser`                | User ID for the container                                                                                                                                                                                         | `65532`          |
+| `containerSecurityContext.runAsGroup`               | Group ID for the container                                                                                                                                                                                        | `65532`          |
+| `containerSecurityContext.runAsNonRoot`             | Run container as non-root                                                                                                                                                                                         | `true`           |
+| `containerSecurityContext.privileged`               | Run container as privileged                                                                                                                                                                                       | `false`          |
+| `containerSecurityContext.readOnlyRootFilesystem`   | Mount the container root filesystem read-only                                                                                                                                                                     | `true`           |
+| `containerSecurityContext.allowPrivilegeEscalation` | Allow privilege escalation                                                                                                                                                                                        | `false`          |
+| `containerSecurityContext.capabilities.drop`        | Linux capabilities to drop                                                                                                                                                                                        | `["ALL"]`        |
+| `containerSecurityContext.seccompProfile.type`      | Seccomp profile type                                                                                                                                                                                              | `RuntimeDefault` |
+| `resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`           |
+| `resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                 | `{}`             |
+| `livenessProbe.enabled`                             | Enable livenessProbe                                                                                                                                                                                              | `true`           |
+| `livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                                                           | `10`             |
+| `livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                                                                  | `20`             |
+| `livenessProbe.timeoutSeconds`                      | Timeout seconds for livenessProbe                                                                                                                                                                                 | `5`              |
+| `livenessProbe.failureThreshold`                    | Failure threshold for livenessProbe                                                                                                                                                                               | `3`              |
+| `livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                                                                               | `1`              |
+| `readinessProbe.enabled`                            | Enable readinessProbe                                                                                                                                                                                             | `true`           |
+| `readinessProbe.initialDelaySeconds`                | Initial delay seconds for readinessProbe                                                                                                                                                                          | `5`              |
+| `readinessProbe.periodSeconds`                      | Period seconds for readinessProbe                                                                                                                                                                                 | `10`             |
+| `readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                                                                                | `5`              |
+| `readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                                                                              | `3`              |
+| `readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                                                                              | `1`              |
+| `startupProbe.enabled`                              | Enable startupProbe                                                                                                                                                                                               | `false`          |
+| `startupProbe.initialDelaySeconds`                  | Initial delay seconds for startupProbe                                                                                                                                                                            | `5`              |
+| `startupProbe.periodSeconds`                        | Period seconds for startupProbe                                                                                                                                                                                   | `5`              |
+| `startupProbe.timeoutSeconds`                       | Timeout seconds for startupProbe                                                                                                                                                                                  | `5`              |
+| `startupProbe.failureThreshold`                     | Failure threshold for startupProbe                                                                                                                                                                                | `12`             |
+| `startupProbe.successThreshold`                     | Success threshold for startupProbe                                                                                                                                                                                | `1`              |
+| `customLivenessProbe`                               | Custom livenessProbe that overrides the default one                                                                                                                                                               | `{}`             |
+| `customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                                                                              | `{}`             |
+| `customStartupProbe`                                | Custom startupProbe that overrides the default one                                                                                                                                                                | `{}`             |
+| `lifecycleHooks`                                    | Lifecycle hooks for the controller container                                                                                                                                                                      | `{}`             |
+| `extraVolumes`                                      | Extra volumes for the controller pod                                                                                                                                                                              | `[]`             |
+| `extraVolumeMounts`                                 | Extra volume mounts for the controller container                                                                                                                                                                  | `[]`             |
+| `sidecars`                                          | Extra sidecar containers for the controller pod                                                                                                                                                                   | `[]`             |
+| `initContainers`                                    | Extra init containers for the controller pod                                                                                                                                                                      | `[]`             |
+| `pdb.create`                                        | Create a PodDisruptionBudget. Only meaningful with replicaCount > 1                                                                                                                                               | `true`           |
+| `pdb.minAvailable`                                  | Minimum number/percentage of pods that must remain available                                                                                                                                                      | `""`             |
+| `pdb.maxUnavailable`                                | Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both this and `pdb.minAvailable` are empty                                                                                     | `""`             |
 
 ## Troubleshooting
 
-### Opted-in pods stay Pending on a claim named after the placeholder
+### Pods are not created
 
-The pod was admitted without the webhook rewriting it. Either the webhook was unreachable while `webhook.failurePolicy` was `Ignore`, or no `DaemonClaim` referenced the DaemonSet at the time. The controller deletes such pods once a DaemonClaim exists; if they persist, check `daemonclaim_webhook_rewrites_total{result="passthrough"}` and the controller logs for the reason.
+查看 DaemonSet 的事件。出现 `failed calling webhook` 时，检查控制器是否在运行、证书是否有效：
 
-### Claims never bind
+```console
+kubectl describe daemonset NAME
+kubectl logs --namespace daemonclaim-system deployment/daemonclaim
+```
 
-The StorageClass must have `volumeBindingMode: WaitForFirstConsumer`. With `Immediate`, the volume is provisioned on an arbitrary node while the pod is pinned to another and never schedules. The validating webhook rejects DaemonClaims that name such a StorageClass; a default StorageClass is only warned about.
+### Pods stay in Pending with the placeholder name
+
+Pod 没有经过 webhook，或者当时还没有对应的 DaemonClaim。确认 Pod 模板有 `daemonclaim.fivetime.io/enabled: "true"` 标签，并且 DaemonClaim 和 DaemonSet 在同一个命名空间。
+
+### The claims are not bound
+
+StorageClass 必须是 `volumeBindingMode: WaitForFirstConsumer`。DaemonClaim 写明了其他类型的 StorageClass 时会被拒绝；使用默认的 StorageClass 时只会警告。
 
 ### A claim was not deleted after a node left
 
-Under `whenUnscheduled: Delete`, both gates must open: the grace period (`unscheduledGracePeriod`, default 30m) has passed **and** the node no longer matches the DaemonSet's `nodeSelector` and node affinity, or the Node object is gone. A node that is merely tainted or `NotReady` keeps its claim on purpose. `kubectl describe daemonclaim` shows the decisions as events.
+`whenUnscheduled: Delete` 要同时满足两个条件：超过宽限期，并且节点已经不符合 DaemonSet 的选择条件或已被删除。原因可以在事件里看到：
 
-Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
+```console
+kubectl describe daemonclaim NAME
+```
+
+## Upgrading
+
+Helm 只在第一次安装时创建 CRD，升级时不会更新。新版本的 CRD 有变化时，要先手动更新：
+
+```console
+helm show crds oci://REGISTRY_NAME/REPOSITORY_NAME/daemonclaim | kubectl apply --server-side --force-conflicts -f -
+```
+
+### To 0.2.0
+
+可以直接升级，CRD 没有变化。以下参数改了名字，**旧名字不再生效，也不会报错**：
+
+| 旧名字 | 新名字 |
+| --- | --- |
+| `webhook.port` | `containerPorts.webhook` |
+| `metrics.port` | `containerPorts.metrics` |
+
+其他变化：
+
+- 增加了 NetworkPolicy，默认启用。
+- `existingSecret` 读不到 CA 时，安装会报错；以前会部署出不能工作的 webhook。
+- `logLevel` 只能是 `debug`、`info` 或 `error`，其他值会报错；以前会被忽略。
+- 使用其他镜像时，需要设置 `global.security.allowInsecureImages=true`。
 
 ## License
 
 Copyright &copy; 2026 Broadcom. The term "Broadcom" refers to Broadcom Inc. and/or its subsidiaries.
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at
 
 <http://www.apache.org/licenses/LICENSE-2.0>
 
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.

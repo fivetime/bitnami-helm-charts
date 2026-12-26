@@ -40,7 +40,7 @@ Name of the Secret holding the webhook serving certificate
 */}}
 {{- define "daemonclaim.webhook.secretName" -}}
 {{- if .Values.webhook.certificate.existingSecret -}}
-{{- .Values.webhook.certificate.existingSecret -}}
+{{- tpl .Values.webhook.certificate.existingSecret . -}}
 {{- else -}}
 {{- printf "%s-webhook-tls" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
@@ -65,6 +65,20 @@ true
 {{- end -}}
 
 {{/*
+CA, Base64 encoded, of the certificate in the existing Secret. Empty when there is none
+*/}}
+{{- define "daemonclaim.webhook.existingCABundle" -}}
+{{- if .Values.webhook.certificate.caBundle -}}
+{{- .Values.webhook.certificate.caBundle | b64enc -}}
+{{- else -}}
+{{- $secret := lookup "v1" "Secret" (include "common.names.namespace" .) (include "daemonclaim.webhook.secretName" .) -}}
+{{- if and $secret $secret.data -}}
+{{- index $secret.data "ca.crt" | default "" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Name of the cert-manager Certificate
 */}}
 {{- define "daemonclaim.webhook.certificateName" -}}
@@ -75,11 +89,11 @@ Name of the cert-manager Certificate
 Arguments for the controller binary
 */}}
 {{- define "daemonclaim.args" -}}
-- --health-probe-bind-address=:8081
-- --webhook-port={{ .Values.webhook.port }}
+- --health-probe-bind-address=:{{ .Values.containerPorts.health }}
+- --webhook-port={{ .Values.containerPorts.webhook }}
 - --webhook-cert-path=/certs
 {{- if .Values.metrics.enabled }}
-- --metrics-bind-address=:{{ .Values.metrics.port }}
+- --metrics-bind-address=:{{ .Values.containerPorts.metrics }}
 - --metrics-secure=false
 {{- else }}
 - --metrics-bind-address=0
@@ -87,9 +101,7 @@ Arguments for the controller binary
 {{- if .Values.leaderElection }}
 - --leader-elect
 {{- end }}
-{{- if eq .Values.logLevel "debug" }}
-- --zap-log-level=debug
-{{- end }}
+- --zap-log-level={{ .Values.logLevel }}
 {{- range .Values.extraArgs }}
 - {{ . | quote }}
 {{- end }}
@@ -103,6 +115,7 @@ Compile all warnings into a single message.
 {{- $messages = append $messages (include "daemonclaim.validateValues.replicas" .) -}}
 {{- $messages = append $messages (include "daemonclaim.validateValues.certificate" .) -}}
 {{- $messages = append $messages (include "daemonclaim.validateValues.failurePolicy" .) -}}
+{{- $messages = append $messages (include "daemonclaim.validateValues.logLevel" .) -}}
 {{- $messages = without $messages "" -}}
 {{- $message := join "\n" $messages -}}
 {{- if $message -}}
@@ -123,6 +136,11 @@ daemonclaim: replicaCount
 daemonclaim: webhook.certificate
     Both webhook.certificate.existingSecret and webhook.certificate.certManager.enabled are set.
     Pick one: the Secret you already have, or let cert-manager issue one.
+{{- else if and .Values.webhook.certificate.existingSecret (not (include "daemonclaim.webhook.existingCABundle" .)) -}}
+daemonclaim: webhook.certificate.existingSecret
+    No CA for the API server to trust: Secret {{ include "daemonclaim.webhook.secretName" . }} does not exist in
+    namespace {{ include "common.names.namespace" . }}, has no ca.crt, or cannot be read while rendering.
+    Without it every webhook call fails. Fix the Secret or set webhook.certificate.caBundle.
 {{- end -}}
 {{- end -}}
 
@@ -130,6 +148,13 @@ daemonclaim: webhook.certificate
 {{- if not (has .Values.webhook.failurePolicy (list "Fail" "Ignore")) -}}
 daemonclaim: webhook.failurePolicy
     Must be Fail or Ignore, got {{ .Values.webhook.failurePolicy | quote }}.
+{{- end -}}
+{{- end -}}
+
+{{- define "daemonclaim.validateValues.logLevel" -}}
+{{- if not (has .Values.logLevel (list "debug" "info" "error")) -}}
+daemonclaim: logLevel
+    Must be debug, info or error, got {{ .Values.logLevel | quote }}.
 {{- end -}}
 {{- end -}}
 

@@ -10,6 +10,7 @@ metadata:
   name: {{ include "common.names.fullname" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: controller
   {{- if .Values.commonAnnotations }}
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
@@ -25,14 +26,11 @@ spec:
   template:
     metadata:
       labels: {{- include "common.labels.standard" ( dict "customLabels" $podLabels "context" $ ) | nindent 8 }}
+        {{- /* Not in the selector, which cannot change on upgrade */}}
+        app.kubernetes.io/component: controller
       {{- if or .Values.podAnnotations .Values.commonAnnotations }}
-      annotations:
-        {{- if .Values.commonAnnotations }}
-        {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 8 }}
-        {{- end }}
-        {{- if .Values.podAnnotations }}
-        {{- include "common.tplvalues.render" (dict "value" .Values.podAnnotations "context" $) | nindent 8 }}
-        {{- end }}
+      {{- $podAnnotations := include "common.tplvalues.merge" ( dict "values" ( list .Values.podAnnotations .Values.commonAnnotations ) "context" . ) }}
+      annotations: {{- include "common.tplvalues.render" ( dict "value" $podAnnotations "context" $) | nindent 8 }}
       {{- end }}
     spec:
       {{- include "daemonclaim.imagePullSecrets" . | nindent 6 }}
@@ -106,14 +104,14 @@ spec:
           {{- end }}
           ports:
             - name: webhook
-              containerPort: {{ .Values.webhook.port }}
+              containerPort: {{ .Values.containerPorts.webhook }}
               protocol: TCP
             - name: health
-              containerPort: 8081
+              containerPort: {{ .Values.containerPorts.health }}
               protocol: TCP
             {{- if .Values.metrics.enabled }}
             - name: metrics
-              containerPort: {{ .Values.metrics.port }}
+              containerPort: {{ .Values.containerPorts.metrics }}
               protocol: TCP
             {{- end }}
           {{- if .Values.resources }}

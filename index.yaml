@@ -4197,6 +4197,46 @@ entries:
     version: 1.0.0
   juicefs-operator:
   - annotations:
+      images: |
+        - name: csi-dashboard
+          image: docker.io/juicedata/csi-dashboard:v0.32.5
+        - name: juicefs-operator
+          image: docker.io/juicedata/juicefs-operator:v0.10.1
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 0.10.1
+    created: "2026-12-26T11:31:46.398542223Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: JuiceFS Operator runs data synchronization, distributed caches and
+      cache warm-ups of JuiceFS volumes on Kubernetes, described by custom resources.
+    digest: caff7f0a444b44840c3da06f7339608b1f28ac1dcf2310c9408683c81d6afaa8
+    home: https://github.com/juicedata/juicefs-operator
+    icon: https://s.juicefs.com/static/jfs/logo.svg
+    keywords:
+    - juicefs
+    - operator
+    - sync
+    - cache
+    - storage
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: juicefs-operator
+    sources:
+    - https://github.com/juicedata/juicefs-operator
+    - https://github.com/juicedata/juicefs-csi-driver
+    - https://github.com/bitnami/charts/tree/main/bitnami/juicefs-operator
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/juicefs-operator-2.0.0/juicefs-operator-2.0.0.tgz
+    version: 2.0.0
+  - annotations:
       category: Storage
       licenses: Apache-2.0
     apiVersion: v2
@@ -9793,4 +9833,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-26T10:42:28.68246138Z"
+generated: "2026-12-26T11:31:46.398798561Z"

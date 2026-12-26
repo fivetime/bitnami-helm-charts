@@ -19,17 +19,30 @@ spec:
   selector:
     matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" .) | nindent 6 }}
       app.kubernetes.io/component: controller-manager
+  {{- if .Values.minReadySeconds }}
+  minReadySeconds: {{ .Values.minReadySeconds }}
+  {{- end }}
+  {{- if .Values.updateStrategy }}
+  strategy: {{- toYaml .Values.updateStrategy | nindent 4 }}
+  {{- end }}
   template:
     metadata:
       labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" .) | nindent 8 }}
         app.kubernetes.io/component: controller-manager
-      {{- if .Values.podAnnotations }}
-      annotations: {{- include "common.tplvalues.render" (dict "value" .Values.podAnnotations "context" .) | nindent 8 }}
+      {{- $podAnnotations := include "common.tplvalues.merge" (dict "values" (list .Values.podAnnotations .Values.commonAnnotations) "context" .) | fromYaml }}
+      {{- if $podAnnotations }}
+      annotations: {{- toYaml $podAnnotations | nindent 8 }}
       {{- end }}
     spec:
       {{- include "juicefs-operator.imagePullSecrets" . | nindent 6 }}
       serviceAccountName: {{ include "juicefs-operator.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- if .Values.runtimeClassName }}
+      runtimeClassName: {{ .Values.runtimeClassName | quote }}
+      {{- end }}
+      {{- if .Values.schedulerName }}
+      schedulerName: {{ .Values.schedulerName | quote }}
+      {{- end }}
       {{- if .Values.affinity }}
       affinity: {{- include "common.tplvalues.render" (dict "value" .Values.affinity "context" .) | nindent 8 }}
       {{- else }}
@@ -50,8 +63,17 @@ spec:
       {{- if .Values.priorityClassName }}
       priorityClassName: {{ .Values.priorityClassName | quote }}
       {{- end }}
+      {{- if .Values.hostAliases }}
+      hostAliases: {{- include "common.tplvalues.render" (dict "value" .Values.hostAliases "context" .) | nindent 8 }}
+      {{- end }}
       {{- if .Values.podSecurityContext.enabled }}
       securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.podSecurityContext "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- end }}
+      {{- if .Values.initContainers }}
+      initContainers: {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" .) | nindent 8 }}
       {{- end }}
       containers:
         - name: manager
@@ -62,73 +84,87 @@ spec:
           {{- end }}
           {{- if .Values.command }}
           command: {{- include "common.tplvalues.render" (dict "value" .Values.command "context" .) | nindent 12 }}
-          {{- else if (semverCompare ">=0.7.0" .Values.image.tag) }}
-          command: ["/juicefs-operator", "controller"]
-          {{- else }}
-          command: ["./manager", "controller"]
           {{- end }}
-          args:
-            {{- if .Values.metrics.enabled }}
-            - --metrics-bind-address=:{{ .Values.metrics.port }}
-            - --metrics-secure={{ .Values.metrics.secure }}
-            {{- end }}
-            {{- if and (semverCompare ">=0.8.0" .Values.image.tag) .Values.pprof.enabled }}
-            - --pprof-bind-address=:{{ .Values.pprof.port }}
-            {{- end }}
-            - --health-probe-bind-address=:8081
-            - --zap-log-level={{ .Values.logLevel }}
-            - --zap-encoder={{ .Values.logEncoder }}
-            {{- if semverCompare ">0.4.1" .Values.image.tag }}
-            - --max-sync-concurrent-reconciles={{ .Values.options.maxSyncConcurrentReconciles }}
-            - --k8s-client-qps={{ .Values.options.k8sClientQPS }}
-            - --k8s-client-burst={{ .Values.options.k8sClientBurst }}
-            {{- end }}
-            {{- if semverCompare ">0.6.4" .Values.image.tag }}
-            - --max-warmup-concurrent-reconciles={{ .Values.options.maxWarmupConcurrentReconciles }}
-            - --max-cg-concurrent-reconciles={{ .Values.options.maxCgConcurrentReconciles }}
-            - --update-warmup-stats-interval={{ .Values.options.updateWarmupStatsInterval }}
-            {{- end }}
-            {{- if .Values.leaderElection.enabled }}
-            - --leader-elect
-            {{- end }}
-            {{- if semverCompare ">=0.7.0" .Values.image.tag }}
-            {{- range $ns := splitList "," .Values.options.watchNamespaces }}
-            {{- if $ns }}
-            - --watch-namespaces={{ trim $ns }}
-            {{- end }}
-            {{- end }}
-            {{- end }}
-            {{- range .Values.extraArgs }}
-            - {{ . }}
-            {{- end }}
+          {{- if .Values.args }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.args "context" .) | nindent 12 }}
+          {{- else if not .Values.command }}
+          args: {{- include "juicefs-operator.args" . | nindent 12 }}
+          {{- end }}
           env:
             - name: OPERATOR_POD_NAME
               valueFrom:
                 fieldRef:
-                  apiVersion: v1
                   fieldPath: metadata.name
             - name: OPERATOR_POD_NAMESPACE
               valueFrom:
                 fieldRef:
-                  apiVersion: v1
                   fieldPath: metadata.namespace
             {{- if .Values.extraEnvVars }}
             {{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" .) | nindent 12 }}
             {{- end }}
-          {{- if .Values.metrics.enabled }}
+          {{- if or .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
+          envFrom:
+            {{- if .Values.extraEnvVarsCM }}
+            - configMapRef:
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsCM "context" .) }}
+            {{- end }}
+            {{- if .Values.extraEnvVarsSecret }}
+            - secretRef:
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsSecret "context" .) }}
+            {{- end }}
+          {{- end }}
           ports:
+            {{- if .Values.metrics.enabled }}
             - name: metrics
-              containerPort: {{ .Values.metrics.port }}
+              containerPort: {{ .Values.containerPorts.metrics }}
               protocol: TCP
+            {{- end }}
+            - name: health
+              containerPort: {{ .Values.containerPorts.health }}
+              protocol: TCP
+            {{- if .Values.pprof.enabled }}
+            - name: pprof
+              containerPort: {{ .Values.containerPorts.pprof }}
+              protocol: TCP
+            {{- end }}
+          {{- if .Values.customLivenessProbe }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customLivenessProbe "context" .) | nindent 12 }}
+          {{- else if .Values.livenessProbe.enabled }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.livenessProbe "enabled") "context" .) | nindent 12 }}
+            httpGet:
+              path: /healthz
+              port: health
           {{- end }}
-          {{- if .Values.livenessProbe }}
-          livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.livenessProbe "context" .) | nindent 12 }}
+          {{- if .Values.customReadinessProbe }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customReadinessProbe "context" .) | nindent 12 }}
+          {{- else if .Values.readinessProbe.enabled }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.readinessProbe "enabled") "context" .) | nindent 12 }}
+            httpGet:
+              path: /readyz
+              port: health
           {{- end }}
-          {{- if .Values.readinessProbe }}
-          readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.readinessProbe "context" .) | nindent 12 }}
+          {{- if .Values.customStartupProbe }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customStartupProbe "context" .) | nindent 12 }}
+          {{- else if .Values.startupProbe.enabled }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.startupProbe "enabled") "context" .) | nindent 12 }}
+            httpGet:
+              path: /healthz
+              port: health
+          {{- end }}
+          {{- if .Values.lifecycleHooks }}
+          lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.lifecycleHooks "context" .) | nindent 12 }}
           {{- end }}
           {{- if .Values.resources }}
           resources: {{- toYaml .Values.resources | nindent 12 }}
           {{- else if ne .Values.resourcesPreset "none" }}
           resources: {{- include "common.resources.preset" (dict "type" .Values.resourcesPreset) | nindent 12 }}
           {{- end }}
+          {{- if .Values.extraVolumeMounts }}
+          volumeMounts: {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" .) | nindent 12 }}
+          {{- end }}
+        {{- if .Values.sidecars }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.sidecars "context" .) | nindent 8 }}
+        {{- end }}
+      {{- if .Values.extraVolumes }}
+      volumes: {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" .) | nindent 8 }}
+      {{- end }}

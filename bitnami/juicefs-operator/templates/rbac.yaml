@@ -4,40 +4,23 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- if .Values.rbac.create }}
-{{- /*
-  Rules are reproduced faithfully from the upstream juicefs-operator chart:
-  the controller cannot function without exactly these permissions. Only the
-  naming/labels are adapted to the Bitnami framework.
-*/}}
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: ClusterRole
 metadata:
-  name: {{ include "common.names.fullname" . }}-leader-election
-  namespace: {{ include "common.names.namespace" . | quote }}
+  name: {{ include "common.names.fullname.namespace" . }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: controller-manager
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" .) | nindent 4 }}
+  {{- end }}
+# Mirrors config/rbac/role.yaml of the operator
 rules:
-  - apiGroups: [""]
-    resources: [configmaps]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [coordination.k8s.io]
-    resources: [leases]
-    verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [""]
     resources: [events]
     verbs: [create, patch]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: {{ include "common.names.fullname" . }}-manager
-  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
-rules:
   - apiGroups: [""]
     resources: [nodes]
     verbs: [get, list, watch]
-  - apiGroups: [""]
-    resources: [events]
-    verbs: [create, patch]
   - apiGroups: [""]
     resources: [persistentvolumeclaims, secrets]
     verbs: [create, delete, get, list, update, watch]
@@ -55,7 +38,7 @@ rules:
     verbs: [create, delete, get, list, update, watch]
   - apiGroups: [batch]
     resources: [jobs]
-    verbs: [create, delete, get, list, update, watch]
+    verbs: [create, delete, get, list, watch]
   - apiGroups: [juicefs.io]
     resources: [cachegroups, cronsyncs, syncs, warmups]
     verbs: [create, delete, get, list, patch, update, watch]
@@ -65,61 +48,89 @@ rules:
   - apiGroups: [juicefs.io]
     resources: [cachegroups/status, cronsyncs/status, syncs/status, warmups/status]
     verbs: [get, patch, update]
-  {{- if .Values.dashboard.enabled }}
-  # csi-dashboard (shares the operator ServiceAccount); mirrors the dashboard ClusterRole shipped
-  # with juicefs-csi-driver v0.32.5 deploy/k8s.yaml, minus what the operator rules above already grant
-  - apiGroups: [""]
-    resources: [persistentvolumes, persistentvolumeclaims, persistentvolumeclaims/status]
-    verbs: [get, list, watch]
-  - apiGroups: [""]
-    resources: [pods]
-    verbs: [update]
-  - apiGroups: [""]
-    resources: [nodes]
-    verbs: [patch, update]
-  - apiGroups: [""]
-    resources: [nodes/proxy]
-    verbs: ["*"]
-  - apiGroups: [""]
-    resources: [events]
-    verbs: [get, list, watch, update]
-  - apiGroups: [""]
-    resources: [configmaps]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [storage.k8s.io]
-    resources: [storageclasses]
-    verbs: [get, list, watch]
-  - apiGroups: [coordination.k8s.io]
-    resources: [leases]
-    verbs: [get, list, watch, create, update, delete]
+  {{- if and .Values.metrics.enabled .Values.metrics.secure }}
+  # Check who reads the metrics
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+  {{- end }}
+  {{- if .Values.rbac.rules }}
+  {{- include "common.tplvalues.render" (dict "value" .Values.rbac.rules "context" .) | nindent 2 }}
   {{- end }}
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: {{ include "common.names.fullname" . }}-leader-election
-  namespace: {{ include "common.names.namespace" . | quote }}
-  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: {{ include "common.names.fullname" . }}-leader-election
-subjects:
-  - kind: ServiceAccount
-    name: {{ include "juicefs-operator.serviceAccountName" . }}
-    namespace: {{ include "common.names.namespace" . | quote }}
----
-apiVersion: rbac.authorization.k8s.io/v1
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "common.names.fullname" . }}-manager
+  name: {{ include "common.names.fullname.namespace" . }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: controller-manager
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" .) | nindent 4 }}
+  {{- end }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "common.names.fullname" . }}-manager
+  name: {{ include "common.names.fullname.namespace" . }}
 subjects:
   - kind: ServiceAccount
     name: {{ include "juicefs-operator.serviceAccountName" . }}
     namespace: {{ include "common.names.namespace" . | quote }}
+{{- if .Values.leaderElection.enabled }}
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: Role
+metadata:
+  name: {{ printf "%s-leader-election" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: controller-manager
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" .) | nindent 4 }}
+  {{- end }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: RoleBinding
+metadata:
+  name: {{ printf "%s-leader-election" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: controller-manager
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" .) | nindent 4 }}
+  {{- end }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ printf "%s-leader-election" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "juicefs-operator.serviceAccountName" . }}
+    namespace: {{ include "common.names.namespace" . | quote }}
+{{- end }}
+{{- if and .Values.metrics.enabled .Values.metrics.secure }}
+---
+# Bind it to the service account of Prometheus
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: ClusterRole
+metadata:
+  name: {{ printf "%s-metrics-reader" (include "common.names.fullname.namespace" .) }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: metrics
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" .) | nindent 4 }}
+  {{- end }}
+rules:
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
+{{- end }}
 {{- end }}

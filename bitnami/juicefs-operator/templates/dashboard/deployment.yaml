@@ -1,0 +1,175 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.dashboard.enabled }}
+apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
+kind: Deployment
+metadata:
+  name: {{ include "juicefs-operator.dashboard.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: dashboard
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" .) | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ .Values.dashboard.replicaCount }}
+  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.dashboard.podLabels .Values.commonLabels) "context" .) }}
+  selector:
+    matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" .) | nindent 6 }}
+      app.kubernetes.io/component: dashboard
+  {{- if .Values.dashboard.minReadySeconds }}
+  minReadySeconds: {{ .Values.dashboard.minReadySeconds }}
+  {{- end }}
+  {{- if .Values.dashboard.updateStrategy }}
+  strategy: {{- toYaml .Values.dashboard.updateStrategy | nindent 4 }}
+  {{- end }}
+  template:
+    metadata:
+      labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" .) | nindent 8 }}
+        app.kubernetes.io/component: dashboard
+      {{- $podAnnotations := include "common.tplvalues.merge" (dict "values" (list .Values.dashboard.podAnnotations .Values.commonAnnotations) "context" .) | fromYaml }}
+      {{- if and .Values.dashboard.auth.enabled (not .Values.dashboard.auth.existingSecret) }}
+      {{- $_ := set $podAnnotations "checksum/credentials-secret" (include (print $.Template.BasePath "/dashboard/secret.yaml") . | sha256sum) }}
+      {{- end }}
+      {{- if $podAnnotations }}
+      annotations: {{- toYaml $podAnnotations | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "juicefs-operator.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "juicefs-operator.dashboard.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.dashboard.automountServiceAccountToken }}
+      {{- if .Values.dashboard.runtimeClassName }}
+      runtimeClassName: {{ .Values.dashboard.runtimeClassName | quote }}
+      {{- end }}
+      {{- if .Values.dashboard.schedulerName }}
+      schedulerName: {{ .Values.dashboard.schedulerName | quote }}
+      {{- end }}
+      {{- if .Values.dashboard.affinity }}
+      affinity: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.affinity "context" .) | nindent 8 }}
+      {{- else }}
+      affinity:
+        podAffinity: {{- include "common.affinities.pods" (dict "type" .Values.dashboard.podAffinityPreset "component" "dashboard" "customLabels" $podLabels "context" .) | nindent 10 }}
+        podAntiAffinity: {{- include "common.affinities.pods" (dict "type" .Values.dashboard.podAntiAffinityPreset "component" "dashboard" "customLabels" $podLabels "context" .) | nindent 10 }}
+        nodeAffinity: {{- include "common.affinities.nodes" (dict "type" .Values.dashboard.nodeAffinityPreset.type "key" .Values.dashboard.nodeAffinityPreset.key "values" .Values.dashboard.nodeAffinityPreset.values) | nindent 10 }}
+      {{- end }}
+      {{- if .Values.dashboard.nodeSelector }}
+      nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.nodeSelector "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.dashboard.tolerations }}
+      tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.tolerations "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.dashboard.topologySpreadConstraints }}
+      topologySpreadConstraints: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.topologySpreadConstraints "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.dashboard.priorityClassName }}
+      priorityClassName: {{ .Values.dashboard.priorityClassName | quote }}
+      {{- end }}
+      {{- if .Values.dashboard.hostAliases }}
+      hostAliases: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.hostAliases "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.dashboard.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.dashboard.podSecurityContext "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.dashboard.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ .Values.dashboard.terminationGracePeriodSeconds }}
+      {{- end }}
+      {{- if .Values.dashboard.initContainers }}
+      initContainers: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.initContainers "context" .) | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: dashboard
+          image: {{ include "juicefs-operator.dashboard.image" . }}
+          imagePullPolicy: {{ .Values.dashboard.image.pullPolicy | quote }}
+          {{- if .Values.dashboard.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.dashboard.containerSecurityContext "context" .) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.dashboard.command }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.command "context" .) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.dashboard.args }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.args "context" .) | nindent 12 }}
+          {{- else if not .Values.dashboard.command }}
+          args: {{- include "juicefs-operator.dashboard.args" . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: SYS_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # Image and service account of the jobs that upgrade the mount pods
+            - name: DASHBOARD_IMAGE
+              value: {{ include "juicefs-operator.dashboard.image" . | quote }}
+            - name: JUICEFS_CSI_DASHBOARD_SA
+              value: {{ include "juicefs-operator.dashboard.serviceAccountName" . | quote }}
+            {{- if .Values.dashboard.auth.enabled }}
+            - name: USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "juicefs-operator.dashboard.secretName" . }}
+                  key: {{ include "juicefs-operator.dashboard.usernameKey" . }}
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "juicefs-operator.dashboard.secretName" . }}
+                  key: {{ include "juicefs-operator.dashboard.passwordKey" . }}
+            {{- end }}
+            {{- if .Values.dashboard.extraEnvVars }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.extraEnvVars "context" .) | nindent 12 }}
+            {{- end }}
+          {{- if or .Values.dashboard.extraEnvVarsCM .Values.dashboard.extraEnvVarsSecret }}
+          envFrom:
+            {{- if .Values.dashboard.extraEnvVarsCM }}
+            - configMapRef:
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.dashboard.extraEnvVarsCM "context" .) }}
+            {{- end }}
+            {{- if .Values.dashboard.extraEnvVarsSecret }}
+            - secretRef:
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.dashboard.extraEnvVarsSecret "context" .) }}
+            {{- end }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.dashboard.containerPorts.http }}
+              protocol: TCP
+          {{- if .Values.dashboard.customLivenessProbe }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.customLivenessProbe "context" .) | nindent 12 }}
+          {{- else if .Values.dashboard.livenessProbe.enabled }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.dashboard.livenessProbe "enabled") "context" .) | nindent 12 }}
+            tcpSocket:
+              port: http
+          {{- end }}
+          {{- if .Values.dashboard.customReadinessProbe }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.customReadinessProbe "context" .) | nindent 12 }}
+          {{- else if .Values.dashboard.readinessProbe.enabled }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.dashboard.readinessProbe "enabled") "context" .) | nindent 12 }}
+            tcpSocket:
+              port: http
+          {{- end }}
+          {{- if .Values.dashboard.customStartupProbe }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.customStartupProbe "context" .) | nindent 12 }}
+          {{- else if .Values.dashboard.startupProbe.enabled }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.dashboard.startupProbe "enabled") "context" .) | nindent 12 }}
+            tcpSocket:
+              port: http
+          {{- end }}
+          {{- if .Values.dashboard.lifecycleHooks }}
+          lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.lifecycleHooks "context" .) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.dashboard.resources }}
+          resources: {{- toYaml .Values.dashboard.resources | nindent 12 }}
+          {{- else if ne .Values.dashboard.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.dashboard.resourcesPreset) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.dashboard.extraVolumeMounts }}
+          volumeMounts: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.extraVolumeMounts "context" .) | nindent 12 }}
+          {{- end }}
+        {{- if .Values.dashboard.sidecars }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.sidecars "context" .) | nindent 8 }}
+        {{- end }}
+      {{- if .Values.dashboard.extraVolumes }}
+      volumes: {{- include "common.tplvalues.render" (dict "value" .Values.dashboard.extraVolumes "context" .) | nindent 8 }}
+      {{- end }}
+{{- end }}

@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: APACHE-2.0
 
 ## @section Global parameters
+## Global Docker image parameters
+## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
+##
 
 ## @param global.imageRegistry Global Docker image registry
 ## @param global.imagePullSecrets Global Docker registry secret names as an array
@@ -14,19 +18,20 @@ global:
     allowInsecureImages: false
   compatibility:
     openshift:
-      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC. Possible values: auto, force, disabled
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
       ##
       adaptSecurityContext: auto
 
 ## @section Common parameters
+##
 
-## @param nameOverride String to partially override common.names.fullname
+## @param nameOverride String to partially override common.names.fullname template (will maintain the release name)
 ##
 nameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
 ##
 namespaceOverride: ""
-## @param fullnameOverride String to fully override common.names.fullname
+## @param fullnameOverride String to fully override common.names.fullname template
 ##
 fullnameOverride: ""
 ## @param commonLabels Labels to add to all deployed objects
@@ -35,9 +40,6 @@ commonLabels: {}
 ## @param commonAnnotations Annotations to add to all deployed objects
 ##
 commonAnnotations: {}
-## @param clusterDomain Default Kubernetes cluster domain
-##
-clusterDomain: cluster.local
 ## @param extraDeploy Array of extra objects to deploy with the release
 ##
 extraDeploy: []
@@ -45,91 +47,134 @@ extraDeploy: []
 ##
 kubeVersion: ""
 
-## @section Operator (controller-manager) image parameters
+## @section JuiceFS Operator parameters
+##
 
+## JuiceFS Operator image
+## ref: https://hub.docker.com/r/juicedata/juicefs-operator/tags
 ## @param image.registry [default: REGISTRY_NAME] Operator image registry
 ## @param image.repository [default: REPOSITORY_NAME] Operator image repository
-## @param image.tag Operator image tag
-## @param image.digest Operator image digest in the way sha256:aa....
-## @param image.pullPolicy Image pull policy
-## @param image.pullSecrets Specify docker-registry secret names as an array
+## @param image.tag Operator image tag (immutable tags are recommended)
+## @param image.digest Operator image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param image.pullPolicy Operator image pull policy
+## @param image.pullSecrets Operator image pull secrets
 ##
 image:
   registry: docker.io
   repository: juicedata/juicefs-operator
   tag: v0.10.1
   digest: ""
+  ## Specify a imagePullPolicy
+  ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
+  ##
   pullPolicy: IfNotPresent
+  ## Optionally specify an array of imagePullSecrets.
+  ## Secrets must be manually created in the namespace.
+  ## e.g:
+  ## pullSecrets:
+  ##   - myRegistryKeySecretName
+  ##
   pullSecrets: []
-
-## @section Operator deployment parameters
-
-## @param replicaCount Number of operator replicas. With leaderElection, extras stand by for failover
+## @param replicaCount Number of operator replicas. Only the leader works, the others take over when it fails
 ##
 replicaCount: 2
-## @param logLevel Log verbosity: debug, info, error, or a positive integer for custom debug levels
-##
-logLevel: info
-## @param logEncoder Log encoding: json or console
-##
-logEncoder: console
-## @param leaderElection.enabled Enable leader election so only one replica is active at a time
+## @param leaderElection.enabled Enable leader election. Required with more than one replica
 ##
 leaderElection:
   enabled: true
-
-## Controller options (only effective on operator image tag > v0.4.1 / > v0.6.4 as noted upstream)
-## @param options.maxSyncConcurrentReconciles Max concurrent reconciles for sync controller
-## @param options.maxWarmupConcurrentReconciles Max concurrent reconciles for warmup controller
-## @param options.maxCgConcurrentReconciles Max concurrent reconciles for cache group controller
-## @param options.updateWarmupStatsInterval Interval to update warmup stats
-## @param options.k8sClientQPS Max QPS to the API server from this client
-## @param options.k8sClientBurst Max burst for throttle
-## @param options.watchNamespaces Comma-separated namespaces to watch (empty = all). Requires image tag >= v0.7.0
+## @param logLevel Log level. Allowed values: `debug`, `info`, `error`, or a number greater than 0 for more details
 ##
-options:
-  maxSyncConcurrentReconciles: 10
-  maxWarmupConcurrentReconciles: 10
-  maxCgConcurrentReconciles: 10
-  updateWarmupStatsInterval: 5s
-  k8sClientQPS: 30
-  k8sClientBurst: 20
-  watchNamespaces: ""
-
-## @param extraArgs Additional raw arguments for the controller-manager
+logLevel: info
+## @param logEncoder Log format. Allowed values: `console`, `json`
 ##
-extraArgs: []
-## @param extraEnvVars Array of extra environment variables for the operator container
+logEncoder: console
+## @param watchNamespaces Namespaces to watch. All of them when empty
 ##
-extraEnvVars: []
-## @param command Override the operator container command
+watchNamespaces: []
+## @param maxSyncConcurrentReconciles Maximum number of Sync resources handled at the same time
+##
+maxSyncConcurrentReconciles: 10
+## @param maxWarmupConcurrentReconciles Maximum number of WarmUp resources handled at the same time
+##
+maxWarmupConcurrentReconciles: 10
+## @param maxCgConcurrentReconciles Maximum number of CacheGroup resources handled at the same time
+##
+maxCgConcurrentReconciles: 10
+## @param updateWarmupStatsInterval Interval to update the progress of the WarmUp resources
+##
+updateWarmupStatsInterval: 5s
+## @param cacheGroupRebalanceIdleRate Transfer rate in bytes per second below which a worker that joins or leaves a cache group counts as rebalanced
+##
+cacheGroupRebalanceIdleRate: 1048576
+## @param k8sClientQPS Maximum queries per second to the API server
+##
+k8sClientQPS: 30
+## @param k8sClientBurst Maximum burst of queries to the API server
+##
+k8sClientBurst: 20
+## @param pprof.enabled Enable the pprof endpoint. It is not opened in the NetworkPolicy
+##
+pprof:
+  enabled: false
+## @param command Override default container command (useful when using custom images)
 ##
 command: []
-## @param automountServiceAccountToken Mount Service Account token in the operator pod (required; the controller talks to the API server)
+## @param args Override default container args (useful when using custom images)
+##
+args: []
+## @param extraArgs Additional arguments for the operator, one per item, e.g. `--name=value`. Evaluated as a template
+##
+extraArgs: []
+## @param containerPorts.metrics Metrics container port
+## @param containerPorts.health Health probes container port
+## @param containerPorts.pprof pprof container port
+##
+containerPorts:
+  metrics: 8080
+  health: 8081
+  pprof: 6060
+
+## @param extraEnvVars Array of extra environment variables for the operator
+##
+extraEnvVars: []
+## @param extraEnvVarsCM Name of an existing ConfigMap with extra environment variables for the operator
+##
+extraEnvVarsCM: ""
+## @param extraEnvVarsSecret Name of an existing Secret with extra environment variables for the operator
+##
+extraEnvVarsSecret: ""
+
+## @param lifecycleHooks lifecycleHooks for the operator container
+##
+lifecycleHooks: {}
+## @param automountServiceAccountToken Mount Service Account token in pod
 ##
 automountServiceAccountToken: true
+## @param hostAliases Deployment pod host aliases
+##
+hostAliases: []
 ## @param podLabels Extra labels for operator pods
 ##
 podLabels: {}
 ## @param podAnnotations Annotations for operator pods
 ##
 podAnnotations: {}
-## @param podAffinityPreset Pod affinity preset. Allowed values: soft, hard
+## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: soft, hard
 ##
 podAffinityPreset: ""
-## @param podAntiAffinityPreset Pod anti-affinity preset to spread replicas. Allowed values: soft, hard
+## @param podAntiAffinityPreset Pod anti-affinity preset. Allowed values: soft, hard
 ##
 podAntiAffinityPreset: soft
 ## Node affinity preset
-## @param nodeAffinityPreset.type Node affinity preset type. Allowed values: soft, hard
-## @param nodeAffinityPreset.key Node label key to match
-## @param nodeAffinityPreset.values Node label values to match
+## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: soft, hard
+## @param nodeAffinityPreset.key Node label key to match. Ignored if `affinity` is set
+## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set
 ##
 nodeAffinityPreset:
   type: ""
   key: ""
   values: []
-## @param affinity Affinity for pod assignment (overrides the presets)
+## @param affinity Affinity for pod assignment. Overrides podAffinityPreset/podAntiAffinityPreset/nodeAffinityPreset
 ##
 affinity: {}
 ## @param nodeSelector Node labels for pod assignment
@@ -144,194 +189,672 @@ topologySpreadConstraints: []
 ## @param priorityClassName Operator pods priority class name
 ##
 priorityClassName: ""
-## @param podSecurityContext.enabled Enable pod Security Context
-## @param podSecurityContext.runAsNonRoot Force pods to run as non root
-## @param podSecurityContext.fsGroup Group ID for the pod
+## @param runtimeClassName Name of the runtime class of the operator pods
+##
+runtimeClassName: ""
+## @param schedulerName Name of the k8s scheduler (other than default)
+##
+schedulerName: ""
+## @param minReadySeconds Seconds a new pod has to be ready before it counts as available
+##
+minReadySeconds: 0
+## @param terminationGracePeriodSeconds Seconds the pod needs to terminate gracefully
+##
+terminationGracePeriodSeconds: ""
+## @param updateStrategy.type Operator deployment strategy type
+## @param updateStrategy.rollingUpdate Operator deployment rolling update configuration parameters
+##
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate: {}
+## @param podSecurityContext.enabled Enable Security Context of the operator pods
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
+## @param podSecurityContext.fsGroup Set the pod's Security Context fsGroup
 ##
 podSecurityContext:
   enabled: true
-  runAsNonRoot: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
   fsGroup: 1001
-## @param containerSecurityContext.enabled Enable container Security Context
-## @param containerSecurityContext.runAsUser User ID for the container
-## @param containerSecurityContext.runAsNonRoot Force the container to run as non root
-## @param containerSecurityContext.readOnlyRootFilesystem Mount the container root filesystem as read only
-## @param containerSecurityContext.allowPrivilegeEscalation Allow privilege escalation
-## @param containerSecurityContext.capabilities.drop Linux capabilities to drop
+## @param containerSecurityContext.enabled Enable Security Context of the operator container
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the container
+## @param containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+## @param containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+## @param containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+## @param containerSecurityContext.privileged Set the container's Security Context privileged
+## @param containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+## @param containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
+## @param containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
 ##
 containerSecurityContext:
   enabled: true
+  seLinuxOptions: {}
   runAsUser: 1001
+  runAsGroup: 1001
   runAsNonRoot: true
+  privileged: false
   readOnlyRootFilesystem: true
   allowPrivilegeEscalation: false
   capabilities:
     drop: ["ALL"]
-## @param resourcesPreset Set container resources according to one common preset. Ignored if resources is set
+  seccompProfile:
+    type: RuntimeDefault
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if resources is set
 ##
 resourcesPreset: small
-## @param resources Set container requests and limits for different resources
+## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
 ##
 resources: {}
-## @param livenessProbe Liveness probe configuration for the operator (health-probe on :8081)
+## @param livenessProbe.enabled Enable livenessProbe on the operator container
+## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+## @param livenessProbe.periodSeconds Period seconds for livenessProbe
+## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+## @param livenessProbe.failureThreshold Failure threshold for livenessProbe
+## @param livenessProbe.successThreshold Success threshold for livenessProbe
 ##
 livenessProbe:
-  httpGet:
-    path: /healthz
-    port: 8081
-  initialDelaySeconds: 15
-  periodSeconds: 20
-## @param readinessProbe Readiness probe configuration for the operator
+  enabled: true
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 6
+  successThreshold: 1
+## @param readinessProbe.enabled Enable readinessProbe on the operator container
+## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+## @param readinessProbe.periodSeconds Period seconds for readinessProbe
+## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+## @param readinessProbe.failureThreshold Failure threshold for readinessProbe
+## @param readinessProbe.successThreshold Success threshold for readinessProbe
 ##
 readinessProbe:
-  httpGet:
-    path: /readyz
-    port: 8081
+  enabled: true
   initialDelaySeconds: 5
   periodSeconds: 10
-
-## @section RBAC parameters
-
-## @param serviceAccount.create Create a ServiceAccount for the operator
-## @param serviceAccount.name Name of the ServiceAccount (generated when empty)
-## @param serviceAccount.annotations Additional annotations for the ServiceAccount
-## @param serviceAccount.automountServiceAccountToken Auto-mount the ServiceAccount token
+  timeoutSeconds: 5
+  failureThreshold: 6
+  successThreshold: 1
+## @param startupProbe.enabled Enable startupProbe on the operator container
+## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+## @param startupProbe.periodSeconds Period seconds for startupProbe
+## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
+## @param startupProbe.failureThreshold Failure threshold for startupProbe
+## @param startupProbe.successThreshold Success threshold for startupProbe
 ##
-serviceAccount:
-  create: true
-  name: ""
-  annotations: {}
-  automountServiceAccountToken: true
-## @param rbac.create Create the Role/ClusterRole and bindings the operator needs to function
-##
-rbac:
-  create: true
-
-## @section Metrics parameters
-
-metrics:
-  ## @param metrics.enabled Expose the controller-manager metrics endpoint
-  ##
-  enabled: true
-  ## @param metrics.port Metrics port
-  ##
-  port: 8080
-  ## @param metrics.secure Serve metrics over HTTPS
-  ##
-  secure: false
-  service:
-    ## @param metrics.service.type Metrics service type
-    ##
-    type: ClusterIP
-  serviceMonitor:
-    ## @param metrics.serviceMonitor.enabled Create a Prometheus Operator ServiceMonitor
-    ##
-    enabled: false
-    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor
-    ##
-    namespace: ""
-    ## @param metrics.serviceMonitor.interval Scrape interval
-    ##
-    interval: ""
-    ## @param metrics.serviceMonitor.scrapeTimeout Scrape timeout
-    ##
-    scrapeTimeout: ""
-    ## @param metrics.serviceMonitor.labels Extra labels for the ServiceMonitor
-    ##
-    labels: {}
-
-## @section pprof parameters
-
-pprof:
-  ## @param pprof.enabled Enable the pprof debug endpoint (requires image tag >= v0.8.0)
-  ##
+startupProbe:
   enabled: false
-  ## @param pprof.port pprof port
-  ##
-  port: 6060
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 30
+  successThreshold: 1
+## @param customLivenessProbe Custom livenessProbe that overrides the default one
+##
+customLivenessProbe: {}
+## @param customReadinessProbe Custom readinessProbe that overrides the default one
+##
+customReadinessProbe: {}
+## @param customStartupProbe Custom startupProbe that overrides the default one
+##
+customStartupProbe: {}
+## @param extraVolumes Optionally specify extra list of additional volumes for the operator pods
+##
+extraVolumes: []
+## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the operator container
+##
+extraVolumeMounts: []
+## @param initContainers Add additional init containers to the operator pod
+##
+initContainers: []
+## @param sidecars Add additional sidecar containers to the operator pod
+##
+sidecars: []
 
-## @section Other parameters
-
-## @param pdb.create Enable a PodDisruptionBudget so the active controller survives disruptions
-## @param pdb.minAvailable Minimum number/percentage of pods available
-## @param pdb.maxUnavailable Maximum number/percentage of pods unavailable (defaults to 1 when minAvailable is unset)
+## Pod Disruption Budget configuration
+## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb
+## @param pdb.create Enable/disable a Pod Disruption Budget creation
+## @param pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
+## @param pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty.
 ##
 pdb:
   create: true
   minAvailable: ""
   maxUnavailable: ""
-
+## Network Policy configuration
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
 networkPolicy:
-  ## @param networkPolicy.enabled Enable NetworkPolicy
+  ## @param networkPolicy.enabled Enable creation of NetworkPolicy resources
   ##
   enabled: true
-  ## @param networkPolicy.allowExternal When false, only pods with the correct client label can reach the metrics port
+  ## @param networkPolicy.allowExternal The Policy model to apply
+  ## When set to false, only pods with the label `<fullname>-client: "true"` can reach the metrics
   ##
   allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow unrestricted egress (needed to reach the API server and mount pods)
+  ## @param networkPolicy.allowExternalEgress Allow the pods to access any range of port and all destinations. When set to false, only DNS and the API server are allowed
   ##
   allowExternalEgress: true
-  ## @param networkPolicy.extraIngress Extra ingress rules
+  ## @param networkPolicy.kubeAPIServerPorts [array] List of possible endpoints to kube-apiserver (limit to your cluster settings to increase security)
+  ##
+  kubeAPIServerPorts: [443, 6443, 8443]
+  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
   ##
   extraIngress: []
-  ## @param networkPolicy.extraEgress Extra egress rules
+  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy
   ##
   extraEgress: []
+  ## @param networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
+  ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
+  ##
+  ingressNSMatchLabels: {}
+  ingressNSPodMatchLabels: {}
 
-## @section CSI dashboard parameters (optional web UI)
+## @section JuiceFS Operator RBAC parameters
+##
+
+serviceAccount:
+  ## @param serviceAccount.create Enable creation of a ServiceAccount for the operator pods
+  ##
+  create: true
+  ## @param serviceAccount.name Name of the created ServiceAccount. Generated when empty and create is true
+  ##
+  name: ""
+  ## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
+  ##
+  annotations: {}
+  ## @param serviceAccount.automountServiceAccountToken Auto-mount the ServiceAccount token
+  ##
+  automountServiceAccountToken: true
+## @param rbac.create Create the RBAC resources of the operator
+## @param rbac.rules Custom RBAC rules to add to the ClusterRole of the operator
+## e.g:
+## rules:
+##   - apiGroups:
+##       - ""
+##     resources:
+##       - namespaces
+##     verbs:
+##       - get
+##
+rbac:
+  create: true
+  rules: []
+
+## @section JuiceFS Operator metrics parameters
+##
+
+metrics:
+  ## @param metrics.enabled Expose the Prometheus metrics of the operator
+  ##
+  enabled: true
+  ## @param metrics.secure Serve the metrics over HTTPS with a self-signed certificate, only to clients that Kubernetes authorizes to read them
+  ##
+  secure: false
+  ## @param metrics.service.ports.metrics Metrics service port
+  ## @param metrics.service.annotations [object] Annotations for the metrics service
+  ##
+  service:
+    ports:
+      metrics: 8080
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/path: /metrics
+      prometheus.io/scheme: '{{ ternary "https" "http" .Values.metrics.secure }}'
+      prometheus.io/port: "{{ .Values.metrics.service.ports.metrics }}"
+  ## Prometheus Operator ServiceMonitor configuration
+  ##
+  serviceMonitor:
+    ## @param metrics.serviceMonitor.enabled Create ServiceMonitor Resource for scraping metrics using Prometheus Operator
+    ##
+    enabled: false
+    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor Resource (defaults to the Release Namespace)
+    ##
+    namespace: ""
+    ## @param metrics.serviceMonitor.interval Interval at which metrics should be scraped.
+    ##
+    interval: ""
+    ## @param metrics.serviceMonitor.scrapeTimeout Timeout after which the scrape is ended
+    ##
+    scrapeTimeout: ""
+    ## @param metrics.serviceMonitor.labels Additional labels that can be used so ServiceMonitor will be discovered by Prometheus
+    ##
+    labels: {}
+    ## @param metrics.serviceMonitor.annotations Annotations for the ServiceMonitor
+    ##
+    annotations: {}
+    ## @param metrics.serviceMonitor.selector Prometheus instance selector labels
+    ##
+    selector: {}
+    ## @param metrics.serviceMonitor.jobLabel The name of the label on the target service to use as the job name in prometheus.
+    ##
+    jobLabel: ""
+    ## @param metrics.serviceMonitor.honorLabels honorLabels chooses the metric's labels on collisions with target labels
+    ##
+    honorLabels: false
+    ## @param metrics.serviceMonitor.relabelings RelabelConfigs to apply to samples before scraping
+    ##
+    relabelings: []
+    ## @param metrics.serviceMonitor.metricRelabelings MetricRelabelConfigs to apply to samples before ingestion
+    ##
+    metricRelabelings: []
+
+## @section CSI dashboard parameters
+##
 
 dashboard:
-  ## @param dashboard.enabled Deploy the JuiceFS CSI dashboard web UI
+  ## @param dashboard.enabled Deploy the JuiceFS CSI dashboard. Install the chart in the namespace of the JuiceFS CSI driver to use it
   ##
   enabled: false
   ## @param dashboard.image.registry [default: REGISTRY_NAME] Dashboard image registry
   ## @param dashboard.image.repository [default: REPOSITORY_NAME] Dashboard image repository
-  ## @param dashboard.image.tag Dashboard image tag
-  ## @param dashboard.image.digest Dashboard image digest
+  ## @param dashboard.image.tag Dashboard image tag (immutable tags are recommended)
+  ## @param dashboard.image.digest Dashboard image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
   ## @param dashboard.image.pullPolicy Dashboard image pull policy
+  ## @param dashboard.image.pullSecrets Dashboard image pull secrets
   ##
   image:
     registry: docker.io
     repository: juicedata/csi-dashboard
     tag: v0.32.5
     digest: ""
+    ## Specify a imagePullPolicy
+    ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
+    ##
     pullPolicy: IfNotPresent
+    ## Optionally specify an array of imagePullSecrets.
+    ## Secrets must be manually created in the namespace.
+    ## e.g:
+    ## pullSecrets:
+    ##   - myRegistryKeySecretName
+    ##
+    pullSecrets: []
   ## @param dashboard.replicaCount Number of dashboard replicas
   ##
   replicaCount: 1
-  ## @param dashboard.enableManager Enable the dashboard's manager features (image tag > 0.26.0)
+  ## @param dashboard.enableManager Index the volumes and the pods in the memory of the dashboard. Speeds it up in clusters with many volumes
   ##
   enableManager: false
-  ## @param dashboard.leaderElection.enabled Enable leader election for the dashboard (needed when replicaCount > 1)
-  ## @param dashboard.leaderElection.namespace Namespace for the dashboard leader election lease
-  ## @param dashboard.leaderElection.leaseDuration Lease duration for dashboard leader election
+  ## @param dashboard.leaderElection.enabled Enable leader election. Only used when `dashboard.enableManager`
+  ## @param dashboard.leaderElection.namespace Namespace of the leader election lease (defaults to the Release Namespace)
+  ## @param dashboard.leaderElection.leaseDuration Time after which a leader that does not answer is replaced
   ##
   leaderElection:
     enabled: false
     namespace: ""
-    leaseDuration: ""
-  ## @param dashboard.extraEnvVars Extra environment variables for the dashboard container
-  ##
-  extraEnvVars: []
-  ## @param dashboard.auth.enabled Require basic auth on the dashboard
-  ## @param dashboard.auth.username Dashboard username
-  ## @param dashboard.auth.password Dashboard password (auto-generated when empty)
-  ## @param dashboard.auth.existingSecret Existing secret with dashboard credentials
+    leaseDuration: 15s
+  ## @param dashboard.auth.enabled Require a user and a password
+  ## @param dashboard.auth.username User of the dashboard
+  ## @param dashboard.auth.password Password of the dashboard. Generated when empty
+  ## @param dashboard.auth.existingSecret Name of an existing Secret with the credentials. `dashboard.auth.username` and `dashboard.auth.password` are ignored when set
+  ## @param dashboard.auth.usernameSecretKey Key of the existing Secret with the user
+  ## @param dashboard.auth.passwordSecretKey Key of the existing Secret with the password
   ##
   auth:
     enabled: true
     username: admin
     password: ""
     existingSecret: ""
-  ## @param dashboard.service.type Dashboard service type
-  ## @param dashboard.service.port Dashboard service port
+    usernameSecretKey: username
+    passwordSecretKey: password
+  ## @param dashboard.command Override default container command (useful when using custom images)
   ##
-  service:
-    type: ClusterIP
-    port: 8088
-  ## @param dashboard.resourcesPreset Dashboard resources preset
+  command: []
+  ## @param dashboard.args Override default container args (useful when using custom images)
+  ##
+  args: []
+  ## @param dashboard.extraArgs Additional arguments for the dashboard, one per item, e.g. `--name=value`. Evaluated as a template
+  ##
+  extraArgs: []
+  ## @param dashboard.containerPorts.http Dashboard container port
+  ##
+  containerPorts:
+    http: 8088
+
+  ## @param dashboard.extraEnvVars Array of extra environment variables for the dashboard
+  ##
+  extraEnvVars: []
+  ## @param dashboard.extraEnvVarsCM Name of an existing ConfigMap with extra environment variables for the dashboard
+  ##
+  extraEnvVarsCM: ""
+  ## @param dashboard.extraEnvVarsSecret Name of an existing Secret with extra environment variables for the dashboard
+  ##
+  extraEnvVarsSecret: ""
+
+  ## @param dashboard.lifecycleHooks lifecycleHooks for the dashboard container
+  ##
+  lifecycleHooks: {}
+  ## @param dashboard.automountServiceAccountToken Mount Service Account token in pod
+  ##
+  automountServiceAccountToken: true
+  ## @param dashboard.hostAliases Deployment pod host aliases
+  ##
+  hostAliases: []
+  ## @param dashboard.podLabels Extra labels for dashboard pods
+  ##
+  podLabels: {}
+  ## @param dashboard.podAnnotations Annotations for dashboard pods
+  ##
+  podAnnotations: {}
+  ## @param dashboard.podAffinityPreset Pod affinity preset. Ignored if `dashboard.affinity` is set. Allowed values: soft, hard
+  ##
+  podAffinityPreset: ""
+  ## @param dashboard.podAntiAffinityPreset Pod anti-affinity preset. Allowed values: soft, hard
+  ##
+  podAntiAffinityPreset: soft
+  ## Node affinity preset
+  ## @param dashboard.nodeAffinityPreset.type Node affinity preset type. Ignored if `dashboard.affinity` is set. Allowed values: soft, hard
+  ## @param dashboard.nodeAffinityPreset.key Node label key to match. Ignored if `dashboard.affinity` is set
+  ## @param dashboard.nodeAffinityPreset.values Node label values to match. Ignored if `dashboard.affinity` is set
+  ##
+  nodeAffinityPreset:
+    type: ""
+    key: ""
+    values: []
+  ## @param dashboard.affinity Affinity for pod assignment. Overrides dashboard.podAffinityPreset/dashboard.podAntiAffinityPreset/dashboard.nodeAffinityPreset
+  ##
+  affinity: {}
+  ## @param dashboard.nodeSelector Node labels for pod assignment
+  ##
+  nodeSelector: {}
+  ## @param dashboard.tolerations Tolerations for pod assignment
+  ##
+  tolerations: []
+  ## @param dashboard.topologySpreadConstraints Topology spread constraints for pod assignment
+  ##
+  topologySpreadConstraints: []
+  ## @param dashboard.priorityClassName Dashboard pods priority class name
+  ##
+  priorityClassName: ""
+  ## @param dashboard.runtimeClassName Name of the runtime class of the dashboard pods
+  ##
+  runtimeClassName: ""
+  ## @param dashboard.schedulerName Name of the k8s scheduler (other than default)
+  ##
+  schedulerName: ""
+  ## @param dashboard.minReadySeconds Seconds a new pod has to be ready before it counts as available
+  ##
+  minReadySeconds: 0
+  ## @param dashboard.terminationGracePeriodSeconds Seconds the pod needs to terminate gracefully
+  ##
+  terminationGracePeriodSeconds: ""
+  ## @param dashboard.updateStrategy.type Dashboard deployment strategy type
+  ## @param dashboard.updateStrategy.rollingUpdate Dashboard deployment rolling update configuration parameters
+  ##
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: {}
+  ## @param dashboard.podSecurityContext.enabled Enable Security Context of the dashboard pods
+  ## @param dashboard.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+  ## @param dashboard.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+  ## @param dashboard.podSecurityContext.supplementalGroups Set filesystem extra groups
+  ## @param dashboard.podSecurityContext.fsGroup Set the pod's Security Context fsGroup
+  ##
+  podSecurityContext:
+    enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
+    fsGroup: 1001
+  ## @param dashboard.containerSecurityContext.enabled Enable Security Context of the dashboard container
+  ## @param dashboard.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the container
+  ## @param dashboard.containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+  ## @param dashboard.containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+  ## @param dashboard.containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+  ## @param dashboard.containerSecurityContext.privileged Set the container's Security Context privileged
+  ## @param dashboard.containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+  ## @param dashboard.containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+  ## @param dashboard.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param dashboard.containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 1001
+    runAsGroup: 1001
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  ## @param dashboard.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if dashboard.resources is set
   ##
   resourcesPreset: small
-  ## @param dashboard.resources Explicit dashboard resources (overrides preset)
+  ## @param dashboard.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
   ##
   resources: {}
+  ## @param dashboard.livenessProbe.enabled Enable livenessProbe on the dashboard container
+  ## @param dashboard.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param dashboard.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param dashboard.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param dashboard.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param dashboard.livenessProbe.successThreshold Success threshold for livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+  ## @param dashboard.readinessProbe.enabled Enable readinessProbe on the dashboard container
+  ## @param dashboard.readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+  ## @param dashboard.readinessProbe.periodSeconds Period seconds for readinessProbe
+  ## @param dashboard.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+  ## @param dashboard.readinessProbe.failureThreshold Failure threshold for readinessProbe
+  ## @param dashboard.readinessProbe.successThreshold Success threshold for readinessProbe
+  ##
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+  ## @param dashboard.startupProbe.enabled Enable startupProbe on the dashboard container
+  ## @param dashboard.startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+  ## @param dashboard.startupProbe.periodSeconds Period seconds for startupProbe
+  ## @param dashboard.startupProbe.timeoutSeconds Timeout seconds for startupProbe
+  ## @param dashboard.startupProbe.failureThreshold Failure threshold for startupProbe
+  ## @param dashboard.startupProbe.successThreshold Success threshold for startupProbe
+  ##
+  startupProbe:
+    enabled: false
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 30
+    successThreshold: 1
+  ## @param dashboard.customLivenessProbe Custom livenessProbe that overrides the default one
+  ##
+  customLivenessProbe: {}
+  ## @param dashboard.customReadinessProbe Custom readinessProbe that overrides the default one
+  ##
+  customReadinessProbe: {}
+  ## @param dashboard.customStartupProbe Custom startupProbe that overrides the default one
+  ##
+  customStartupProbe: {}
+  ## @param dashboard.extraVolumes Optionally specify extra list of additional volumes for the dashboard pods
+  ##
+  extraVolumes: []
+  ## @param dashboard.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the dashboard container
+  ##
+  extraVolumeMounts: []
+  ## @param dashboard.initContainers Add additional init containers to the dashboard pod
+  ##
+  initContainers: []
+  ## @param dashboard.sidecars Add additional sidecar containers to the dashboard pod
+  ##
+  sidecars: []
+
+  ## Pod Disruption Budget configuration
+  ## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb
+  ## @param dashboard.pdb.create Enable/disable a Pod Disruption Budget creation
+  ## @param dashboard.pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
+  ## @param dashboard.pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `dashboard.pdb.minAvailable` and `dashboard.pdb.maxUnavailable` are empty.
+  ##
+  pdb:
+    create: true
+    minAvailable: ""
+    maxUnavailable: ""
+
+  ## @section CSI dashboard traffic exposure parameters
+  ##
+
+  service:
+    ## @param dashboard.service.type dashboard Kubernetes service type
+    ##
+    type: ClusterIP
+    ## @param dashboard.service.ports.http dashboard service port
+    ##
+    ports:
+      http: 8088
+    ## @param dashboard.service.nodePorts.http Node port for the dashboard (when type is NodePort/LoadBalancer)
+    ##
+    nodePorts:
+      http: ""
+    ## @param dashboard.service.clusterIP dashboard service cluster IP
+    ##
+    clusterIP: ""
+    ## @param dashboard.service.loadBalancerIP dashboard service Load Balancer IP
+    ##
+    loadBalancerIP: ""
+    ## @param dashboard.service.loadBalancerSourceRanges dashboard service Load Balancer sources
+    ##
+    loadBalancerSourceRanges: []
+    ## @param dashboard.service.loadBalancerClass dashboard service Load Balancer class
+    ##
+    loadBalancerClass: ""
+    ## @param dashboard.service.externalTrafficPolicy dashboard service external traffic policy
+    ##
+    externalTrafficPolicy: Cluster
+    ## @param dashboard.service.annotations Additional custom annotations for the dashboard service
+    ##
+    annotations: {}
+    ## @param dashboard.service.extraPorts Extra ports to expose in the dashboard service
+    ##
+    extraPorts: []
+    ## @param dashboard.service.sessionAffinity Session Affinity for Kubernetes service, can be "None" or "ClientIP"
+    ##
+    sessionAffinity: None
+    ## @param dashboard.service.sessionAffinityConfig Additional settings for the sessionAffinity
+    ##
+    sessionAffinityConfig: {}
+
+  ingress:
+    ## @param dashboard.ingress.enabled Enable ingress record generation for the dashboard
+    ##
+    enabled: false
+    ## @param dashboard.ingress.pathType Ingress path type
+    ##
+    pathType: ImplementationSpecific
+    ## @param dashboard.ingress.hostname Default host for the ingress record
+    ##
+    hostname: juicefs-dashboard.local
+    ## @param dashboard.ingress.ingressClassName IngressClass that will be used to implement the Ingress
+    ##
+    ingressClassName: ""
+    ## @param dashboard.ingress.path Default path for the ingress record
+    ##
+    path: /
+    ## @param dashboard.ingress.annotations Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.
+    ##
+    annotations: {}
+    ## @param dashboard.ingress.tls Enable TLS configuration for the host defined at dashboard.ingress.hostname
+    ## The certificate is read from a Secret with the name `<dashboard.ingress.hostname>-tls`
+    ##
+    tls: false
+    ## @param dashboard.ingress.selfSigned Create a TLS secret for this ingress record using self-signed certificates generated by Helm
+    ##
+    selfSigned: false
+    ## @param dashboard.ingress.extraHosts An array with additional hostname(s) to be covered with the ingress record
+    ## e.g:
+    ## extraHosts:
+    ##   - name: juicefs-dashboard.local
+    ##     path: /
+    ##
+    extraHosts: []
+    ## @param dashboard.ingress.extraPaths An array with additional arbitrary paths that may need to be added to the ingress under the main host
+    ##
+    extraPaths: []
+    ## @param dashboard.ingress.extraTls The tls configuration for additional hostnames to be covered with this ingress record
+    ##
+    extraTls: []
+    ## @param dashboard.ingress.secrets Custom TLS certificates as secrets
+    ## e.g:
+    ## secrets:
+    ##   - name: juicefs-dashboard.local-tls
+    ##     key: |-
+    ##       REDACTED
+    ##     certificate: |-
+    ##       -----BEGIN CERTIFICATE-----
+    ##
+    secrets: []
+    ## @param dashboard.ingress.extraRules Additional rules to be covered with this ingress record
+    ##
+    extraRules: []
+
+  ## Network Policy configuration
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+  ##
+  networkPolicy:
+    ## @param dashboard.networkPolicy.enabled Enable creation of NetworkPolicy resources
+    ##
+    enabled: true
+    ## @param dashboard.networkPolicy.allowExternal The Policy model to apply
+    ## When set to false, only pods with the label `<fullname>-dashboard-client: "true"` can reach the dashboard
+    ##
+    allowExternal: true
+    ## @param dashboard.networkPolicy.allowExternalEgress Allow the pods to access any range of port and all destinations. When set to false, only DNS and the API server are allowed
+    ##
+    allowExternalEgress: true
+    ## @param dashboard.networkPolicy.kubeAPIServerPorts [array] List of possible endpoints to kube-apiserver (limit to your cluster settings to increase security)
+    ##
+    kubeAPIServerPorts: [443, 6443, 8443]
+    ## @param dashboard.networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+    ##
+    extraIngress: []
+    ## @param dashboard.networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy
+    ##
+    extraEgress: []
+    ## @param dashboard.networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
+    ## @param dashboard.networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
+    ##
+    ingressNSMatchLabels: {}
+    ingressNSPodMatchLabels: {}
+
+  ## @section CSI dashboard RBAC parameters
+  ##
+
+  serviceAccount:
+    ## @param dashboard.serviceAccount.create Enable creation of a ServiceAccount for the dashboard pods
+    ##
+    create: true
+    ## @param dashboard.serviceAccount.name Name of the created ServiceAccount. Generated when empty and create is true
+    ##
+    name: ""
+    ## @param dashboard.serviceAccount.annotations Additional custom annotations for the ServiceAccount
+    ##
+    annotations: {}
+    ## @param dashboard.serviceAccount.automountServiceAccountToken Auto-mount the ServiceAccount token
+    ##
+    automountServiceAccountToken: true
+  ## @param dashboard.rbac.create Create the RBAC resources of the dashboard
+  ## @param dashboard.rbac.rules Custom RBAC rules to add to the ClusterRole of the dashboard
+  ## e.g:
+  ## rules:
+  ##   - apiGroups:
+  ##       - ""
+  ##     resources:
+  ##       - namespaces
+  ##     verbs:
+  ##       - get
+  ##
+  rbac:
+    create: true
+    rules: []

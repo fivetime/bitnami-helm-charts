@@ -1,29 +1,56 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
 CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-** The JuiceFS Operator is being deployed with {{ .Values.replicaCount }} replica(s). **
+{{- $namespace := include "common.names.namespace" . }}
 
-{{- if .Values.leaderElection.enabled }}
-Leader election is enabled: one replica is active and the rest stand by for
-failover.
+** Please be patient while the chart is being deployed **
+
+Watch the operator status using the command:
+
+    kubectl get deploy --namespace {{ $namespace }} --selector app.kubernetes.io/name={{ include "common.names.name" . }},app.kubernetes.io/instance={{ .Release.Name }}
+
+The operator handles the resources CacheGroup, WarmUp, Sync and CronSync of the API group juicefs.io{{ if .Values.watchNamespaces }} in the namespaces {{ join ", " .Values.watchNamespaces }}{{ end }}. CacheGroup and WarmUp need the JuiceFS Enterprise Edition.
+
+Helm does not update the CRDs when the chart is upgraded. See "Upgrading" in the README.
+{{- if .Values.dashboard.enabled }}
+{{- $dashboard := include "juicefs-operator.dashboard.fullname" . }}
+
+To open the dashboard:
+{{- if .Values.dashboard.ingress.enabled }}
+
+    {{ ternary "https" "http" .Values.dashboard.ingress.tls }}://{{ tpl .Values.dashboard.ingress.hostname . }}{{ .Values.dashboard.ingress.path }}
 {{- else }}
-WARNING: leader election is disabled. Run a single replica to avoid multiple
-active controllers reconciling the same resources.
+
+    kubectl port-forward --namespace {{ $namespace }} svc/{{ $dashboard }} 8088:{{ .Values.dashboard.service.ports.http }}
+    echo "http://127.0.0.1:8088"
+{{- end }}
+{{- if .Values.dashboard.auth.enabled }}
+
+To get its credentials:
+
+    kubectl get secret --namespace {{ $namespace }} {{ include "juicefs-operator.dashboard.secretName" . }} --output jsonpath='{.data.{{ include "juicefs-operator.dashboard.usernameKey" . | replace "." "\\." }}}' | base64 -d
+    kubectl get secret --namespace {{ $namespace }} {{ include "juicefs-operator.dashboard.secretName" . }} --output jsonpath='{.data.{{ include "juicefs-operator.dashboard.passwordKey" . | replace "." "\\." }}}' | base64 -d
+{{- else }}
+
+WARNING: The dashboard does not ask for a password. Everyone who can reach it can manage the JuiceFS pods.
+{{- end }}
 {{- end }}
 
-The operator reconciles these custom resources in the juicefs.io API group:
-
-  CacheGroup (cg), Warmup, Sync, CronSync
-
-Create one, for example a cache group, and the operator will manage the
-corresponding JuiceFS mount pods. Cache-group mount pods use the JuiceFS
-client image; point them at your fork's image in the CacheGroup spec when you
-need the ceph + TiKV build.
-
-{{- if .Values.metrics.enabled }}
-
-Metrics are exposed on service {{ printf "%s-metrics" (include "common.names.fullname" .) }}:{{ .Values.metrics.port }}.
+{{- include "common.warnings.rollingTag" .Values.image }}
+{{- $sections := list "" }}
+{{- $images := list .Values.image }}
+{{- if .Values.dashboard.enabled }}
+{{- include "common.warnings.rollingTag" .Values.dashboard.image }}
+{{- $sections = append $sections "dashboard" }}
+{{- $images = append $images .Values.dashboard.image }}
 {{- end }}
-
-{{ include "common.warnings.rollingTag" .Values.image }}
+{{- include "common.warnings.resources" (dict "sections" $sections "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" $images "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" $images "context" $) }}
+{{- include "juicefs-operator.validateValues" . }}

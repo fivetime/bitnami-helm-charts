@@ -26,29 +26,41 @@ spec:
     {{- if .Values.networkPolicy.allowExternalEgress }}
     - {}
     {{- else }}
+    # Allow dns resolution
     - ports:
         - port: 53
           protocol: UDP
         - port: 53
           protocol: TCP
-    # The operator talks to the Kubernetes API server and manages mount pods;
-    # tighten these with extraEgress for your cluster.
+    # Allow connections to the API server
+    - ports:
+        {{- range .Values.networkPolicy.kubeAPIServerPorts }}
+        - port: {{ . }}
+        {{- end }}
     {{- if .Values.networkPolicy.extraEgress }}
     {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.extraEgress "context" .) | nindent 4 }}
     {{- end }}
     {{- end }}
   ingress:
+    {{- if .Values.metrics.enabled }}
+    # Allow the metrics to be read. The kubelet can always reach the health probes
     - ports:
-        {{- if .Values.metrics.enabled }}
-        - port: {{ .Values.metrics.port }}
-        {{- end }}
-        - port: 8081
+        - port: {{ .Values.containerPorts.metrics }}
       {{- if not .Values.networkPolicy.allowExternal }}
       from:
         - podSelector:
             matchLabels:
               {{ include "common.names.fullname" . }}-client: "true"
+        {{- if .Values.networkPolicy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSMatchLabels "context" .) | nindent 14 }}
+          {{- if .Values.networkPolicy.ingressNSPodMatchLabels }}
+          podSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSPodMatchLabels "context" .) | nindent 14 }}
+          {{- end }}
+        {{- end }}
       {{- end }}
+    {{- end }}
     {{- if .Values.networkPolicy.extraIngress }}
     {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.extraIngress "context" .) | nindent 4 }}
     {{- end }}

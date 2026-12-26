@@ -1,115 +1,120 @@
 {{- /*
-Copyright Anthropic, Inc.
-SPDX-License-Identifier: Apache-2.0
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- if .Values.backup.enabled }}
-{{- if .Values.backup.persistence.enabled }}
+{{- if and .Values.backup.persistence.enabled (not .Values.backup.persistence.existingClaim) }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "citus.fullname" . }}-backup
-  namespace: {{ .Release.Namespace | quote }}
-  labels: {{- include "citus.labels" . | nindent 4 }}
+  name: {{ include "common.names.fullname" . }}-backup
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
     app.kubernetes.io/component: backup
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- toYaml .Values.commonAnnotations | nindent 4 }}
+  {{- if or .Values.backup.persistence.resourcePolicy .Values.backup.persistence.annotations .Values.commonAnnotations }}
+  {{- $policy := ternary (dict "helm.sh/resource-policy" .Values.backup.persistence.resourcePolicy) dict (not (empty .Values.backup.persistence.resourcePolicy)) }}
+  {{- $annotations := include "common.tplvalues.merge" ( dict "values" ( list $policy .Values.backup.persistence.annotations .Values.commonAnnotations ) "context" . ) }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" $annotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
   accessModes: {{- toYaml .Values.backup.persistence.accessModes | nindent 4 }}
-  {{- if or .Values.backup.persistence.storageClass .Values.global.storageClass }}
-  storageClassName: {{ coalesce .Values.backup.persistence.storageClass .Values.global.storageClass | quote }}
-  {{- end }}
+  {{- include "common.storage.class" ( dict "persistence" .Values.backup.persistence "global" .Values.global ) | nindent 2 }}
   resources:
     requests:
       storage: {{ .Values.backup.persistence.size | quote }}
 ---
 {{- end }}
-apiVersion: batch/v1
+apiVersion: {{ include "common.capabilities.cronjob.apiVersion" . }}
 kind: CronJob
 metadata:
-  name: {{ include "citus.fullname" . }}-backup
-  namespace: {{ .Release.Namespace | quote }}
-  labels: {{- include "citus.labels" . | nindent 4 }}
+  name: {{ include "common.names.fullname" . }}-backup
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
     app.kubernetes.io/component: backup
   {{- if .Values.commonAnnotations }}
-  annotations: {{- toYaml .Values.commonAnnotations | nindent 4 }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
   schedule: {{ .Values.backup.schedule | quote }}
   concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 1
+  successfulJobsHistoryLimit: {{ .Values.backup.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.backup.failedJobsHistoryLimit }}
   jobTemplate:
     spec:
+      backoffLimit: {{ .Values.backup.backoffLimit }}
       template:
         metadata:
-          labels: {{- include "citus.labels" . | nindent 12 }}
+          labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 12 }}
             app.kubernetes.io/component: backup
+          {{- if .Values.backup.podAnnotations }}
+          annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.backup.podAnnotations "context" $ ) | nindent 12 }}
+          {{- end }}
         spec:
           {{- include "citus.imagePullSecrets" . | nindent 10 }}
           restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          {{- if .Values.backup.podSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" ( dict "secContext" .Values.backup.podSecurityContext "context" $ ) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backup.nodeSelector }}
+          nodeSelector: {{- include "common.tplvalues.render" ( dict "value" .Values.backup.nodeSelector "context" $ ) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backup.tolerations }}
+          tolerations: {{- include "common.tplvalues.render" ( dict "value" .Values.backup.tolerations "context" $ ) | nindent 12 }}
+          {{- end }}
           containers:
             - name: backup
               image: {{ include "citus.backup.image" . }}
               imagePullPolicy: {{ .Values.backup.image.pullPolicy | quote }}
+              {{- if .Values.backup.containerSecurityContext.enabled }}
+              securityContext: {{- include "common.compatibility.renderSecurityContext" ( dict "secContext" .Values.backup.containerSecurityContext "context" $ ) | nindent 16 }}
+              {{- end }}
               command:
                 - /bin/bash
-                - -c
-                - |
-                  set -e
-                  
-                  BACKUP_DATE=$(date +%Y%m%d_%H%M%S)
-                  BACKUP_DIR="/backups/${BACKUP_DATE}"
-                  COORDINATOR_HOST="{{ include "citus.coordinator.fullname" . }}"
-                  RETENTION_DAYS={{ .Values.backup.retentionDays }}
-                  
-                  echo "=== Starting Citus Backup ==="
-                  echo "Date: ${BACKUP_DATE}"
-                  echo "Coordinator: ${COORDINATOR_HOST}"
-                  
-                  # Create backup directory
-                  mkdir -p "${BACKUP_DIR}"
-                  
-                  # Backup coordinator
-                  echo "Backing up coordinator..."
-                  pg_basebackup \
-                    -h ${COORDINATOR_HOST} \
-                    -U postgres \
-                    -D "${BACKUP_DIR}/coordinator" \
-                    -F tar \
-                    -z \
-                    -P \
-                    -X fetch
-                  
-                  echo "Coordinator backup completed"
-                  
-                  # Cleanup old backups
-                  echo "Cleaning up backups older than ${RETENTION_DAYS} days..."
-                  find /backups -type d -mtime +${RETENTION_DAYS} -exec rm -rf {} + 2>/dev/null || true
-                  
-                  # List current backups
-                  echo "=== Current Backups ==="
-                  ls -la /backups/
-                  
-                  echo "Backup completed successfully"
+                - /opt/citus/scripts/backup.sh
               env:
-                - name: PGPASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ include "citus.secretName" . }}
-                      key: {{ include "citus.secretPasswordKey" . }}
+                - name: PGPASSFILE
+                  value: /tmp/.pgpass
+                - name: COORDINATOR_HOST
+                  value: {{ include "citus.coordinator.host" . | quote }}
+                - name: COORDINATOR_PORT
+                  value: {{ .Values.coordinator.containerPorts.postgresql | quote }}
+                - name: RETENTION_DAYS
+                  value: {{ .Values.backup.retentionDays | quote }}
+                {{- include "citus.credentialsEnv" . | nindent 16 }}
               {{- if .Values.backup.resources }}
               resources: {{- toYaml .Values.backup.resources | nindent 16 }}
+              {{- else if ne .Values.backup.resourcesPreset "none" }}
+              resources: {{- include "common.resources.preset" ( dict "type" .Values.backup.resourcesPreset ) | nindent 16 }}
               {{- end }}
               volumeMounts:
+                - name: scripts
+                  mountPath: /opt/citus/scripts
+                - name: empty-dir
+                  mountPath: /tmp
+                  subPath: tmp-dir
+                {{- if .Values.auth.usePasswordFiles }}
+                - name: citus-credentials
+                  mountPath: /opt/citus/secrets
+                  readOnly: true
+                {{- end }}
                 - name: backup
                   mountPath: /backups
           volumes:
+            - name: scripts
+              configMap:
+                name: {{ include "common.names.fullname" . }}-scripts
+                defaultMode: 0755
+            - name: empty-dir
+              emptyDir: {}
+            {{- if .Values.auth.usePasswordFiles }}
+            {{- include "citus.credentialsVolume" . | nindent 12 }}
+            {{- end }}
             - name: backup
               {{- if .Values.backup.persistence.enabled }}
               persistentVolumeClaim:
-                claimName: {{ include "citus.fullname" . }}-backup
+                claimName: {{ if .Values.backup.persistence.existingClaim }}{{ tpl .Values.backup.persistence.existingClaim $ }}{{ else }}{{ include "common.names.fullname" . }}-backup{{ end }}
               {{- else }}
               emptyDir: {}
               {{- end }}

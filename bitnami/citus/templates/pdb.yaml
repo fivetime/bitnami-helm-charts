@@ -1,46 +1,32 @@
 {{- /*
-Copyright Anthropic, Inc.
-SPDX-License-Identifier: Apache-2.0
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- if .Values.coordinator.pdb.create }}
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: {{ include "citus.coordinator.fullname" . }}
-  namespace: {{ .Release.Namespace | quote }}
-  labels: {{- include "citus.coordinator.labels" . | nindent 4 }}
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- toYaml .Values.commonAnnotations | nindent 4 }}
-  {{- end }}
-spec:
-  {{- if .Values.coordinator.pdb.minAvailable }}
-  minAvailable: {{ .Values.coordinator.pdb.minAvailable }}
-  {{- end }}
-  {{- if .Values.coordinator.pdb.maxUnavailable }}
-  maxUnavailable: {{ .Values.coordinator.pdb.maxUnavailable }}
-  {{- end }}
-  selector:
-    matchLabels: {{- include "citus.coordinator.selectorLabels" . | nindent 6 }}
-{{- end }}
+{{- range $component := list "coordinator" "worker" }}
+{{- $values := index $.Values $component }}
+{{- if $values.pdb.create }}
+{{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list $values.podLabels $.Values.commonLabels ) "context" $ ) }}
 ---
-{{- if .Values.worker.pdb.create }}
-apiVersion: policy/v1
+apiVersion: {{ include "common.capabilities.policy.apiVersion" $ }}
 kind: PodDisruptionBudget
 metadata:
-  name: {{ include "citus.worker.fullname" . }}
-  namespace: {{ .Release.Namespace | quote }}
-  labels: {{- include "citus.worker.labels" . | nindent 4 }}
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- toYaml .Values.commonAnnotations | nindent 4 }}
+  name: {{ include (printf "citus.%s.fullname" $component) $ }}
+  namespace: {{ include "common.names.namespace" $ | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" $.Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+  {{- if $.Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" $.Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
-  {{- if .Values.worker.pdb.minAvailable }}
-  minAvailable: {{ .Values.worker.pdb.minAvailable }}
+  {{- if $values.pdb.minAvailable }}
+  minAvailable: {{ $values.pdb.minAvailable }}
   {{- end }}
-  {{- if .Values.worker.pdb.maxUnavailable }}
-  maxUnavailable: {{ .Values.worker.pdb.maxUnavailable }}
+  {{- if or $values.pdb.maxUnavailable ( not $values.pdb.minAvailable ) }}
+  maxUnavailable: {{ $values.pdb.maxUnavailable | default 1 }}
   {{- end }}
   selector:
-    matchLabels: {{- include "citus.worker.selectorLabels" . | nindent 6 }}
+    matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 6 }}
+      app.kubernetes.io/component: {{ $component }}
+{{- end }}
 {{- end }}

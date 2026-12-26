@@ -1,3 +1,6 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
@@ -12,9 +15,26 @@ global:
   ##   - myRegistryKeySecretName
   ##
   imagePullSecrets: []
-  ## @param global.storageClass Global StorageClass for Persistent Volume(s)
+  ## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
+  ## @param global.storageClass DEPRECATED: use global.defaultStorageClass instead
   ##
+  defaultStorageClass: ""
   storageClass: ""
+  ## Security parameters
+  ##
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    ##
+    allowInsecureImages: false
+  ## Compatibility adaptations for Kubernetes platforms
+  ##
+  compatibility:
+    ## Compatibility adaptations for Openshift
+    ##
+    openshift:
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
+      ##
+      adaptSecurityContext: auto
 
 ## @section Common parameters
 ##
@@ -39,8 +59,22 @@ clusterDomain: cluster.local
 ## @param extraDeploy Array of extra objects to deploy with the release
 ##
 extraDeploy: []
+## Diagnostic mode
+##
+diagnosticMode:
+  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes, hooks and the worker registration job are disabled, and the command is overridden)
+  ##
+  enabled: false
+  ## @param diagnosticMode.command Command to override all containers in the chart
+  ##
+  command:
+    - sleep
+  ## @param diagnosticMode.args Args to override all containers in the chart
+  ##
+  args:
+    - infinity
 
-## @section Citus Image parameters
+## @section Citus image parameters
 ##
 image:
   ## @param image.registry Citus image registry
@@ -70,43 +104,40 @@ image:
   ##
   pullSecrets: []
 
-## @section Citus Authentication parameters
+## @section Citus authentication parameters
 ##
 auth:
-  ## @param auth.enablePostgresUser Enable postgres admin user
-  ##
-  enablePostgresUser: true
-  ## @param auth.postgresPassword Password for the "postgres" admin user
+  ## @param auth.postgresPassword Password for the "postgres" admin user. Randomly generated on the first installation if not set, and kept on upgrades
+  ## Citus nodes also use it to authenticate to each other. Changing it here does not change it in
+  ## the database: see "Changing the passwords" in the README.
   ##
   postgresPassword: ""
-  ## @param auth.username Name for a custom user to create
+  ## @param auth.username Name for a custom user to create, as the owner of the database (no user is created if empty or "postgres")
   ##
   username: citus
-  ## @param auth.password Password for the custom user to create
+  ## @param auth.password Password for the custom user. Randomly generated on the first installation if not set, and kept on upgrades
   ##
   password: ""
-  ## @param auth.database Name for a custom database to create
+  ## @param auth.database Name for the database to create, with the citus extension
   ##
   database: citus
-  ## @param auth.existingSecret Name of existing secret to use for PostgreSQL credentials
-  ## `auth.postgresPassword`, `auth.password`, and `auth.replicationPassword` will be ignored and picked up from this secret.
-  ## The secret might also be used to store the replication password if `architecture=replication`.
-  ## keys: postgres-password, password, replication-password (optional)
+  ## @param auth.existingSecret Name of an existing secret with the PostgreSQL credentials. `auth.postgresPassword` and `auth.password` are ignored if set
   ##
   existingSecret: ""
-  ## @param auth.secretKeys.adminPasswordKey Name of key in existing secret to use for the admin password
+  ## @param auth.secretKeys.adminPasswordKey Name of the key in the existing secret with the "postgres" password. Only used when `auth.existingSecret` is set
+  ## @param auth.secretKeys.userPasswordKey Name of the key in the existing secret with the custom user password. Only used when `auth.existingSecret` is set
   ##
   secretKeys:
     adminPasswordKey: postgres-password
     userPasswordKey: password
-  ## @param auth.usePasswordFiles Mount credentials as files instead of using environment variable
+  ## @param auth.usePasswordFiles Mount credentials as files instead of using environment variables
   ##
-  usePasswordFiles: false
+  usePasswordFiles: true
 
-## @section Citus PostgreSQL common configuration
+## @section PostgreSQL common parameters
 ##
 postgresql:
-  ## @param postgresql.sharedPreloadLibraries Shared preload libraries (comma-separated list)
+  ## @param postgresql.sharedPreloadLibraries Comma-separated list of libraries to preload. "citus" must be the first one
   ##
   sharedPreloadLibraries: "citus"
   ## @param postgresql.autoUpdateCitusExtension Run `ALTER EXTENSION citus UPDATE` on every node at container start (postStart hook) whenever the installed extension is older than the Citus binaries in the image. Required after upgrading the Citus image; a no-op otherwise. Skipped when the container's `lifecycleHooks` define their own `postStart`
@@ -133,18 +164,30 @@ postgresql:
   ## @param postgresql.citusShardReplicationFactor Shard replication factor (1 = no replication)
   ##
   citusShardReplicationFactor: 1
-  ## @param postgresql.extraConfiguration Additional PostgreSQL configuration
+  ## @param postgresql.extraConfiguration Additional PostgreSQL configuration for all the nodes (evaluated as a template)
+  ## The parameters above are passed on the command line and take precedence over this one.
   ## e.g:
   ## extraConfiguration: |
   ##   work_mem = 256MB
   ##   maintenance_work_mem = 512MB
   ##
   extraConfiguration: ""
+## Shared memory: the 64 MiB that container runtimes provide are not enough for parallel queries
+##
+shmVolume:
+  ## @param shmVolume.enabled Mount an in-memory emptyDir volume at /dev/shm in the Coordinator and Worker pods
+  ##
+  enabled: true
+  ## @param shmVolume.sizeLimit Size limit of the /dev/shm volume. It counts against the memory limit of the container
+  ## e.g:
+  ## sizeLimit: 1Gi
+  ##
+  sizeLimit: ""
 
-## @section Citus Coordinator configuration
+## @section Citus Coordinator parameters
 ##
 coordinator:
-  ## @param coordinator.replicaCount Number of Coordinator replicas (only 1 is recommended for primary)
+  ## @param coordinator.replicaCount Number of Coordinator replicas. Only 1 is supported: the chart does not configure replication
   ##
   replicaCount: 1
   ## @param coordinator.podManagementPolicy StatefulSet pod management policy
@@ -157,19 +200,22 @@ coordinator:
   ## @param coordinator.hostAliases Coordinator pods host aliases
   ##
   hostAliases: []
+  ## @param coordinator.automountServiceAccountToken Mount Service Account token in Coordinator pods
+  ##
+  automountServiceAccountToken: false
   ## @param coordinator.podLabels Extra labels for Coordinator pods
   ##
   podLabels: {}
   ## @param coordinator.podAnnotations Annotations for Coordinator pods
   ##
   podAnnotations: {}
-  ## @param coordinator.podAffinityPreset Pod affinity preset
+  ## @param coordinator.podAffinityPreset Pod affinity preset. Ignored if `coordinator.affinity` is set. Allowed values: `soft` or `hard`
   ##
   podAffinityPreset: ""
-  ## @param coordinator.podAntiAffinityPreset Pod anti-affinity preset
+  ## @param coordinator.podAntiAffinityPreset Pod anti-affinity preset. Ignored if `coordinator.affinity` is set. Allowed values: `soft` or `hard`
   ##
   podAntiAffinityPreset: soft
-  ## @param coordinator.nodeAffinityPreset.type Node affinity preset type
+  ## @param coordinator.nodeAffinityPreset.type Node affinity preset type. Ignored if `coordinator.affinity` is set. Allowed values: `soft` or `hard`
   ## @param coordinator.nodeAffinityPreset.key Node label key to match
   ## @param coordinator.nodeAffinityPreset.values Node label values to match
   ##
@@ -209,6 +255,12 @@ coordinator:
     ## @param coordinator.containerSecurityContext.enabled Enabled containers' Security Context
     ##
     enabled: true
+    ## @param coordinator.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+    ##
+    seLinuxOptions: {}
+    ## @param coordinator.containerSecurityContext.privileged Set container's Security Context privileged
+    ##
+    privileged: false
     ## @param coordinator.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
     ##
     runAsUser: 999
@@ -223,7 +275,7 @@ coordinator:
     allowPrivilegeEscalation: false
     ## @param coordinator.containerSecurityContext.readOnlyRootFilesystem Set containers' Security Context readOnlyRootFilesystem
     ##
-    readOnlyRootFilesystem: false
+    readOnlyRootFilesystem: true
     ## @param coordinator.containerSecurityContext.seccompProfile.type Set containers' Security Context seccomp profile
     ##
     seccompProfile:
@@ -240,30 +292,34 @@ coordinator:
     ## @param coordinator.podSecurityContext.enabled Enabled Coordinator pods' Security Context
     ##
     enabled: true
+    ## @param coordinator.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+    ##
+    sysctls: []
+    ## @param coordinator.podSecurityContext.supplementalGroups Set filesystem extra groups
+    ##
+    supplementalGroups: []
     ## @param coordinator.podSecurityContext.fsGroup Set Coordinator pods' Security Context fsGroup
     ##
     fsGroup: 999
     ## @param coordinator.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
     ##
-    fsGroupChangePolicy: Always
-  ## Coordinator resource requests and limits
-  ## ref: https://kubernetes.io/docs/user-guide/compute-resources/
+    fsGroupChangePolicy: OnRootMismatch
+  ## Coordinator containers' resource requests and limits
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param coordinator.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if coordinator.resources is set (coordinator.resources is recommended for production)
   ##
-  resources:
-    ## @param coordinator.resources.limits The resources limits for the Coordinator containers
-    ##
-    limits:
-      cpu: 2
-      memory: 4Gi
-    ## @param coordinator.resources.requests The requested resources for the Coordinator containers
-    ##
-    requests:
-      cpu: 500m
-      memory: 1Gi
-  ## @param coordinator.resourcesPreset Set container resources according to one common preset
-  ## Allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge
+  resourcesPreset: "large"
+  ## @param coordinator.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ## e.g:
+  ## resources:
+  ##   requests:
+  ##     cpu: 2
+  ##     memory: 4Gi
+  ##   limits:
+  ##     cpu: 4
+  ##     memory: 8Gi
   ##
-  resourcesPreset: "none"
+  resources: {}
   ## Configure extra options for Coordinator containers' liveness probe
   ##
   livenessProbe:
@@ -336,13 +392,13 @@ coordinator:
   ## @param coordinator.customStartupProbe Custom startupProbe that overrides the default one
   ##
   customStartupProbe: {}
-  ## @param coordinator.lifecycleHooks for the Coordinator container(s) to automate configuration before or after startup
+  ## @param coordinator.lifecycleHooks for the Coordinator container(s) to automate configuration before or after startup. A `postStart` or `preStop` set here replaces the one of the chart (extension update, fast shutdown)
   ##
   lifecycleHooks: {}
-  ## @param coordinator.command Override default container command (useful when using custom images)
+  ## @param coordinator.command Override default container command. The default one writes the password file for the connections between nodes and applies `postgresql.extraConfiguration`
   ##
   command: []
-  ## @param coordinator.args Override default container args (useful when using custom images)
+  ## @param coordinator.args Override default container args. Replaces the PostgreSQL settings of `postgresql.*` and `coordinator.extraArgs`
   ##
   args: []
   ## @param coordinator.extraArgs Additional PostgreSQL startup arguments
@@ -379,7 +435,7 @@ coordinator:
     ## @param coordinator.persistence.enabled Enable Coordinator data persistence using PVC
     ##
     enabled: true
-    ## @param coordinator.persistence.existingClaim Name of an existing PVC to use
+    ## @param coordinator.persistence.existingClaim Name of an existing PVC to use. The data is stored in its `data` directory
     ##
     existingClaim: ""
     ## @param coordinator.persistence.storageClass PVC Storage Class for Coordinator data volume
@@ -462,8 +518,8 @@ coordinator:
     create: true
     ## @param coordinator.pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
     ##
-    minAvailable: 1
-    ## @param coordinator.pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable
+    minAvailable: ""
+    ## @param coordinator.pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both minAvailable and maxUnavailable are empty
     ##
     maxUnavailable: ""
   ## Vertical Pod Autoscaler configuration
@@ -511,10 +567,10 @@ coordinator:
       ##
       main: {}
 
-## @section Citus Worker configuration
+## @section Citus Worker parameters
 ##
 worker:
-  ## @param worker.replicaCount Number of Worker replicas
+  ## @param worker.replicaCount Number of Worker replicas. Move the shards away with `citus_drain_node()` before reducing it
   ##
   replicaCount: 3
   ## @param worker.podManagementPolicy StatefulSet pod management policy
@@ -527,19 +583,22 @@ worker:
   ## @param worker.hostAliases Worker pods host aliases
   ##
   hostAliases: []
+  ## @param worker.automountServiceAccountToken Mount Service Account token in Worker pods
+  ##
+  automountServiceAccountToken: false
   ## @param worker.podLabels Extra labels for Worker pods
   ##
   podLabels: {}
   ## @param worker.podAnnotations Annotations for Worker pods
   ##
   podAnnotations: {}
-  ## @param worker.podAffinityPreset Pod affinity preset
+  ## @param worker.podAffinityPreset Pod affinity preset. Ignored if `worker.affinity` is set. Allowed values: `soft` or `hard`
   ##
   podAffinityPreset: ""
-  ## @param worker.podAntiAffinityPreset Pod anti-affinity preset
+  ## @param worker.podAntiAffinityPreset Pod anti-affinity preset. Ignored if `worker.affinity` is set. Allowed values: `soft` or `hard`
   ##
   podAntiAffinityPreset: soft
-  ## @param worker.nodeAffinityPreset.type Node affinity preset type
+  ## @param worker.nodeAffinityPreset.type Node affinity preset type. Ignored if `worker.affinity` is set. Allowed values: `soft` or `hard`
   ## @param worker.nodeAffinityPreset.key Node label key to match
   ## @param worker.nodeAffinityPreset.values Node label values to match
   ##
@@ -579,6 +638,12 @@ worker:
     ## @param worker.containerSecurityContext.enabled Enabled containers' Security Context
     ##
     enabled: true
+    ## @param worker.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+    ##
+    seLinuxOptions: {}
+    ## @param worker.containerSecurityContext.privileged Set container's Security Context privileged
+    ##
+    privileged: false
     ## @param worker.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
     ##
     runAsUser: 999
@@ -593,7 +658,7 @@ worker:
     allowPrivilegeEscalation: false
     ## @param worker.containerSecurityContext.readOnlyRootFilesystem Set containers' Security Context readOnlyRootFilesystem
     ##
-    readOnlyRootFilesystem: false
+    readOnlyRootFilesystem: true
     ## @param worker.containerSecurityContext.seccompProfile.type Set containers' Security Context seccomp profile
     ##
     seccompProfile:
@@ -610,30 +675,34 @@ worker:
     ## @param worker.podSecurityContext.enabled Enabled Worker pods' Security Context
     ##
     enabled: true
+    ## @param worker.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+    ##
+    sysctls: []
+    ## @param worker.podSecurityContext.supplementalGroups Set filesystem extra groups
+    ##
+    supplementalGroups: []
     ## @param worker.podSecurityContext.fsGroup Set Worker pods' Security Context fsGroup
     ##
     fsGroup: 999
     ## @param worker.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
     ##
-    fsGroupChangePolicy: Always
-  ## Worker resource requests and limits
-  ## ref: https://kubernetes.io/docs/user-guide/compute-resources/
+    fsGroupChangePolicy: OnRootMismatch
+  ## Worker containers' resource requests and limits
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param worker.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if worker.resources is set (worker.resources is recommended for production)
   ##
-  resources:
-    ## @param worker.resources.limits The resources limits for the Worker containers
-    ##
-    limits:
-      cpu: 2
-      memory: 4Gi
-    ## @param worker.resources.requests The requested resources for the Worker containers
-    ##
-    requests:
-      cpu: 500m
-      memory: 1Gi
-  ## @param worker.resourcesPreset Set container resources according to one common preset
-  ## Allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge
+  resourcesPreset: "large"
+  ## @param worker.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ## e.g:
+  ## resources:
+  ##   requests:
+  ##     cpu: 2
+  ##     memory: 4Gi
+  ##   limits:
+  ##     cpu: 4
+  ##     memory: 8Gi
   ##
-  resourcesPreset: "none"
+  resources: {}
   ## Configure extra options for Worker containers' liveness probe
   ##
   livenessProbe:
@@ -706,13 +775,13 @@ worker:
   ## @param worker.customStartupProbe Custom startupProbe that overrides the default one
   ##
   customStartupProbe: {}
-  ## @param worker.lifecycleHooks for the Worker container(s) to automate configuration before or after startup
+  ## @param worker.lifecycleHooks for the Worker container(s) to automate configuration before or after startup. A `postStart` or `preStop` set here replaces the one of the chart (extension update, fast shutdown)
   ##
   lifecycleHooks: {}
-  ## @param worker.command Override default container command (useful when using custom images)
+  ## @param worker.command Override default container command. The default one writes the password file for the connections between nodes and applies `postgresql.extraConfiguration`
   ##
   command: []
-  ## @param worker.args Override default container args (useful when using custom images)
+  ## @param worker.args Override default container args. Replaces the PostgreSQL settings of `postgresql.*` and `worker.extraArgs`
   ##
   args: []
   ## @param worker.extraArgs Additional PostgreSQL startup arguments for workers
@@ -811,13 +880,13 @@ worker:
     ## @param worker.pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
     ##
     minAvailable: ""
-    ## @param worker.pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable
+    ## @param worker.pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both minAvailable and maxUnavailable are empty
     ##
-    maxUnavailable: 1
+    maxUnavailable: ""
   ## Horizontal Pod Autoscaler configuration
   ##
   autoscaling:
-    ## @param worker.autoscaling.enabled Enable horizontal pod autoscaler
+    ## @param worker.autoscaling.enabled Enable horizontal pod autoscaler. New workers are registered by the next `helm upgrade`, and hold no data until the shards are rebalanced
     ##
     enabled: false
     ## @param worker.autoscaling.minReplicas Minimum number of Worker replicas
@@ -832,6 +901,11 @@ worker:
     ## @param worker.autoscaling.targetMemory Target memory utilization percentage
     ##
     targetMemory: ""
+    ## @param worker.autoscaling.behavior.scaleDown.selectPolicy Scale down policy. Disabled by default: removing a worker makes the shards it holds unavailable
+    ##
+    behavior:
+      scaleDown:
+        selectPolicy: Disabled
   ## Vertical Pod Autoscaler configuration
   ## ref: https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler
   ##
@@ -877,10 +951,10 @@ worker:
       ##
       main: {}
 
-## @section Worker registration job configuration
+## @section Worker registration job parameters
 ##
 workerRegistration:
-  ## @param workerRegistration.enabled Enable automatic worker registration job
+  ## @param workerRegistration.enabled Enable the job (Helm post-install and post-upgrade hook) that registers the coordinator and the workers in the Citus metadata
   ##
   enabled: true
   ## @param workerRegistration.ttlSecondsAfterFinished TTL for completed job cleanup
@@ -891,80 +965,96 @@ workerRegistration:
   backoffLimit: 5
   ## @param workerRegistration.activeDeadlineSeconds Maximum job duration
   ##
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 600
   ## @param workerRegistration.podAnnotations Annotations for job pod
   ##
   podAnnotations: {}
-  ## @param workerRegistration.resources Resource requests and limits for job pod
+  ## @param workerRegistration.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if workerRegistration.resources is set
   ##
-  resources:
-    limits: {}
-    requests:
-      cpu: 100m
-      memory: 128Mi
+  resourcesPreset: "nano"
+  ## @param workerRegistration.resources Set container requests and limits for different resources like CPU or memory
+  ##
+  resources: {}
+  ## @param workerRegistration.nodeSelector Node labels for pod assignment
+  ##
+  nodeSelector: {}
+  ## @param workerRegistration.tolerations Tolerations for pod assignment
+  ##
+  tolerations: []
+  ## workerRegistration pods' Security Context
+  ##
+  podSecurityContext:
+    ## @param workerRegistration.podSecurityContext.enabled Enabled pods' Security Context
+    ## @param workerRegistration.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+    ## @param workerRegistration.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+    ## @param workerRegistration.podSecurityContext.supplementalGroups Set filesystem extra groups
+    ## @param workerRegistration.podSecurityContext.fsGroup Set pods' Security Context fsGroup
+    ##
+    enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
+    fsGroup: 999
+  ## workerRegistration containers' Security Context
+  ##
+  containerSecurityContext:
+    ## @param workerRegistration.containerSecurityContext.enabled Enabled containers' Security Context
+    ## @param workerRegistration.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+    ## @param workerRegistration.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
+    ## @param workerRegistration.containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup
+    ## @param workerRegistration.containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
+    ## @param workerRegistration.containerSecurityContext.privileged Set container's Security Context privileged
+    ## @param workerRegistration.containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
+    ## @param workerRegistration.containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
+    ## @param workerRegistration.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+    ## @param workerRegistration.containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+    ##
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 999
+    runAsGroup: 999
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
 
-## @section Manager (membership manager) configuration
-##
-manager:
-  ## @param manager.enabled Enable Citus membership manager for auto worker registration
-  ##
-  enabled: false
-  ## Manager image configuration
-  ##
-  image:
-    ## @param manager.image.registry Manager image registry
-    ##
-    registry: docker.io
-    ## @param manager.image.repository Manager image repository
-    ##
-    repository: citusdata/membership-manager
-    ## @param manager.image.tag Manager image tag
-    ##
-    tag: "0.3.0"
-    ## @param manager.image.pullPolicy Manager image pull policy
-    ##
-    pullPolicy: IfNotPresent
-  ## @param manager.replicaCount Number of Manager replicas
-  ##
-  replicaCount: 1
-  ## Manager resource requests and limits
-  ##
-  resources:
-    ## @param manager.resources.limits The resources limits for the Manager containers
-    ##
-    limits: {}
-    ## @param manager.resources.requests The requested resources for the Manager containers
-    ##
-    requests:
-      cpu: 100m
-      memory: 128Mi
-
-## @section Network Policies configuration
+## @section Network Policy parameters
 ##
 networkPolicy:
-  ## @param networkPolicy.enabled Enable creation of NetworkPolicy resources
+  ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created
   ##
-  enabled: false
-  ## @param networkPolicy.allowExternal Allow external connections
+  enabled: true
+  ## @param networkPolicy.allowExternal Don't require client label for connections
+  ## When set to false, only the pods of the release and the ones selected by the parameters below
+  ## will have network access to the ports the nodes are listening on.
   ##
   allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow external egress
+  ## @param networkPolicy.allowExternalEgress Allow the pods to access any range of port and all destinations
   ##
   allowExternalEgress: true
-  ## @param networkPolicy.extraIngress Additional NetworkPolicy ingress rules
+  ## @param networkPolicy.addExternalClientAccess Allow access from pods with client label set to "true". Ignored if `networkPolicy.allowExternal` is true
+  ##
+  addExternalClientAccess: true
+  ## @param networkPolicy.extraIngress [array] Add extra ingress rules to the NetworkPolicy
   ##
   extraIngress: []
-  ## @param networkPolicy.extraEgress Additional NetworkPolicy egress rules
+  ## @param networkPolicy.extraEgress [array] Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)
   ##
   extraEgress: []
-  ## @param networkPolicy.ingressNSMatchLabels Labels to match for allowed ingress namespaces
+  ## @param networkPolicy.ingressPodMatchLabels [object] Labels to match to allow traffic from other pods. Ignored if `networkPolicy.allowExternal` is true
+  ##
+  ingressPodMatchLabels: {}
+  ## @param networkPolicy.ingressNSMatchLabels [object] Labels to match to allow traffic from other namespaces. Ignored if `networkPolicy.allowExternal` is true
+  ## @param networkPolicy.ingressNSPodMatchLabels [object] Pod labels to match to allow traffic from other namespaces. Ignored if `networkPolicy.allowExternal` is true
   ##
   ingressNSMatchLabels: {}
-  ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match for allowed ingress
-  ##
   ingressNSPodMatchLabels: {}
 
-## @section ServiceMonitor (Prometheus) configuration
+## @section Metrics parameters
 ##
 metrics:
   ## @param metrics.enabled Enable Prometheus metrics exporter
@@ -982,46 +1072,77 @@ metrics:
     ## @param metrics.image.tag PostgreSQL Prometheus Exporter image tag
     ##
     tag: "v0.21.1"
+    ## @param metrics.image.digest PostgreSQL Prometheus Exporter image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+    ##
+    digest: ""
     ## @param metrics.image.pullPolicy PostgreSQL Prometheus Exporter image pull policy
     ##
     pullPolicy: IfNotPresent
+    ## @param metrics.image.pullSecrets PostgreSQL Prometheus Exporter image pull secrets
+    ##
+    pullSecrets: []
   ## @param metrics.containerPorts.metrics Exporter container port
   ##
   containerPorts:
     metrics: 9187
-  ## @param metrics.resources Resource requests and limits for metrics exporter
+  ## @param metrics.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if metrics.resources is set
   ##
-  resources:
-    limits: {}
-    requests:
-      cpu: 100m
-      memory: 128Mi
-  ## @param metrics.containerSecurityContext.enabled Enable security context
+  resourcesPreset: "nano"
+  ## @param metrics.resources Set container requests and limits for different resources like CPU or memory
+  ##
+  resources: {}
+  ## metrics containers' Security Context
   ##
   containerSecurityContext:
+    ## @param metrics.containerSecurityContext.enabled Enabled containers' Security Context
+    ## @param metrics.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+    ## @param metrics.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
+    ## @param metrics.containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup
+    ## @param metrics.containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
+    ## @param metrics.containerSecurityContext.privileged Set container's Security Context privileged
+    ## @param metrics.containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
+    ## @param metrics.containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
+    ## @param metrics.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+    ## @param metrics.containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+    ##
     enabled: true
+    seLinuxOptions: {}
     runAsUser: 1001
     runAsGroup: 1001
     runAsNonRoot: true
-    allowPrivilegeEscalation: false
+    privileged: false
     readOnlyRootFilesystem: true
-    seccompProfile:
-      type: RuntimeDefault
+    allowPrivilegeEscalation: false
     capabilities:
-      drop:
-        - ALL
-  ## @param metrics.livenessProbe.enabled Enable livenessProbe
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## Configure extra options for metrics containers' liveness probe
   ##
   livenessProbe:
+    ## @param metrics.livenessProbe.enabled Enable livenessProbe on metrics containers
+    ## @param metrics.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+    ## @param metrics.livenessProbe.periodSeconds Period seconds for livenessProbe
+    ## @param metrics.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+    ## @param metrics.livenessProbe.failureThreshold Failure threshold for livenessProbe
+    ## @param metrics.livenessProbe.successThreshold Success threshold for livenessProbe
+    ##
     enabled: true
     initialDelaySeconds: 30
     periodSeconds: 10
     timeoutSeconds: 5
     failureThreshold: 6
     successThreshold: 1
-  ## @param metrics.readinessProbe.enabled Enable readinessProbe
+  ## Configure extra options for metrics containers' readiness probe
   ##
   readinessProbe:
+    ## @param metrics.readinessProbe.enabled Enable readinessProbe on metrics containers
+    ## @param metrics.readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+    ## @param metrics.readinessProbe.periodSeconds Period seconds for readinessProbe
+    ## @param metrics.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+    ## @param metrics.readinessProbe.failureThreshold Failure threshold for readinessProbe
+    ## @param metrics.readinessProbe.successThreshold Success threshold for readinessProbe
+    ##
     enabled: true
     initialDelaySeconds: 5
     periodSeconds: 10
@@ -1076,57 +1197,14 @@ metrics:
     ## @param metrics.prometheusRule.labels Additional labels for PrometheusRule
     ##
     labels: {}
-    ## @param metrics.prometheusRule.rules Alert rules
+    ## @param metrics.prometheusRule.rules [array] Alert rules (evaluated as a template). No PrometheusRule is created if empty
     ##
     rules: []
 
-## @section Ingress configuration
-##
-ingress:
-  ## @param ingress.enabled Enable ingress record generation
-  ##
-  enabled: false
-  ## @param ingress.ingressClassName IngressClass that will be used
-  ##
-  ingressClassName: ""
-  ## @param ingress.hostname Default host for the ingress record
-  ##
-  hostname: citus.local
-  ## @param ingress.path Default path for the ingress record
-  ##
-  path: /
-  ## @param ingress.pathType Ingress path type
-  ##
-  pathType: ImplementationSpecific
-  ## @param ingress.annotations Additional annotations for the Ingress resource
-  ##
-  annotations: {}
-  ## @param ingress.tls Enable TLS configuration for the host
-  ##
-  tls: false
-  ## @param ingress.selfSigned Create a TLS secret using self-signed certificates
-  ##
-  selfSigned: false
-  ## @param ingress.extraHosts An array with additional hostname(s) to be covered
-  ##
-  extraHosts: []
-  ## @param ingress.extraPaths Any additional arbitrary paths that may need to be added to the ingress
-  ##
-  extraPaths: []
-  ## @param ingress.extraTls TLS configuration for additional hostnames
-  ##
-  extraTls: []
-  ## @param ingress.secrets Custom TLS certificates as secrets
-  ##
-  secrets: []
-  ## @param ingress.extraRules Additional rules to be covered
-  ##
-  extraRules: []
-
-## @section Backup configuration
+## @section Backup parameters
 ##
 backup:
-  ## @param backup.enabled Enable scheduled backups
+  ## @param backup.enabled Enable scheduled physical backups (pg_basebackup) of the coordinator and all the workers
   ##
   enabled: false
   ## @param backup.schedule Cron schedule for backups
@@ -1141,18 +1219,33 @@ backup:
     ## @param backup.image.repository Backup image repository
     ##
     repository: postgres
-    ## @param backup.image.tag Backup image tag
+    ## @param backup.image.tag Backup image tag. Its PostgreSQL major version must be the one of `image`
     ##
     tag: "17"
+    ## @param backup.image.digest Backup image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+    ##
+    digest: ""
     ## @param backup.image.pullPolicy Backup image pull policy
     ##
     pullPolicy: IfNotPresent
+    ## @param backup.image.pullSecrets Backup image pull secrets
+    ##
+    pullSecrets: []
   ## Backup persistence configuration
   ##
   persistence:
     ## @param backup.persistence.enabled Enable backup persistence
     ##
     enabled: true
+    ## @param backup.persistence.existingClaim Name of an existing PVC to use
+    ##
+    existingClaim: ""
+    ## @param backup.persistence.resourcePolicy Set it to "keep" to avoid removing the PVC during a helm delete operation
+    ##
+    resourcePolicy: ""
+    ## @param backup.persistence.annotations Annotations for the PVC
+    ##
+    annotations: {}
     ## @param backup.persistence.storageClass PVC Storage Class
     ##
     storageClass: ""
@@ -1163,18 +1256,75 @@ backup:
     ## @param backup.persistence.size PVC Storage Request
     ##
     size: 20Gi
-  ## @param backup.resources Resource requests and limits for backup job
-  ##
-  resources:
-    limits: {}
-    requests:
-      cpu: 100m
-      memory: 256Mi
   ## @param backup.retentionDays Number of days to retain backups
   ##
   retentionDays: 7
+  ## @param backup.backoffLimit Number of retries before considering a backup as failed
+  ##
+  backoffLimit: 2
+  ## @param backup.successfulJobsHistoryLimit Number of successful finished jobs to retain
+  ##
+  successfulJobsHistoryLimit: 3
+  ## @param backup.failedJobsHistoryLimit Number of failed finished jobs to retain
+  ##
+  failedJobsHistoryLimit: 1
+  ## @param backup.podAnnotations Annotations for backup pods
+  ##
+  podAnnotations: {}
+  ## @param backup.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if backup.resources is set
+  ##
+  resourcesPreset: "small"
+  ## @param backup.resources Set container requests and limits for different resources like CPU or memory
+  ##
+  resources: {}
+  ## @param backup.nodeSelector Node labels for pod assignment
+  ##
+  nodeSelector: {}
+  ## @param backup.tolerations Tolerations for pod assignment
+  ##
+  tolerations: []
+  ## backup pods' Security Context
+  ##
+  podSecurityContext:
+    ## @param backup.podSecurityContext.enabled Enabled pods' Security Context
+    ## @param backup.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+    ## @param backup.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+    ## @param backup.podSecurityContext.supplementalGroups Set filesystem extra groups
+    ## @param backup.podSecurityContext.fsGroup Set pods' Security Context fsGroup
+    ##
+    enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
+    fsGroup: 999
+  ## backup containers' Security Context
+  ##
+  containerSecurityContext:
+    ## @param backup.containerSecurityContext.enabled Enabled containers' Security Context
+    ## @param backup.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+    ## @param backup.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
+    ## @param backup.containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup
+    ## @param backup.containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
+    ## @param backup.containerSecurityContext.privileged Set container's Security Context privileged
+    ## @param backup.containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
+    ## @param backup.containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
+    ## @param backup.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+    ## @param backup.containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+    ##
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 999
+    runAsGroup: 999
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
 
-## @section Volume Permissions configuration
+## @section Volume permissions parameters
 ##
 volumePermissions:
   ## @param volumePermissions.enabled Enable init container to set volume permissions
@@ -1186,36 +1336,34 @@ volumePermissions:
     ## @param volumePermissions.image.registry Volume permissions image registry
     ##
     registry: docker.io
-    ## @param volumePermissions.image.repository Volume permissions image repository
+    ## @param volumePermissions.image.repository Volume permissions image repository. Any image with bash and coreutils works
     ##
-    repository: bitnami/os-shell
+    repository: citusdata/citus
     ## @param volumePermissions.image.tag Volume permissions image tag
     ##
-    tag: 12-debian-12-r40
+    tag: "14.2.0-pg17"
+    ## @param volumePermissions.image.digest Volume permissions image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+    ##
+    digest: ""
     ## @param volumePermissions.image.pullPolicy Volume permissions image pull policy
     ##
     pullPolicy: IfNotPresent
-  ## @param volumePermissions.resources Resource requests and limits
+    ## @param volumePermissions.image.pullSecrets Volume permissions image pull secrets
+    ##
+    pullSecrets: []
+  ## @param volumePermissions.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if volumePermissions.resources is set
   ##
-  resources:
-    limits: {}
-    requests: {}
-  ## @param volumePermissions.containerSecurityContext Security context
+  resourcesPreset: "nano"
+  ## @param volumePermissions.resources Set container requests and limits for different resources like CPU or memory
+  ##
+  resources: {}
+  ## Init container Container Security Context
   ##
   containerSecurityContext:
+    ## @param volumePermissions.containerSecurityContext.enabled Enabled init container's Security Context
+    ## @param volumePermissions.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+    ## @param volumePermissions.containerSecurityContext.runAsUser Set init container's Security Context runAsUser
+    ##
+    enabled: true
+    seLinuxOptions: {}
     runAsUser: 0
-
-## @section Diagnostic mode configuration
-##
-diagnosticMode:
-  ## @param diagnosticMode.enabled Enable diagnostic mode (sleep infinity)
-  ##
-  enabled: false
-  ## @param diagnosticMode.command Command to override all containers
-  ##
-  command:
-    - sleep
-  ## @param diagnosticMode.args Args to override all containers
-  ##
-  args:
-    - infinity

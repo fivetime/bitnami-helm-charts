@@ -1,22 +1,18 @@
 {{- /*
-Copyright Anthropic, Inc.
-SPDX-License-Identifier: Apache-2.0
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
 */}}
 
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ include "citus.coordinator.fullname" . }}
-  namespace: {{ .Release.Namespace | quote }}
-  labels: {{- include "citus.coordinator.labels" . | nindent 4 }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: coordinator
   {{- if or .Values.coordinator.service.annotations .Values.commonAnnotations }}
-  annotations:
-    {{- if .Values.coordinator.service.annotations }}
-    {{- toYaml .Values.coordinator.service.annotations | nindent 4 }}
-    {{- end }}
-    {{- if .Values.commonAnnotations }}
-    {{- toYaml .Values.commonAnnotations | nindent 4 }}
-    {{- end }}
+  {{- $annotations := include "common.tplvalues.merge" ( dict "values" ( list .Values.coordinator.service.annotations .Values.commonAnnotations ) "context" . ) }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" $annotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
   type: {{ .Values.coordinator.service.type }}
@@ -26,23 +22,23 @@ spec:
   {{- if and .Values.coordinator.service.loadBalancerIP (eq .Values.coordinator.service.type "LoadBalancer") }}
   loadBalancerIP: {{ .Values.coordinator.service.loadBalancerIP }}
   {{- end }}
-  {{- if and (eq .Values.coordinator.service.type "LoadBalancer") .Values.coordinator.service.loadBalancerSourceRanges }}
+  {{- if and .Values.coordinator.service.loadBalancerSourceRanges (eq .Values.coordinator.service.type "LoadBalancer") }}
   loadBalancerSourceRanges: {{- toYaml .Values.coordinator.service.loadBalancerSourceRanges | nindent 4 }}
   {{- end }}
-  {{- if and .Values.coordinator.service.externalTrafficPolicy (or (eq .Values.coordinator.service.type "NodePort") (eq .Values.coordinator.service.type "LoadBalancer")) }}
-  externalTrafficPolicy: {{ .Values.coordinator.service.externalTrafficPolicy }}
+  {{- if or (eq .Values.coordinator.service.type "LoadBalancer") (eq .Values.coordinator.service.type "NodePort") }}
+  externalTrafficPolicy: {{ .Values.coordinator.service.externalTrafficPolicy | quote }}
   {{- end }}
   {{- if .Values.coordinator.service.sessionAffinity }}
   sessionAffinity: {{ .Values.coordinator.service.sessionAffinity }}
   {{- end }}
   {{- if .Values.coordinator.service.sessionAffinityConfig }}
-  sessionAffinityConfig: {{- toYaml .Values.coordinator.service.sessionAffinityConfig | nindent 4 }}
+  sessionAffinityConfig: {{- include "common.tplvalues.render" ( dict "value" .Values.coordinator.service.sessionAffinityConfig "context" $ ) | nindent 4 }}
   {{- end }}
   ports:
     - name: postgresql
       port: {{ .Values.coordinator.service.ports.postgresql }}
       targetPort: postgresql
-      {{- if and (or (eq .Values.coordinator.service.type "NodePort") (eq .Values.coordinator.service.type "LoadBalancer")) .Values.coordinator.service.nodePorts.postgresql }}
+      {{- if and (or (eq .Values.coordinator.service.type "NodePort") (eq .Values.coordinator.service.type "LoadBalancer")) (not (empty .Values.coordinator.service.nodePorts.postgresql)) }}
       nodePort: {{ .Values.coordinator.service.nodePorts.postgresql }}
       {{- else if eq .Values.coordinator.service.type "ClusterIP" }}
       nodePort: null
@@ -53,25 +49,31 @@ spec:
       targetPort: metrics
     {{- end }}
     {{- if .Values.coordinator.service.extraPorts }}
-    {{- toYaml .Values.coordinator.service.extraPorts | nindent 4 }}
+    {{- include "common.tplvalues.render" ( dict "value" .Values.coordinator.service.extraPorts "context" $ ) | nindent 4 }}
     {{- end }}
-  selector: {{- include "citus.coordinator.selectorLabels" . | nindent 4 }}
+  {{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.coordinator.podLabels .Values.commonLabels ) "context" . ) }}
+  selector: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: coordinator
 ---
-## Headless service for coordinator StatefulSet
+# Headless service: stable address of the coordinator pod for the other nodes
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ include "citus.coordinator.svcHeadless" . }}
-  namespace: {{ .Release.Namespace | quote }}
-  labels: {{- include "citus.coordinator.labels" . | nindent 4 }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: coordinator
   {{- if .Values.commonAnnotations }}
-  annotations: {{- toYaml .Values.commonAnnotations | nindent 4 }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
   type: ClusterIP
   clusterIP: None
+  publishNotReadyAddresses: true
   ports:
     - name: postgresql
       port: {{ .Values.coordinator.service.ports.postgresql }}
       targetPort: postgresql
-  selector: {{- include "citus.coordinator.selectorLabels" . | nindent 4 }}
+  {{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.coordinator.podLabels .Values.commonLabels ) "context" . ) }}
+  selector: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: coordinator

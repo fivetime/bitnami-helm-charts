@@ -1,71 +1,63 @@
 {{- /*
-Copyright Anthropic, Inc.
-SPDX-License-Identifier: Apache-2.0
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
 */}}
 
-apiVersion: apps/v1
+{{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.worker.podLabels .Values.commonLabels ) "context" . ) }}
+apiVersion: {{ include "common.capabilities.statefulset.apiVersion" . }}
 kind: StatefulSet
 metadata:
   name: {{ include "citus.worker.fullname" . }}
-  namespace: {{ .Release.Namespace | quote }}
-  labels: {{- include "citus.worker.labels" . | nindent 4 }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: worker
   {{- if .Values.commonAnnotations }}
-  annotations: {{- toYaml .Values.commonAnnotations | nindent 4 }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
+  {{- if not .Values.worker.autoscaling.enabled }}
   replicas: {{ .Values.worker.replicaCount }}
+  {{- end }}
   podManagementPolicy: {{ .Values.worker.podManagementPolicy }}
   serviceName: {{ include "citus.worker.svcHeadless" . }}
   {{- if .Values.worker.updateStrategy }}
   updateStrategy: {{- toYaml .Values.worker.updateStrategy | nindent 4 }}
   {{- end }}
   selector:
-    matchLabels: {{- include "citus.worker.selectorLabels" . | nindent 6 }}
+    matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 6 }}
+      app.kubernetes.io/component: worker
   template:
     metadata:
-      labels: {{- include "citus.worker.labels" . | nindent 8 }}
-        {{- if .Values.worker.podLabels }}
-        {{- toYaml .Values.worker.podLabels | nindent 8 }}
-        {{- end }}
+      labels: {{- include "common.labels.standard" ( dict "customLabels" $podLabels "context" $ ) | nindent 8 }}
+        app.kubernetes.io/component: worker
       annotations:
-        checksum/scripts: {{ include (print $.Template.BasePath "/configmap-scripts.yaml") . | sha256sum }}
-        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        checksum/scripts: {{ include "common.utils.checksumTemplate" ( dict "path" "/configmap-scripts.yaml" "context" $ ) }}
         {{- if .Values.worker.podAnnotations }}
-        {{- toYaml .Values.worker.podAnnotations | nindent 8 }}
+        {{- include "common.tplvalues.render" ( dict "value" .Values.worker.podAnnotations "context" $ ) | nindent 8 }}
         {{- end }}
     spec:
       {{- include "citus.imagePullSecrets" . | nindent 6 }}
-      serviceAccountName: {{ include "citus.worker.serviceAccountName" . }}
+      serviceAccountName: {{ include "citus.serviceAccountName" ( dict "component" "worker" "context" $ ) }}
+      automountServiceAccountToken: {{ .Values.worker.automountServiceAccountToken }}
       {{- if .Values.worker.hostAliases }}
-      hostAliases: {{- toYaml .Values.worker.hostAliases | nindent 8 }}
+      hostAliases: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.hostAliases "context" $ ) | nindent 8 }}
       {{- end }}
       {{- if .Values.worker.affinity }}
-      affinity: {{- toYaml .Values.worker.affinity | nindent 8 }}
+      affinity: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.affinity "context" $ ) | nindent 8 }}
       {{- else }}
       affinity:
-        podAntiAffinity:
-          {{- if eq .Values.worker.podAntiAffinityPreset "hard" }}
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels: {{- include "citus.worker.selectorLabels" . | nindent 20 }}
-              topologyKey: kubernetes.io/hostname
-          {{- else if eq .Values.worker.podAntiAffinityPreset "soft" }}
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                labelSelector:
-                  matchLabels: {{- include "citus.worker.selectorLabels" . | nindent 20 }}
-                topologyKey: kubernetes.io/hostname
-          {{- end }}
+        podAffinity: {{- include "common.affinities.pods" ( dict "type" .Values.worker.podAffinityPreset "component" "worker" "customLabels" $podLabels "context" $ ) | nindent 10 }}
+        podAntiAffinity: {{- include "common.affinities.pods" ( dict "type" .Values.worker.podAntiAffinityPreset "component" "worker" "customLabels" $podLabels "context" $ ) | nindent 10 }}
+        nodeAffinity: {{- include "common.affinities.nodes" ( dict "type" .Values.worker.nodeAffinityPreset.type "key" .Values.worker.nodeAffinityPreset.key "values" .Values.worker.nodeAffinityPreset.values ) | nindent 10 }}
       {{- end }}
       {{- if .Values.worker.nodeSelector }}
-      nodeSelector: {{- toYaml .Values.worker.nodeSelector | nindent 8 }}
+      nodeSelector: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.nodeSelector "context" $ ) | nindent 8 }}
       {{- end }}
       {{- if .Values.worker.tolerations }}
-      tolerations: {{- toYaml .Values.worker.tolerations | nindent 8 }}
+      tolerations: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.tolerations "context" $ ) | nindent 8 }}
       {{- end }}
       {{- if .Values.worker.topologySpreadConstraints }}
-      topologySpreadConstraints: {{- toYaml .Values.worker.topologySpreadConstraints | nindent 8 }}
+      topologySpreadConstraints: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.topologySpreadConstraints "context" $ ) | nindent 8 }}
       {{- end }}
       {{- if .Values.worker.priorityClassName }}
       priorityClassName: {{ .Values.worker.priorityClassName | quote }}
@@ -75,15 +67,11 @@ spec:
       {{- end }}
       terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
       {{- if .Values.worker.podSecurityContext.enabled }}
-      securityContext:
-        fsGroup: {{ .Values.worker.podSecurityContext.fsGroup }}
-        {{- if .Values.worker.podSecurityContext.fsGroupChangePolicy }}
-        fsGroupChangePolicy: {{ .Values.worker.podSecurityContext.fsGroupChangePolicy }}
-        {{- end }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" ( dict "secContext" .Values.worker.podSecurityContext "context" $ ) | nindent 8 }}
       {{- end }}
-      {{- if or .Values.worker.initContainers .Values.volumePermissions.enabled }}
+      {{- if or .Values.worker.initContainers (and .Values.volumePermissions.enabled .Values.worker.persistence.enabled) }}
       initContainers:
-        {{- if .Values.volumePermissions.enabled }}
+        {{- if and .Values.volumePermissions.enabled .Values.worker.persistence.enabled }}
         - name: volume-permissions
           image: {{ include "citus.volumePermissions.image" . }}
           imagePullPolicy: {{ .Values.volumePermissions.image.pullPolicy | quote }}
@@ -91,19 +79,22 @@ spec:
             - /bin/bash
             - -ec
             - |
-              mkdir -p /var/lib/postgresql/data
-              chown -R {{ .Values.worker.containerSecurityContext.runAsUser }}:{{ .Values.worker.podSecurityContext.fsGroup }} /var/lib/postgresql
-              chmod 700 /var/lib/postgresql/data
-          securityContext: {{- toYaml .Values.volumePermissions.containerSecurityContext | nindent 12 }}
+              chown -R {{ .Values.worker.containerSecurityContext.runAsUser }}:{{ .Values.worker.podSecurityContext.fsGroup }} /var/lib/postgresql/data
+          {{- if .Values.volumePermissions.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" ( dict "secContext" .Values.volumePermissions.containerSecurityContext "context" $ ) | nindent 12 }}
+          {{- end }}
           {{- if .Values.volumePermissions.resources }}
           resources: {{- toYaml .Values.volumePermissions.resources | nindent 12 }}
+          {{- else if ne .Values.volumePermissions.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" ( dict "type" .Values.volumePermissions.resourcesPreset ) | nindent 12 }}
           {{- end }}
           volumeMounts:
             - name: data
-              mountPath: /var/lib/postgresql
+              mountPath: /var/lib/postgresql/data
+              subPath: data
         {{- end }}
         {{- if .Values.worker.initContainers }}
-        {{- toYaml .Values.worker.initContainers | nindent 8 }}
+        {{- include "common.tplvalues.render" ( dict "value" .Values.worker.initContainers "context" $ ) | nindent 8 }}
         {{- end }}
       {{- end }}
       containers:
@@ -111,30 +102,28 @@ spec:
           image: {{ include "citus.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
           {{- if .Values.worker.containerSecurityContext.enabled }}
-          securityContext:
-            runAsUser: {{ .Values.worker.containerSecurityContext.runAsUser }}
-            runAsGroup: {{ .Values.worker.containerSecurityContext.runAsGroup }}
-            runAsNonRoot: {{ .Values.worker.containerSecurityContext.runAsNonRoot }}
-            allowPrivilegeEscalation: {{ .Values.worker.containerSecurityContext.allowPrivilegeEscalation }}
-            readOnlyRootFilesystem: {{ .Values.worker.containerSecurityContext.readOnlyRootFilesystem }}
-            {{- if .Values.worker.containerSecurityContext.seccompProfile }}
-            seccompProfile: {{- toYaml .Values.worker.containerSecurityContext.seccompProfile | nindent 14 }}
-            {{- end }}
-            {{- if .Values.worker.containerSecurityContext.capabilities }}
-            capabilities: {{- toYaml .Values.worker.containerSecurityContext.capabilities | nindent 14 }}
-            {{- end }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" ( dict "secContext" .Values.worker.containerSecurityContext "context" $ ) | nindent 12 }}
           {{- end }}
           {{- if .Values.diagnosticMode.enabled }}
-          command: {{- toYaml .Values.diagnosticMode.command | nindent 12 }}
-          args: {{- toYaml .Values.diagnosticMode.args | nindent 12 }}
+          command: {{- include "common.tplvalues.render" ( dict "value" .Values.diagnosticMode.command "context" $ ) | nindent 12 }}
           {{- else if .Values.worker.command }}
-          command: {{- toYaml .Values.worker.command | nindent 12 }}
-          {{- if .Values.worker.args }}
-          args: {{- toYaml .Values.worker.args | nindent 12 }}
+          command: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.command "context" $ ) | nindent 12 }}
+          {{- else }}
+          command:
+            - /bin/bash
+            - /opt/citus/scripts/entrypoint.sh
           {{- end }}
+          {{- if .Values.diagnosticMode.enabled }}
+          args: {{- include "common.tplvalues.render" ( dict "value" .Values.diagnosticMode.args "context" $ ) | nindent 12 }}
+          {{- else if .Values.worker.args }}
+          args: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.args "context" $ ) | nindent 12 }}
           {{- else }}
           args:
             - postgres
+            - -c
+            - {{ printf "port=%d" (int .Values.worker.containerPorts.postgresql) }}
+            - -c
+            - {{ printf "shared_preload_libraries=%s" .Values.postgresql.sharedPreloadLibraries | quote }}
             - -c
             - max_connections={{ .Values.postgresql.maxConnections }}
             - -c
@@ -146,44 +135,32 @@ spec:
             - -c
             - max_worker_processes={{ .Values.postgresql.maxWorkerProcesses }}
             {{- if .Values.worker.extraArgs }}
-            {{- range .Values.worker.extraArgs }}
-            - {{ . | quote }}
-            {{- end }}
+            {{- include "common.tplvalues.render" ( dict "value" .Values.worker.extraArgs "context" $ ) | nindent 12 }}
             {{- end }}
           {{- end }}
           env:
             - name: CITUS_NODE_ROLE
               value: "worker"
-            - name: POSTGRES_USER
-              value: "postgres"
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "citus.secretName" . }}
-                  key: {{ include "citus.secretPasswordKey" . }}
-            - name: POSTGRES_DB
-              value: {{ .Values.auth.database | quote }}
             - name: PGDATA
-              value: {{ include "citus.pgdata" . }}
-            {{- if .Values.auth.username }}
-            - name: POSTGRES_USER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "citus.secretName" . }}
-                  key: {{ include "citus.secretUserPasswordKey" . }}
-            {{- end }}
+              value: /var/lib/postgresql/data/pgdata
+            - name: PGPORT
+              value: {{ .Values.worker.containerPorts.postgresql | quote }}
+            # Written by entrypoint.sh: Citus nodes authenticate to each other with it
+            - name: PGPASSFILE
+              value: /tmp/.pgpass
+            {{- include "citus.credentialsEnv" . | nindent 12 }}
             {{- if .Values.worker.extraEnvVars }}
-            {{- toYaml .Values.worker.extraEnvVars | nindent 12 }}
+            {{- include "common.tplvalues.render" ( dict "value" .Values.worker.extraEnvVars "context" $ ) | nindent 12 }}
             {{- end }}
           {{- if or .Values.worker.extraEnvVarsCM .Values.worker.extraEnvVarsSecret }}
           envFrom:
             {{- if .Values.worker.extraEnvVarsCM }}
             - configMapRef:
-                name: {{ .Values.worker.extraEnvVarsCM }}
+                name: {{ include "common.tplvalues.render" ( dict "value" .Values.worker.extraEnvVarsCM "context" $ ) }}
             {{- end }}
             {{- if .Values.worker.extraEnvVarsSecret }}
             - secretRef:
-                name: {{ .Values.worker.extraEnvVarsSecret }}
+                name: {{ include "common.tplvalues.render" ( dict "value" .Values.worker.extraEnvVarsSecret "context" $ ) }}
             {{- end }}
           {{- end }}
           ports:
@@ -191,154 +168,176 @@ spec:
               containerPort: {{ .Values.worker.containerPorts.postgresql }}
           {{- if not .Values.diagnosticMode.enabled }}
           {{- if .Values.worker.customLivenessProbe }}
-          livenessProbe: {{- toYaml .Values.worker.customLivenessProbe | nindent 12 }}
+          livenessProbe: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.customLivenessProbe "context" $ ) | nindent 12 }}
           {{- else if .Values.worker.livenessProbe.enabled }}
-          livenessProbe:
+          livenessProbe: {{- include "common.tplvalues.render" ( dict "value" ( omit .Values.worker.livenessProbe "enabled" ) "context" $ ) | nindent 12 }}
             exec:
               command:
                 - /bin/sh
                 - -c
-                - exec pg_isready -U postgres -h localhost -p {{ .Values.worker.containerPorts.postgresql }}
-            initialDelaySeconds: {{ .Values.worker.livenessProbe.initialDelaySeconds }}
-            periodSeconds: {{ .Values.worker.livenessProbe.periodSeconds }}
-            timeoutSeconds: {{ .Values.worker.livenessProbe.timeoutSeconds }}
-            failureThreshold: {{ .Values.worker.livenessProbe.failureThreshold }}
-            successThreshold: {{ .Values.worker.livenessProbe.successThreshold }}
+                - exec pg_isready -U postgres -h localhost
           {{- end }}
           {{- if .Values.worker.customReadinessProbe }}
-          readinessProbe: {{- toYaml .Values.worker.customReadinessProbe | nindent 12 }}
+          readinessProbe: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.customReadinessProbe "context" $ ) | nindent 12 }}
           {{- else if .Values.worker.readinessProbe.enabled }}
-          readinessProbe:
+          readinessProbe: {{- include "common.tplvalues.render" ( dict "value" ( omit .Values.worker.readinessProbe "enabled" ) "context" $ ) | nindent 12 }}
             exec:
               command:
                 - /bin/sh
                 - -c
-                - exec pg_isready -U postgres -h localhost -p {{ .Values.worker.containerPorts.postgresql }}
-            initialDelaySeconds: {{ .Values.worker.readinessProbe.initialDelaySeconds }}
-            periodSeconds: {{ .Values.worker.readinessProbe.periodSeconds }}
-            timeoutSeconds: {{ .Values.worker.readinessProbe.timeoutSeconds }}
-            failureThreshold: {{ .Values.worker.readinessProbe.failureThreshold }}
-            successThreshold: {{ .Values.worker.readinessProbe.successThreshold }}
+                - exec pg_isready -U postgres -h localhost
           {{- end }}
           {{- if .Values.worker.customStartupProbe }}
-          startupProbe: {{- toYaml .Values.worker.customStartupProbe | nindent 12 }}
+          startupProbe: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.customStartupProbe "context" $ ) | nindent 12 }}
           {{- else if .Values.worker.startupProbe.enabled }}
-          startupProbe:
+          startupProbe: {{- include "common.tplvalues.render" ( dict "value" ( omit .Values.worker.startupProbe "enabled" ) "context" $ ) | nindent 12 }}
             exec:
               command:
                 - /bin/sh
                 - -c
-                - exec pg_isready -U postgres -h localhost -p {{ .Values.worker.containerPorts.postgresql }}
-            initialDelaySeconds: {{ .Values.worker.startupProbe.initialDelaySeconds }}
-            periodSeconds: {{ .Values.worker.startupProbe.periodSeconds }}
-            timeoutSeconds: {{ .Values.worker.startupProbe.timeoutSeconds }}
-            failureThreshold: {{ .Values.worker.startupProbe.failureThreshold }}
-            successThreshold: {{ .Values.worker.startupProbe.successThreshold }}
+                - exec pg_isready -U postgres -h localhost
+          {{- end }}
+          {{- with ( include "citus.lifecycle" ( dict "hooks" .Values.worker.lifecycleHooks "context" $ ) ) }}
+          lifecycle: {{- . | nindent 12 }}
           {{- end }}
           {{- end }}
-          resources: {{- include "citus.worker.resources" . | nindent 12 }}
-          {{- with (include "citus.lifecycle" (dict "hooks" .Values.worker.lifecycleHooks "context" $)) }}
-          {{- . | nindent 10 }}
+          {{- if .Values.worker.resources }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          {{- else if ne .Values.worker.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" ( dict "type" .Values.worker.resourcesPreset ) | nindent 12 }}
           {{- end }}
           volumeMounts:
+            # The image declares a volume at this very path: mounting the parent directory instead
+            # makes containerd hide the persistent volume behind an ephemeral one
             - name: data
-              mountPath: /var/lib/postgresql
+              mountPath: /var/lib/postgresql/data
+              subPath: data
+            - name: scripts
+              mountPath: /opt/citus/scripts
             - name: scripts
               mountPath: /docker-entrypoint-initdb.d/init-citus.sh
               subPath: init-citus.sh
-            - name: scripts
-              mountPath: /opt/citus/citus-extension-update.sh
-              subPath: citus-extension-update.sh
+            - name: empty-dir
+              mountPath: /tmp
+              subPath: tmp-dir
+            - name: empty-dir
+              mountPath: /var/run/postgresql
+              subPath: run-dir
+            {{- if .Values.shmVolume.enabled }}
+            - name: dshm
+              mountPath: /dev/shm
+            {{- end }}
+            {{- if .Values.auth.usePasswordFiles }}
+            - name: citus-credentials
+              mountPath: /opt/citus/secrets
+              readOnly: true
+            {{- end }}
             {{- if .Values.worker.extraVolumeMounts }}
-            {{- toYaml .Values.worker.extraVolumeMounts | nindent 12 }}
+            {{- include "common.tplvalues.render" ( dict "value" .Values.worker.extraVolumeMounts "context" $ ) | nindent 12 }}
             {{- end }}
         {{- if .Values.metrics.enabled }}
         - name: metrics
           image: {{ include "citus.metrics.image" . }}
           imagePullPolicy: {{ .Values.metrics.image.pullPolicy | quote }}
           {{- if .Values.metrics.containerSecurityContext.enabled }}
-          securityContext:
-            runAsUser: {{ .Values.metrics.containerSecurityContext.runAsUser }}
-            runAsGroup: {{ .Values.metrics.containerSecurityContext.runAsGroup }}
-            runAsNonRoot: {{ .Values.metrics.containerSecurityContext.runAsNonRoot }}
-            allowPrivilegeEscalation: {{ .Values.metrics.containerSecurityContext.allowPrivilegeEscalation }}
-            readOnlyRootFilesystem: {{ .Values.metrics.containerSecurityContext.readOnlyRootFilesystem }}
-            {{- if .Values.metrics.containerSecurityContext.seccompProfile }}
-            seccompProfile: {{- toYaml .Values.metrics.containerSecurityContext.seccompProfile | nindent 14 }}
-            {{- end }}
-            {{- if .Values.metrics.containerSecurityContext.capabilities }}
-            capabilities: {{- toYaml .Values.metrics.containerSecurityContext.capabilities | nindent 14 }}
-            {{- end }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" ( dict "secContext" .Values.metrics.containerSecurityContext "context" $ ) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.diagnosticMode.enabled }}
+          command: {{- include "common.tplvalues.render" ( dict "value" .Values.diagnosticMode.command "context" $ ) | nindent 12 }}
+          args: {{- include "common.tplvalues.render" ( dict "value" .Values.diagnosticMode.args "context" $ ) | nindent 12 }}
+          {{- else }}
+          args:
+            - {{ printf "--web.listen-address=:%d" (int .Values.metrics.containerPorts.metrics) }}
           {{- end }}
           env:
-            # POSTGRES_PASSWORD must come first: Kubernetes only expands $(VAR) references to
-            # variables defined earlier in the list
-            - name: POSTGRES_PASSWORD
+            - name: DATA_SOURCE_URI
+              value: {{ printf "localhost:%d/%s?sslmode=disable" (int .Values.worker.containerPorts.postgresql) .Values.auth.database | quote }}
+            - name: DATA_SOURCE_USER
+              value: "postgres"
+            {{- if .Values.auth.usePasswordFiles }}
+            - name: DATA_SOURCE_PASS_FILE
+              value: {{ printf "/opt/citus/secrets/%s" (include "citus.adminPasswordKey" .) | quote }}
+            {{- else }}
+            - name: DATA_SOURCE_PASS
               valueFrom:
                 secretKeyRef:
                   name: {{ include "citus.secretName" . }}
-                  key: {{ include "citus.secretPasswordKey" . }}
-            - name: DATA_SOURCE_NAME
-              value: "postgresql://postgres:$(POSTGRES_PASSWORD)@localhost:5432/{{ .Values.auth.database }}?sslmode=disable"
+                  key: {{ include "citus.adminPasswordKey" . }}
+            {{- end }}
           ports:
             - name: metrics
               containerPort: {{ .Values.metrics.containerPorts.metrics }}
           {{- if not .Values.diagnosticMode.enabled }}
           {{- if .Values.metrics.livenessProbe.enabled }}
-          livenessProbe:
+          livenessProbe: {{- include "common.tplvalues.render" ( dict "value" ( omit .Values.metrics.livenessProbe "enabled" ) "context" $ ) | nindent 12 }}
             httpGet:
               path: /
               port: metrics
-            initialDelaySeconds: {{ .Values.metrics.livenessProbe.initialDelaySeconds }}
-            periodSeconds: {{ .Values.metrics.livenessProbe.periodSeconds }}
-            timeoutSeconds: {{ .Values.metrics.livenessProbe.timeoutSeconds }}
-            failureThreshold: {{ .Values.metrics.livenessProbe.failureThreshold }}
-            successThreshold: {{ .Values.metrics.livenessProbe.successThreshold }}
           {{- end }}
           {{- if .Values.metrics.readinessProbe.enabled }}
-          readinessProbe:
+          readinessProbe: {{- include "common.tplvalues.render" ( dict "value" ( omit .Values.metrics.readinessProbe "enabled" ) "context" $ ) | nindent 12 }}
             httpGet:
               path: /
               port: metrics
-            initialDelaySeconds: {{ .Values.metrics.readinessProbe.initialDelaySeconds }}
-            periodSeconds: {{ .Values.metrics.readinessProbe.periodSeconds }}
-            timeoutSeconds: {{ .Values.metrics.readinessProbe.timeoutSeconds }}
-            failureThreshold: {{ .Values.metrics.readinessProbe.failureThreshold }}
-            successThreshold: {{ .Values.metrics.readinessProbe.successThreshold }}
           {{- end }}
           {{- end }}
+          {{- if .Values.metrics.resources }}
           resources: {{- toYaml .Values.metrics.resources | nindent 12 }}
+          {{- else if ne .Values.metrics.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" ( dict "type" .Values.metrics.resourcesPreset ) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.auth.usePasswordFiles }}
+          volumeMounts:
+            - name: citus-credentials
+              mountPath: /opt/citus/secrets
+              readOnly: true
+          {{- end }}
         {{- end }}
         {{- if .Values.worker.sidecars }}
-        {{- toYaml .Values.worker.sidecars | nindent 8 }}
+        {{- include "common.tplvalues.render" ( dict "value" .Values.worker.sidecars "context" $ ) | nindent 8 }}
         {{- end }}
       volumes:
         - name: scripts
           configMap:
-            name: {{ include "citus.fullname" . }}-scripts
+            name: {{ include "common.names.fullname" . }}-scripts
             defaultMode: 0755
+        - name: empty-dir
+          emptyDir: {}
+        {{- if .Values.shmVolume.enabled }}
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            {{- if .Values.shmVolume.sizeLimit }}
+            sizeLimit: {{ .Values.shmVolume.sizeLimit }}
+            {{- end }}
+        {{- end }}
+        {{- if .Values.auth.usePasswordFiles }}
+        {{- include "citus.credentialsVolume" . | nindent 8 }}
+        {{- end }}
         {{- if .Values.worker.extraVolumes }}
-        {{- toYaml .Values.worker.extraVolumes | nindent 8 }}
+        {{- include "common.tplvalues.render" ( dict "value" .Values.worker.extraVolumes "context" $ ) | nindent 8 }}
+        {{- end }}
+        {{- if not .Values.worker.persistence.enabled }}
+        - name: data
+          emptyDir: {}
         {{- end }}
   {{- if .Values.worker.persistence.enabled }}
   volumeClaimTemplates:
     - metadata:
         name: data
         {{- if .Values.worker.persistence.annotations }}
-        annotations: {{- toYaml .Values.worker.persistence.annotations | nindent 10 }}
+        annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.persistence.annotations "context" $ ) | nindent 10 }}
         {{- end }}
         {{- if .Values.worker.persistence.labels }}
-        labels: {{- toYaml .Values.worker.persistence.labels | nindent 10 }}
+        labels: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.persistence.labels "context" $ ) | nindent 10 }}
         {{- end }}
       spec:
         accessModes: {{- toYaml .Values.worker.persistence.accessModes | nindent 10 }}
-        {{- if or .Values.worker.persistence.storageClass .Values.global.storageClass }}
-        storageClassName: {{ coalesce .Values.worker.persistence.storageClass .Values.global.storageClass | quote }}
-        {{- end }}
+        {{- include "common.storage.class" ( dict "persistence" .Values.worker.persistence "global" .Values.global ) | nindent 8 }}
         resources:
           requests:
             storage: {{ .Values.worker.persistence.size | quote }}
         {{- if .Values.worker.persistence.selector }}
-        selector: {{- toYaml .Values.worker.persistence.selector | nindent 10 }}
+        selector: {{- include "common.tplvalues.render" ( dict "value" .Values.worker.persistence.selector "context" $ ) | nindent 10 }}
         {{- end }}
   {{- end }}

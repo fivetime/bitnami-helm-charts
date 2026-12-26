@@ -1,18 +1,221 @@
 {{- /*
-Copyright Anthropic, Inc.
-SPDX-License-Identifier: Apache-2.0
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
 */}}
 
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "citus.fullname" . }}-scripts
-  namespace: {{ .Release.Namespace | quote }}
-  labels: {{- include "citus.labels" . | nindent 4 }}
+  name: {{ include "common.names.fullname" . }}-scripts
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
   {{- if .Values.commonAnnotations }}
-  annotations: {{- toYaml .Values.commonAnnotations | nindent 4 }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 data:
+  extra.conf: |
+    # postgresql.extraConfiguration
+    {{- include "common.tplvalues.render" ( dict "value" .Values.postgresql.extraConfiguration "context" $ ) | nindent 4 }}
+
+  lib.sh: |
+    #!/bin/bash
+    # Functions shared by the scripts of this chart.
+
+    # Prints the value of the variable $1, or the content of the file named by ${1}_FILE.
+    read_secret() {
+      local file="${1}_FILE"
+      if [ -n "${!file:-}" ]; then cat "${!file}"; else printf '%s' "${!1:-}"; fi
+    }
+
+    # Writes the password file libpq uses for the connections between Citus nodes.
+    write_pgpass() {
+      local file="${PGPASSFILE:-/tmp/.pgpass}"
+      (
+        umask 077
+        pgpass_line postgres "$(read_secret POSTGRES_PASSWORD)" > "${file}.tmp"
+        if [ -n "${CITUS_CUSTOM_USER:-}" ]; then
+          pgpass_line "${CITUS_CUSTOM_USER}" "$(read_secret CITUS_CUSTOM_PASSWORD)" >> "${file}.tmp"
+        fi
+      )
+      mv -f "${file}.tmp" "${file}"
+    }
+
+    # ":" and "\" must be escaped in a password file.
+    pgpass_line() {
+      printf '*:*:*:%s:%s\n' "$(printf '%s' "$1" | sed 's/[\\:]/\\&/g')" "$(printf '%s' "$2" | sed 's/[\\:]/\\&/g')"
+    }
+
+    # Adds the settings of the chart to the files of an initialized data directory. Idempotent.
+    configure_pgdata() {
+      if ! grep -q '/opt/citus/scripts/extra.conf' "${PGDATA}/postgresql.conf"; then
+        printf "\n# Added by the Helm chart: postgresql.extraConfiguration\ninclude_if_exists = '/opt/citus/scripts/extra.conf'\n" >> "${PGDATA}/postgresql.conf"
+      fi
+      {{- if .Values.backup.enabled }}
+      if ! grep -Eq '^host[[:space:]]+replication[[:space:]]+postgres[[:space:]]+all[[:space:]]' "${PGDATA}/pg_hba.conf"; then
+        printf '\n# Added by the Helm chart: pg_basebackup from the backup job\nhost replication postgres all scram-sha-256\n' >> "${PGDATA}/pg_hba.conf"
+      fi
+      {{- end }}
+    }
+
+    # Creates the custom user, as the owner of the database, unless it already exists.
+    # The connection comes from the libpq environment variables.
+    create_custom_user() {
+      [ -n "${CITUS_CUSTOM_USER:-}" ] || return 0
+      CUSTOM_PASSWORD="$(read_secret CITUS_CUSTOM_PASSWORD)" psql -v ON_ERROR_STOP=1 -qAt <<'EOSQL'
+    \getenv user CITUS_CUSTOM_USER
+    \getenv password CUSTOM_PASSWORD
+    SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'user') AS missing \gset
+    \if :missing
+      CREATE ROLE :"user" WITH LOGIN PASSWORD :'password';
+      SELECT format('ALTER DATABASE %I OWNER TO %I', current_database(), :'user') \gexec
+      \echo created user :user
+    \endif
+    EOSQL
+    }
+
+  entrypoint.sh: |
+    #!/bin/bash
+    # Prepares the node and hands over to the entrypoint of the image.
+    set -eo pipefail
+    . /opt/citus/scripts/lib.sh
+    write_pgpass
+    if [ -s "${PGDATA}/PG_VERSION" ]; then
+      # The kubelet makes the files of the volume group readable to apply the fsGroup, and PostgreSQL
+      # refuses to start with such a private key (Citus generates one)
+      find "${PGDATA}" -maxdepth 1 -name '*.key' -user "$(id -u)" -exec chmod 0600 {} +
+      configure_pgdata
+    elif [ "$1" = postgres ] && command -v docker-ensure-initdb.sh >/dev/null; then
+      # Initialize in a separate process (which runs init-citus.sh). docker-entrypoint.sh would leave
+      # the password of "postgres" in PGPASSWORD, which the server then uses, instead of the
+      # password file, to connect to the other nodes as any user.
+      docker-ensure-initdb.sh "$@"
+    fi
+    exec docker-entrypoint.sh "$@"
+
+  init-citus.sh: |
+    #!/bin/bash
+    # Runs once, from the entrypoint of the image, when the data directory is created. The server
+    # running at that point only listens on the unix socket.
+    set -eo pipefail
+    . /opt/citus/scripts/lib.sh
+    export PGUSER=postgres PGDATABASE="${POSTGRES_DB}"
+    unset PGHOST
+    echo "init-citus: initializing ${CITUS_NODE_ROLE} node"
+    psql -v ON_ERROR_STOP=1 -qc "CREATE EXTENSION IF NOT EXISTS citus"
+    create_custom_user
+    configure_pgdata
+    echo "init-citus: done"
+
+  stop.sh: |
+    #!/bin/bash
+    # preStop hook. The SIGTERM of the kubelet asks PostgreSQL to wait for all the clients to
+    # disconnect, which the other Citus nodes do not do: request a fast shutdown instead.
+    pg_ctl stop -D "${PGDATA}" -m fast -W
+
+    # The maintenance daemon of Citus may not stop while it connects to a node that has just gone
+    # away, as in a rolling update, and PostgreSQL would be killed at the end of the grace period.
+    # Do not wait for it: committed data is safe in the WAL, which is replayed on the next start.
+    # The final checkpoint, which only starts once the daemon is gone, is never interrupted.
+    sleep 5
+    if grep -qsa '^postgres: Citus Maintenance Daemon' /proc/[0-9]*/cmdline; then
+      echo "stop: the Citus maintenance daemon does not stop, forcing an immediate shutdown" > /proc/1/fd/2
+      pg_ctl stop -D "${PGDATA}" -m immediate -W
+    fi
+
+  register-workers.sh: |
+    #!/bin/bash
+    # Registers the coordinator and the workers in the Citus metadata. Idempotent.
+    set -eo pipefail
+    . /opt/citus/scripts/lib.sh
+    write_pgpass
+    export PGHOST="${COORDINATOR_HOST}" PGPORT="${COORDINATOR_PORT}" PGUSER=postgres PGDATABASE="${POSTGRES_DB}" PGCONNECT_TIMEOUT=10
+
+    wait_for() {
+      echo "Waiting for $1:$2"
+      until psql -h "$1" -p "$2" -qAtc "SELECT 1 FROM pg_extension WHERE extname = 'citus'" 2>/dev/null | grep -q 1; do
+        sleep 3
+      done
+    }
+
+    worker_host() {
+      echo "${WORKER_NAME}-$1.${WORKER_DOMAIN}"
+    }
+
+    wait_for "${COORDINATOR_HOST}" "${COORDINATOR_PORT}"
+    create_custom_user
+
+    # Workers need the address of the coordinator. Keep whatever is already set, except the
+    # "localhost" that Citus sets by itself on a single node.
+    psql -v ON_ERROR_STOP=1 -v host="${COORDINATOR_HOST}" -v port="${COORDINATOR_PORT}" -qAt <<'EOSQL'
+    SELECT citus_set_coordinator_host(:'host', :port)
+    WHERE NOT EXISTS (SELECT 1 FROM pg_dist_node WHERE groupid = 0 AND nodename <> 'localhost');
+    EOSQL
+
+    i=0
+    # Beyond WORKER_COUNT, also register the workers an autoscaler added. Without one, such a worker
+    # is being removed and must not be registered again.
+    while [ "${i}" -lt "${WORKER_COUNT}" ] ||
+      { [ "${WORKER_AUTOSCALING}" = true ] && getent hosts "$(worker_host "${i}")" >/dev/null; }; do
+      host="$(worker_host "${i}")"
+      wait_for "${host}" "${WORKER_PORT}"
+      psql -v ON_ERROR_STOP=1 -v host="${host}" -v port="${WORKER_PORT}" -qAt <<'EOSQL'
+    SELECT CASE
+      WHEN NOT EXISTS (SELECT 1 FROM pg_dist_node WHERE nodename = :'host' AND nodeport = :port)
+        THEN 'registered ' || :'host' || ', node id ' || citus_add_node(:'host', :port)
+      WHEN EXISTS (SELECT 1 FROM pg_dist_node WHERE nodename = :'host' AND nodeport = :port AND NOT isactive)
+        THEN 'activated ' || :'host' || ', node id ' || citus_activate_node(:'host', :port)
+      ELSE 'already registered: ' || :'host'
+    END;
+    EOSQL
+      i=$((i + 1))
+    done
+
+    echo "Active workers:"
+    psql -v ON_ERROR_STOP=1 -c "SELECT * FROM citus_get_active_worker_nodes() ORDER BY 1"
+
+  {{- if .Values.backup.enabled }}
+
+  backup.sh: |
+    #!/bin/bash
+    # Physical backup of every node of the cluster, taken in parallel.
+    set -eo pipefail
+    . /opt/citus/scripts/lib.sh
+    write_pgpass
+    export PGUSER=postgres PGCONNECT_TIMEOUT=10
+    name="$(date -u +%Y%m%d_%H%M%S)"
+    partial="/backups/.partial-${name}"
+    rm -rf /backups/.partial-*
+    mkdir -p "${partial}"
+
+    # The metadata of the coordinator is the list of nodes to back up
+    nodes="$(psql -h "${COORDINATOR_HOST}" -p "${COORDINATOR_PORT}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 -qAt -F ' ' \
+      -c "SELECT nodename, nodeport FROM pg_dist_node WHERE groupid <> 0 AND noderole = 'primary' AND isactive ORDER BY 1")"
+    nodes="${COORDINATOR_HOST} ${COORDINATOR_PORT}"$'\n'"${nodes}"
+
+    pids=()
+    while read -r host port; do
+      [ -n "${host}" ] || continue
+      echo "Backing up ${host}:${port}"
+      pg_basebackup -h "${host}" -p "${port}" -D "${partial}/${host%%.*}" -F tar -z -X stream -c fast &
+      pids+=("$!")
+    done <<< "${nodes}"
+    failed=0
+    for pid in "${pids[@]}"; do wait "${pid}" || failed=1; done
+    if [ "${failed}" -ne 0 ]; then
+      echo "Backup failed, removing the partial backup" >&2
+      rm -rf "${partial}"
+      exit 1
+    fi
+
+    # Only complete backups get their final name
+    mv "${partial}" "/backups/${name}"
+    find /backups -mindepth 1 -maxdepth 1 -type d -name '[0-9]*_[0-9]*' -mtime "+${RETENTION_DAYS}" -print -exec rm -rf {} +
+    echo "Backup ${name} completed"
+    du -sh /backups/*
+  {{- end }}
+
+  {{- if .Values.postgresql.autoUpdateCitusExtension }}
+
   citus-extension-update.sh: |
     #!/bin/bash
     # postStart hook: once PostgreSQL accepts TCP connections (i.e. the real server, not the
@@ -22,7 +225,7 @@ data:
     # It never fails the hook: a failing postStart would kill the container.
     timeout=${CITUS_EXTENSION_UPDATE_TIMEOUT:-600}
     end=$((SECONDS + timeout))
-    until pg_isready -h localhost -p 5432 -U postgres >/dev/null 2>&1; do
+    until pg_isready -h localhost -U postgres >/dev/null 2>&1; do
       if [ "${SECONDS}" -ge "${end}" ]; then
         echo "citus-extension-update: PostgreSQL not ready after ${timeout}s, skipping"
         exit 0
@@ -47,176 +250,4 @@ data:
       fi
     done
     exit 0
-
-  init-citus.sh: |
-    #!/bin/bash
-    set -e
-    
-    echo "=== Citus Initialization Script ==="
-    echo "Node role: ${CITUS_NODE_ROLE:-unknown}"
-    
-    # Wait for PostgreSQL to be ready
-    until pg_isready -h localhost -p 5432 -U postgres; do
-      echo "Waiting for PostgreSQL to start..."
-      sleep 2
-    done
-    
-    echo "PostgreSQL is ready, creating Citus extension..."
-    
-    # Create Citus extension if not exists
-    psql -U postgres -d {{ .Values.auth.database }} <<-EOSQL
-      CREATE EXTENSION IF NOT EXISTS citus;
-    EOSQL
-    
-    # Set WAL level for logical replication (required for rebalancing)
-    psql -U postgres -c "ALTER SYSTEM SET wal_level = 'logical';"
-    psql -U postgres -c "SELECT pg_reload_conf();"
-    
-    {{- if .Values.auth.username }}
-    # Create custom user if specified
-    psql -U postgres -d {{ .Values.auth.database }} <<-EOSQL
-      DO \$\$
-      BEGIN
-        IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = '{{ .Values.auth.username }}') THEN
-          CREATE ROLE {{ .Values.auth.username }} WITH LOGIN PASSWORD '${POSTGRES_USER_PASSWORD}';
-        END IF;
-      END
-      \$\$;
-      
-      GRANT ALL PRIVILEGES ON DATABASE {{ .Values.auth.database }} TO {{ .Values.auth.username }};
-    EOSQL
-    {{- end }}
-    
-    # Configure pg_hba.conf for cluster communication
-    echo "Configuring pg_hba.conf..."
-    cat >> ${PGDATA}/pg_hba.conf <<EOF
-    # Allow connections from cluster pods (Kubernetes networks)
-    host    all             all             10.0.0.0/8              scram-sha-256
-    host    all             all             172.16.0.0/12           scram-sha-256
-    host    all             all             192.168.0.0/16          scram-sha-256
-    EOF
-    
-    psql -U postgres -c "SELECT pg_reload_conf();"
-    
-    echo "Citus initialization completed successfully"
-
-  setup-coordinator.sh: |
-    #!/bin/bash
-    set -e
-    
-    echo "=== Coordinator Setup Script ==="
-    
-    # Configure pg_hba.conf for coordinator
-    cat >> ${PGDATA}/pg_hba.conf <<EOF
-    # Allow connections from worker nodes
-    host    all             all             10.0.0.0/8              scram-sha-256
-    host    all             all             172.16.0.0/12           scram-sha-256
-    host    all             all             192.168.0.0/16          scram-sha-256
-    EOF
-    
-    # Reload configuration
-    pg_ctl reload -D ${PGDATA}
-    
-    echo "Coordinator setup completed"
-
-  setup-worker.sh: |
-    #!/bin/bash
-    set -e
-    
-    echo "=== Worker Setup Script ==="
-    
-    # Configure pg_hba.conf for worker
-    cat >> ${PGDATA}/pg_hba.conf <<EOF
-    # Allow connections from coordinator and other workers
-    host    all             all             10.0.0.0/8              scram-sha-256
-    host    all             all             172.16.0.0/12           scram-sha-256
-    host    all             all             192.168.0.0/16          scram-sha-256
-    EOF
-    
-    # Reload configuration
-    pg_ctl reload -D ${PGDATA}
-    
-    echo "Worker setup completed"
-
-  register-workers.sh: |
-    #!/bin/bash
-    set -e
-    
-    echo "=== Worker Registration Script ==="
-    
-    COORDINATOR_HOST="{{ include "citus.coordinator.fullname" . }}"
-    WORKER_SVC="{{ include "citus.worker.svcHeadless" . }}"
-    WORKER_BASE="{{ include "citus.worker.fullname" . }}"
-    NAMESPACE="{{ .Release.Namespace }}"
-    CLUSTER_DOMAIN="{{ .Values.clusterDomain }}"
-    WORKER_COUNT={{ .Values.worker.replicaCount }}
-    
-    export PGPASSWORD="${POSTGRES_PASSWORD}"
-    
-    # Wait for coordinator to be ready
-    echo "Waiting for coordinator at ${COORDINATOR_HOST}..."
-    until pg_isready -h ${COORDINATOR_HOST} -p 5432 -U postgres -t 5; do
-      echo "Coordinator not ready, waiting..."
-      sleep 5
-    done
-    
-    echo "Coordinator is ready, waiting for workers..."
-    
-    # Wait for all workers to be ready
-    for i in $(seq 0 $((WORKER_COUNT - 1))); do
-      WORKER_HOST="${WORKER_BASE}-${i}.${WORKER_SVC}.${NAMESPACE}.svc.${CLUSTER_DOMAIN}"
-      echo "Waiting for worker ${i} at ${WORKER_HOST}..."
-      until pg_isready -h ${WORKER_HOST} -p 5432 -U postgres -t 5; do
-        echo "Worker ${i} not ready, waiting..."
-        sleep 5
-      done
-      echo "Worker ${i} is ready"
-    done
-    
-    echo "All workers are ready, registering with coordinator..."
-    
-    # Create Citus extension if not exists
-    psql -h ${COORDINATOR_HOST} -U postgres -d {{ .Values.auth.database }} -c "CREATE EXTENSION IF NOT EXISTS citus;"
-    
-    # Get currently registered workers
-    REGISTERED=$(psql -h ${COORDINATOR_HOST} -U postgres -d {{ .Values.auth.database }} -t -c "SELECT nodename FROM pg_dist_node WHERE noderole = 'primary';" | tr -d ' ')
-    
-    # Register each worker
-    for i in $(seq 0 $((WORKER_COUNT - 1))); do
-      WORKER_HOST="${WORKER_BASE}-${i}.${WORKER_SVC}.${NAMESPACE}.svc.${CLUSTER_DOMAIN}"
-      
-      if echo "${REGISTERED}" | grep -q "${WORKER_HOST}"; then
-        echo "Worker ${i} (${WORKER_HOST}) already registered"
-      else
-        echo "Registering worker ${i} (${WORKER_HOST})..."
-        psql -h ${COORDINATOR_HOST} -U postgres -d {{ .Values.auth.database }} -c "SELECT citus_add_node('${WORKER_HOST}', 5432);" || {
-          echo "Warning: Failed to register worker ${i}, it might already be registered or there was an error"
-        }
-      fi
-    done
-    
-    # Verify registration
-    echo "=== Current cluster status ==="
-    psql -h ${COORDINATOR_HOST} -U postgres -d {{ .Values.auth.database }} -c "SELECT * FROM citus_get_active_worker_nodes();"
-    
-    echo "Worker registration completed"
-
-  health-check.sh: |
-    #!/bin/bash
-    # Simple health check for pg_isready
-    exec pg_isready -h localhost -p 5432 -U postgres
-
-  readiness-check.sh: |
-    #!/bin/bash
-    # Check if PostgreSQL is ready and Citus extension is loaded
-    pg_isready -h localhost -p 5432 -U postgres || exit 1
-    
-    # Check if Citus extension exists
-    CITUS_EXISTS=$(psql -U postgres -d {{ .Values.auth.database }} -t -c "SELECT 1 FROM pg_extension WHERE extname = 'citus';" 2>/dev/null | tr -d ' ')
-    
-    if [ "${CITUS_EXISTS}" = "1" ]; then
-      exit 0
-    else
-      echo "Citus extension not yet loaded"
-      exit 1
-    fi
+  {{- end }}

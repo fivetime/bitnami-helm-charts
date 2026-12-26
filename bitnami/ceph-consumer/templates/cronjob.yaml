@@ -1,104 +1,152 @@
-{{/*
-Copyright The Rook Authors.
-SPDX-License-Identifier: Apache-2.0
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- $kubeconfigProvided := or .Values.provider.kubeconfig .Values.provider.kubeconfigSecret }}
-{{- if and .Values.controller.enabled $kubeconfigProvided }}
-apiVersion: {{ include "common.capabilities.cronjob.apiVersion" . }}
+{{- include "ceph-consumer.validateValues" . }}
+apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "common.names.fullname" . }}
+  name: {{ include "ceph-consumer.cronjobName" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
-  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
-    app.kubernetes.io/component: controller
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
-  {{- end }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: sync
+  {{- include "ceph-consumer.annotations" (dict "annotations" list "context" .) | nindent 2 }}
 spec:
-  schedule: {{ .Values.controller.schedule | quote }}
-  concurrencyPolicy: {{ .Values.controller.concurrencyPolicy }}
-  successfulJobsHistoryLimit: {{ .Values.controller.successfulJobsHistoryLimit }}
-  failedJobsHistoryLimit: {{ .Values.controller.failedJobsHistoryLimit }}
-  {{- if .Values.controller.startingDeadlineSeconds }}
-  startingDeadlineSeconds: {{ .Values.controller.startingDeadlineSeconds }}
+  schedule: {{ .Values.cronjob.schedule | quote }}
+  suspend: {{ .Values.cronjob.suspend }}
+  # Two synchronizations must not run at the same time
+  concurrencyPolicy: Forbid
+  {{- if .Values.cronjob.startingDeadlineSeconds }}
+  startingDeadlineSeconds: {{ .Values.cronjob.startingDeadlineSeconds }}
   {{- end }}
+  successfulJobsHistoryLimit: {{ .Values.cronjob.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.cronjob.failedJobsHistoryLimit }}
   jobTemplate:
     spec:
-      {{- if .Values.controller.activeDeadlineSeconds }}
-      activeDeadlineSeconds: {{ .Values.controller.activeDeadlineSeconds }}
+      {{- if and .Values.cronjob.activeDeadlineSeconds (not .Values.diagnosticMode.enabled) }}
+      activeDeadlineSeconds: {{ .Values.cronjob.activeDeadlineSeconds }}
       {{- end }}
-      backoffLimit: {{ .Values.controller.backoffLimit }}
-      {{- if .Values.controller.ttlSecondsAfterFinished }}
-      ttlSecondsAfterFinished: {{ .Values.controller.ttlSecondsAfterFinished }}
+      backoffLimit: {{ .Values.cronjob.backoffLimit }}
+      {{- if not (kindIs "invalid" .Values.cronjob.ttlSecondsAfterFinished) }}
+      {{- if ne (toString .Values.cronjob.ttlSecondsAfterFinished) "" }}
+      ttlSecondsAfterFinished: {{ .Values.cronjob.ttlSecondsAfterFinished }}
+      {{- end }}
       {{- end }}
       template:
         metadata:
-          {{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.controller.podLabels .Values.commonLabels ) "context" . ) }}
-          labels: {{- include "common.labels.standard" ( dict "customLabels" $podLabels "context" $ ) | nindent 12 }}
-            app.kubernetes.io/component: controller
-          {{- if .Values.controller.podAnnotations }}
-          annotations: {{- include "common.tplvalues.render" (dict "value" .Values.controller.podAnnotations "context" $) | nindent 12 }}
-          {{- end }}
+          {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.podLabels .Values.commonLabels) "context" .) }}
+          labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" .) | nindent 12 }}
+            app.kubernetes.io/component: sync
+          {{- include "ceph-consumer.annotations" (dict "annotations" (list .Values.podAnnotations) "context" .) | nindent 10 }}
         spec:
           {{- include "ceph-consumer.imagePullSecrets" . | nindent 10 }}
           serviceAccountName: {{ include "ceph-consumer.serviceAccountName" . }}
-          restartPolicy: OnFailure
-          {{- if .Values.controller.podSecurityContext.enabled }}
-          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.controller.podSecurityContext "context" $) | nindent 12 }}
+          automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+          restartPolicy: {{ .Values.cronjob.restartPolicy }}
+          {{- if .Values.hostAliases }}
+          hostAliases: {{- include "common.tplvalues.render" (dict "value" .Values.hostAliases "context" .) | nindent 12 }}
           {{- end }}
-          {{- if .Values.controller.affinity }}
-          affinity: {{- include "common.tplvalues.render" (dict "value" .Values.controller.affinity "context" $) | nindent 12 }}
+          {{- if .Values.affinity }}
+          affinity: {{- include "common.tplvalues.render" (dict "value" .Values.affinity "context" .) | nindent 12 }}
           {{- end }}
-          {{- if .Values.controller.nodeSelector }}
-          nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.controller.nodeSelector "context" $) | nindent 12 }}
+          {{- if .Values.nodeSelector }}
+          nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.nodeSelector "context" .) | nindent 12 }}
           {{- end }}
-          {{- if .Values.controller.tolerations }}
-          tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.controller.tolerations "context" $) | nindent 12 }}
+          {{- if .Values.tolerations }}
+          tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.tolerations "context" .) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.topologySpreadConstraints }}
+          topologySpreadConstraints: {{- include "common.tplvalues.render" (dict "value" .Values.topologySpreadConstraints "context" .) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.priorityClassName }}
+          priorityClassName: {{ .Values.priorityClassName | quote }}
+          {{- end }}
+          {{- if .Values.schedulerName }}
+          schedulerName: {{ .Values.schedulerName | quote }}
+          {{- end }}
+          {{- if .Values.terminationGracePeriodSeconds }}
+          terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+          {{- end }}
+          {{- if .Values.podSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.podSecurityContext "context" .) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.initContainers }}
+          initContainers: {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" .) | nindent 12 }}
           {{- end }}
           containers:
             - name: sync
               image: {{ include "ceph-consumer.image" . }}
-              imagePullPolicy: {{ .Values.controller.image.pullPolicy }}
-              {{- if .Values.controller.containerSecurityContext.enabled }}
-              securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.controller.containerSecurityContext "context" $) | nindent 16 }}
+              imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+              {{- if .Values.containerSecurityContext.enabled }}
+              securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" .) | nindent 16 }}
               {{- end }}
-              command:
-                - python3
-                - /app/sync.py
+              {{- if .Values.diagnosticMode.enabled }}
+              command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" .) | nindent 16 }}
+              args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" .) | nindent 16 }}
+              {{- else }}
+              {{- if .Values.command }}
+              command: {{- include "common.tplvalues.render" (dict "value" .Values.command "context" .) | nindent 16 }}
+              {{- end }}
+              {{- if .Values.args }}
+              args: {{- include "common.tplvalues.render" (dict "value" .Values.args "context" .) | nindent 16 }}
+              {{- else }}
               args:
-                - --config
-                - /config/config.yaml
-                - --provider-kubeconfig
-                - /provider-kubeconfig/{{ .Values.provider.kubeconfigSecretKey }}
+                - --config=/etc/ceph-consumer/config.yaml
+                - --provider-kubeconfig=/etc/ceph-consumer/provider/kubeconfig
+              {{- end }}
+              {{- end }}
               env:
-                - name: POD_NAMESPACE
-                  valueFrom:
-                    fieldRef:
-                      fieldPath: metadata.namespace
+                # kubectl keeps its cache here
+                - name: HOME
+                  value: /tmp
                 - name: LOG_LEVEL
-                  value: {{ .Values.logging.level | quote }}
-              {{- if .Values.controller.resources }}
-              resources: {{- toYaml .Values.controller.resources | nindent 16 }}
-              {{- else if ne .Values.controller.resourcesPreset "none" }}
-              resources: {{- include "common.resources.preset" (dict "type" .Values.controller.resourcesPreset) | nindent 16 }}
+                  value: {{ .Values.logLevel | quote }}
+                {{- if .Values.extraEnvVars }}
+                {{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" .) | nindent 16 }}
+                {{- end }}
+              {{- if or .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
+              envFrom:
+                {{- if .Values.extraEnvVarsCM }}
+                - configMapRef:
+                    name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsCM "context" .) }}
+                {{- end }}
+                {{- if .Values.extraEnvVarsSecret }}
+                - secretRef:
+                    name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsSecret "context" .) }}
+                {{- end }}
+              {{- end }}
+              {{- if .Values.resources }}
+              resources: {{- toYaml .Values.resources | nindent 16 }}
+              {{- else if ne .Values.resourcesPreset "none" }}
+              resources: {{- include "common.resources.preset" (dict "type" .Values.resourcesPreset) | nindent 16 }}
               {{- end }}
               volumeMounts:
                 - name: config
-                  mountPath: /config
+                  mountPath: /etc/ceph-consumer/config.yaml
+                  subPath: config.yaml
                   readOnly: true
-                - name: provider-kubeconfig
-                  mountPath: /provider-kubeconfig
+                - name: provider
+                  mountPath: /etc/ceph-consumer/provider
                   readOnly: true
-                - name: tmp
+                - name: empty-dir
                   mountPath: /tmp
+                  subPath: tmp-dir
+                {{- if .Values.extraVolumeMounts }}
+                {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" .) | nindent 16 }}
+                {{- end }}
           volumes:
             - name: config
               configMap:
-                name: {{ include "ceph-consumer.configConfigMapName" . }}
-            - name: provider-kubeconfig
+                name: {{ include "common.names.fullname" . }}
+            - name: provider
               secret:
-                secretName: {{ include "ceph-consumer.kubeconfigSecretName" . }}
-            - name: tmp
+                secretName: {{ include "ceph-consumer.provider.secretName" . }}
+                items:
+                  - key: {{ include "ceph-consumer.provider.secretKey" . }}
+                    path: kubeconfig
+            - name: empty-dir
               emptyDir: {}
-{{- end }}
+            {{- if .Values.extraVolumes }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" .) | nindent 12 }}
+            {{- end }}

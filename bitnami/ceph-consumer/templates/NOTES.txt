@@ -2,75 +2,37 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-{{- $kubeconfigProvided := or .Values.provider.kubeconfig .Values.provider.kubeconfigSecret }}
+{{- $fullname := include "ceph-consumer.cronjobName" . }}
+{{- $namespace := include "common.names.namespace" . }}
 
-{{- if not $kubeconfigProvided }}
-********************************************************************************
-*** ERROR: Provider kubeconfig is required!                                  ***
-********************************************************************************
+{{- if .Values.diagnosticMode.enabled }}
+The chart has been deployed in diagnostic mode. The next pod runs this command instead of the synchronization:
 
-You must provide either:
-  - provider.kubeconfig: Kubeconfig content (plain text or base64)
-  - provider.kubeconfigSecret: Name of an existing secret containing kubeconfig
-
-Example:
-
-  helm install ceph-consumer ./ceph-consumer \
-    --set-file provider.kubeconfig=/path/to/provider-kubeconfig.yaml
-
-Or:
-
-  kubectl create secret generic provider-kubeconfig \
-    --from-file=config=/path/to/provider-kubeconfig.yaml
-
-  helm install ceph-consumer ./ceph-consumer \
-    --set provider.kubeconfigSecret=provider-kubeconfig
+  command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" .) | nindent 4 }}
+  args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" .) | nindent 4 }}
 
 {{- else }}
 
-** Please be patient while the chart is being deployed **
+1. Start the first synchronization now, instead of waiting for the schedule "{{ .Values.cronjob.schedule }}":
 
-{{- if .Values.controller.enabled }}
+    kubectl create job {{ $fullname }}-manual --from=cronjob/{{ $fullname }} --namespace {{ $namespace }}
+    kubectl logs job/{{ $fullname }}-manual --namespace {{ $namespace }} --follow
 
-The ceph-consumer sync controller has been deployed as a CronJob.
+2. Check that Rook is connected to Ceph. A successful synchronization alone does not prove that:
 
-Schedule: {{ .Values.controller.schedule }}
-
-To check the status of the sync jobs:
-
-  kubectl get cronjobs -n {{ include "common.names.namespace" . }} -l {{ include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | replace ": " "=" | replace "\n" "," }}
-
-To view the logs of the latest sync job:
-
-  kubectl logs -n {{ include "common.names.namespace" . }} -l job-name=$(kubectl get jobs -n {{ include "common.names.namespace" . }} --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}')
-
-To manually trigger a sync:
-
-  kubectl create job --from=cronjob/{{ include "common.names.fullname" . }} {{ include "common.names.fullname" . }}-manual-$(date +%s) -n {{ include "common.names.namespace" . }}
-
-{{- end }}
-
-To check the created StorageClasses:
-
-  kubectl get storageclasses -l ceph-consumer.rook.io/managed=true
-
-To check the Ceph cluster connection status:
-
-  kubectl get cephcluster -n {{ include "ceph-consumer.consumerNamespace" . }}
-
+    kubectl get cephcluster --namespace {{ $namespace }}
 {{- if .Values.storageClassSync.enabled }}
 
-StorageClass synchronization is enabled.
-The controller will automatically create StorageClasses for:
-{{- if .Values.storageClassSync.rbd.enabled }}
-  - CephBlockPool (RBD)
-{{- end }}
-{{- if .Values.storageClassSync.cephfs.enabled }}
-  - CephFilesystem (CephFS)
-{{- end }}
+3. Get the StorageClasses:
 
+    kubectl get storageclass --selector ceph-consumer.rook.io/managed=true
 {{- end }}
+{{- if .Values.cronjob.suspend }}
 
-For more information, visit: https://rook.io/docs/rook/latest/CRDs/Cluster/external-cluster/
-
-{{- end }}{{/* if kubeconfigProvided */}}
+WARNING: The synchronization is suspended. New addresses of the monitors do not arrive in this cluster.
+{{- end }}
+{{- end }}
+{{- include "common.warnings.rollingTag" .Values.image }}
+{{- include "common.warnings.resources" (dict "sections" (list "") "context" .) }}
+{{- include "common.warnings.modifiedImages" (dict "images" (list .Values.image) "context" .) }}
+{{- include "common.errors.insecureImages" (dict "images" (list .Values.image) "context" .) }}

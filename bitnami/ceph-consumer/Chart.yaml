@@ -1,28 +1,37 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
 annotations:
-  category: Storage
+  images: |
+    - name: ceph-consumer
+      image: ghcr.io/fivetime/ceph-consumer:alpine-latest
   licenses: Apache-2.0
+  tanzuCategory: service
 apiVersion: v2
 appVersion: 1.0.0
 dependencies:
 - name: common
   repository: oci://registry-1.docker.io/bitnamicharts
+  tags:
+  - bitnami-common
   version: 2.x.x
-description: A Helm chart for connecting Kubernetes clusters to an external Rook-Ceph
-  storage cluster
+description: Connects a Kubernetes cluster to the Ceph cluster that Rook manages in another
+  Kubernetes cluster, and keeps the monitor addresses, the CSI credentials and the StorageClasses
+  synchronized.
 home: https://rook.io
 icon: https://rook.io/images/rook-logo.svg
 keywords:
-- storage
 - ceph
-- rook
-- external-cluster
 - csi
-kubeVersion: '>=1.25.0-0'
+- rook
+- storage
+kubeVersion: ">=1.25.0-0"
 maintainers:
-- name: Rook Community
-  url: https://github.com/rook/rook
+- name: Broadcom, Inc. All Rights Reserved.
+  url: https://github.com/bitnami/charts
 name: ceph-consumer
 sources:
+- https://github.com/bitnami/charts/tree/main/bitnami/ceph-consumer
 - https://github.com/rook/rook
 type: application
-version: 0.1.4
+version: 1.0.0

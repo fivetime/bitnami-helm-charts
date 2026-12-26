@@ -1,61 +1,80 @@
-{{/*
-Copyright The Rook Authors.
-SPDX-License-Identifier: Apache-2.0
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- if .Values.rbac.create }}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: Role
 metadata:
   name: {{ include "common.names.fullname" . }}
-  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
-    app.kubernetes.io/component: controller
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
-  {{- end }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: sync
+  {{- include "ceph-consumer.annotations" (dict "annotations" list "context" .) | nindent 2 }}
 rules:
-  ## Permissions for managing Secrets
+  # Kubernetes cannot restrict the creation to certain names
   - apiGroups: [""]
-    resources: ["secrets"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  ## Permissions for managing ConfigMaps
+    resources: ["configmaps", "secrets"]
+    verbs: ["create"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  ## Permissions for managing StorageClasses
-  - apiGroups: ["storage.k8s.io"]
-    resources: ["storageclasses"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  ## Permissions for reading Ceph CRDs
-  - apiGroups: ["ceph.rook.io"]
-    resources:
-      - cephclusters
-      - cephblockpools
-      - cephblockpoolradosnamespaces
-      - cephfilesystems
-      - cephfilesystemsubvolumegroups
-    verbs: ["get", "list", "watch"]
-  ## Permissions for reading Services and Endpoints
+    resourceNames: ["rook-ceph-mon-endpoints"]
+    verbs: ["get", "update"]
   - apiGroups: [""]
-    resources: ["services", "endpoints"]
-    verbs: ["get", "list", "watch"]
+    resources: ["secrets"]
+    resourceNames:
+      - rook-ceph-mon
+      - rook-csi-cephfs-node
+      - rook-csi-cephfs-provisioner
+      - rook-csi-rbd-node
+      - rook-csi-rbd-provisioner
+    verbs: ["get", "update"]
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: RoleBinding
 metadata:
   name: {{ include "common.names.fullname" . }}
-  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
-    app.kubernetes.io/component: controller
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
-  {{- end }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: sync
+  {{- include "ceph-consumer.annotations" (dict "annotations" list "context" .) | nindent 2 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
+  kind: Role
   name: {{ include "common.names.fullname" . }}
 subjects:
   - kind: ServiceAccount
     name: {{ include "ceph-consumer.serviceAccountName" . }}
     namespace: {{ include "common.names.namespace" . | quote }}
+{{- if .Values.storageClassSync.enabled }}
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: ClusterRole
+metadata:
+  name: {{ include "ceph-consumer.clusterRoleName" . }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: sync
+  {{- include "ceph-consumer.annotations" (dict "annotations" list "context" .) | nindent 2 }}
+rules:
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "create", "update", "delete"]
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "ceph-consumer.clusterRoleName" . }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: sync
+  {{- include "ceph-consumer.annotations" (dict "annotations" list "context" .) | nindent 2 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "ceph-consumer.clusterRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "ceph-consumer.serviceAccountName" . }}
+    namespace: {{ include "common.names.namespace" . | quote }}
+{{- end }}
 {{- end }}

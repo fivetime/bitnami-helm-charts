@@ -1,221 +1,336 @@
-# Copyright The Rook Authors.
-# SPDX-License-Identifier: Apache-2.0
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
 
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
+##
 
+## @param global.imageRegistry Global Docker image registry
+## @param global.imagePullSecrets Global Docker registry secret names as an array
+##
 global:
-  ## @param global.imageRegistry Global Docker Image registry
   imageRegistry: ""
-  ## @param global.imagePullSecrets Global Docker registry secret names as an array
   imagePullSecrets: []
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    allowInsecureImages: false
+  compatibility:
+    openshift:
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
+      ##
+      adaptSecurityContext: auto
 
 ## @section Common parameters
+##
 
-## @param kubeVersion Override Kubernetes version reported by .Capabilities
-kubeVersion: ""
-## @param nameOverride String to partially override common.names.name
+## @param nameOverride String to partially override common.names.fullname template (will maintain the release name)
+##
 nameOverride: ""
-## @param fullnameOverride String to fully override common.names.fullname
-fullnameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
+##
 namespaceOverride: ""
+## @param fullnameOverride String to fully override common.names.fullname template
+##
+fullnameOverride: ""
 ## @param commonLabels Labels to add to all deployed objects
+##
 commonLabels: {}
 ## @param commonAnnotations Annotations to add to all deployed objects
+##
 commonAnnotations: {}
-## @param clusterDomain Kubernetes cluster domain name
-clusterDomain: cluster.local
 ## @param extraDeploy Array of extra objects to deploy with the release
+##
 extraDeploy: []
+## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
+##
+kubeVersion: ""
+## Enable diagnostic mode in the CronJob
+##
+diagnosticMode:
+  ## @param diagnosticMode.enabled Enable diagnostic mode (the command of the synchronization container will be overridden)
+  ##
+  enabled: false
+  ## @param diagnosticMode.command Command to override the synchronization container
+  ##
+  command:
+    - sleep
+  ## @param diagnosticMode.args Args to override the synchronization container
+  ##
+  args:
+    - infinity
 
-## @section Provider Cluster Configuration
-## Configuration for connecting to the provider (source) Ceph cluster
+## @section Provider parameters
+## The Kubernetes cluster where Rook runs Ceph
+##
 
 provider:
-  ## @param provider.kubeconfig Kubeconfig content for accessing the provider cluster (base64 encoded or plain text)
-  ## This kubeconfig should have permissions to read Secrets, ConfigMaps, Services, and CRDs in the rook-ceph namespace
+  ## @param provider.kubeconfig kubeconfig of an account that can read the connection data, as plain text. See the README
+  ##
   kubeconfig: ""
-  ## @param provider.kubeconfigSecret Existing secret name containing the kubeconfig
-  ## If set, provider.kubeconfig is ignored
-  kubeconfigSecret: ""
-  ## @param provider.kubeconfigSecretKey Key in the secret containing the kubeconfig
-  kubeconfigSecretKey: "config"
-  ## @param provider.namespace Namespace where Rook-Ceph is deployed in the provider cluster
-  namespace: "rook-ceph"
-  ## @param provider.monServiceName Name of the Mon headless service in the provider cluster
-  monServiceName: "mon"
+  ## @param provider.existingSecret Name of an existing Secret with the kubeconfig. `provider.kubeconfig` is ignored if set
+  ## @param provider.existingSecretKey Key of the kubeconfig in the Secret
+  ##
+  existingSecret: ""
+  existingSecretKey: kubeconfig
+  ## @param provider.namespace Namespace of the CephCluster in the provider cluster
+  ##
+  namespace: rook-ceph
+  ## @param provider.healthcheckerSecret Name of the Secret in the provider cluster with the Ceph user that Rook uses to check the health of Ceph. The administrator of Ceph is rejected
+  ##
+  healthcheckerSecret: rook-ceph-client-healthchecker
 
-## @section Consumer Cluster Configuration
-## Configuration for the consumer (destination) cluster
-
-consumer:
-  ## @param consumer.namespace Namespace where to create Ceph resources in the consumer cluster
-  namespace: "rook-ceph"
-  ## @param consumer.clusterName Name for the external CephCluster CR
-  clusterName: "rook-ceph-external"
-
-## @section Sync Controller Configuration
-## Configuration for the sync controller CronJob
-
-controller:
-  ## @param controller.enabled Enable the sync controller
-  enabled: true
-  
-  ## Controller image configuration
-  ## @param controller.image.registry Controller image registry
-  ## @param controller.image.repository Controller image repository
-  ## @param controller.image.tag Controller image tag
-  ## @param controller.image.digest Controller image digest (overrides tag)
-  ## @param controller.image.pullPolicy Controller image pull policy
-  ## @param controller.image.pullSecrets Controller image pull secrets
-  image:
-    registry: ghcr.io
-    repository: rook/ceph-consumer-controller
-    tag: v0.1.0
-    digest: ""
-    pullPolicy: IfNotPresent
-    pullSecrets: []
-
-  ## @param controller.schedule CronJob schedule (default: every minute)
-  schedule: "* * * * *"
-  
-  ## @param controller.successfulJobsHistoryLimit Number of successful jobs to keep
-  successfulJobsHistoryLimit: 3
-  ## @param controller.failedJobsHistoryLimit Number of failed jobs to keep
-  failedJobsHistoryLimit: 3
-  ## @param controller.concurrencyPolicy CronJob concurrency policy
-  concurrencyPolicy: Forbid
-  ## @param controller.startingDeadlineSeconds Deadline for starting the job
-  startingDeadlineSeconds: 60
-  ## @param controller.activeDeadlineSeconds Maximum time for job execution
-  activeDeadlineSeconds: 300
-  ## @param controller.backoffLimit Number of retries before marking job as failed
-  backoffLimit: 3
-  ## @param controller.ttlSecondsAfterFinished TTL for completed jobs
-  ttlSecondsAfterFinished: 600
-
-  ## Resource requests and limits
-  ## @param controller.resourcesPreset Set container resources according to one common preset
-  resourcesPreset: "small"
-  ## @param controller.resources Set container requests and limits for different resources
-  resources: {}
-  #   limits:
-  #     cpu: 200m
-  #     memory: 256Mi
-  #   requests:
-  #     cpu: 100m
-  #     memory: 128Mi
-
-  ## Pod Security Context
-  ## @param controller.podSecurityContext.enabled Enable pod security context
-  ## @param controller.podSecurityContext.fsGroup Group ID for the pod
-  podSecurityContext:
-    enabled: true
-    fsGroup: 65532
-
-  ## Container Security Context
-  ## @param controller.containerSecurityContext.enabled Enable container security context
-  ## @param controller.containerSecurityContext.runAsUser User ID for the container
-  ## @param controller.containerSecurityContext.runAsNonRoot Run container as non-root
-  ## @param controller.containerSecurityContext.readOnlyRootFilesystem Mount root filesystem as read-only
-  ## @param controller.containerSecurityContext.allowPrivilegeEscalation Allow privilege escalation
-  containerSecurityContext:
-    enabled: true
-    runAsUser: 65532
-    runAsNonRoot: true
-    readOnlyRootFilesystem: true
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop: ["ALL"]
-    seccompProfile:
-      type: RuntimeDefault
-
-  ## @param controller.nodeSelector Node labels for pod assignment
-  nodeSelector: {}
-  ## @param controller.tolerations Tolerations for pod assignment
-  tolerations: []
-  ## @param controller.affinity Affinity for pod assignment
-  affinity: {}
-  ## @param controller.podAnnotations Annotations for the pod
-  podAnnotations: {}
-  ## @param controller.podLabels Extra labels for the pod
-  podLabels: {}
-
-## @section StorageClass Sync Configuration
-## Configuration for automatic StorageClass synchronization
-## StorageClasses are directly copied from provider, only namespace references are replaced
+## @section StorageClass parameters
+##
 
 storageClassSync:
-  ## @param storageClassSync.enabled Enable automatic StorageClass synchronization
+  ## @param storageClassSync.enabled Create the StorageClasses of the provider cluster in this cluster
+  ##
   enabled: true
-  
-  ## @param storageClassSync.defaultStorageClass Name of the StorageClass to set as default (empty = preserve provider's default)
+  ## @param storageClassSync.driverNamePrefix Prefix of the names of the CSI drivers in this cluster. Rook uses the namespace of its operator, which defaults to the namespace of the release
+  ##
+  driverNamePrefix: ""
+  ## @param storageClassSync.defaultStorageClass Name of the default StorageClass. The same as in the provider cluster when empty
+  ##
   defaultStorageClass: ""
-
-  ## RBD StorageClass configuration
+  ## @param storageClassSync.rbd.enabled Synchronize the StorageClasses of RBD
+  ##
   rbd:
-    ## @param storageClassSync.rbd.enabled Enable RBD StorageClass sync
     enabled: true
-
-  ## CephFS StorageClass configuration
+  ## @param storageClassSync.cephfs.enabled Synchronize the StorageClasses of CephFS
+  ##
   cephfs:
-    ## @param storageClassSync.cephfs.enabled Enable CephFS StorageClass sync
     enabled: true
+  ## @param storageClassSync.excludeLabel Label that excludes a StorageClass in the provider cluster when its value is `true`
+  ##
+  excludeLabel: ceph-consumer.rook.io/exclude
+  ## @param storageClassSync.excludePatterns Regular expressions of names to exclude. They match from the start of the name
+  ## @param storageClassSync.includePatterns Regular expressions of names to synchronize. All of them when empty
+  ##
+  excludePatterns: []
+  includePatterns: []
 
-  ## StorageClass filter configuration
-  filter:
-    ## @param storageClassSync.filter.excludeLabel Label to exclude StorageClasses from sync
-    ## StorageClasses with this label set to "true" will not be synced
-    excludeLabel: "ceph-consumer.rook.io/exclude"
-    ## @param storageClassSync.filter.excludePatterns Patterns to exclude StorageClasses (regex on name)
-    excludePatterns: []
-    ## @param storageClassSync.filter.includePatterns Patterns to include StorageClasses (empty = include all non-excluded)
-    includePatterns: []
+## @section Synchronization parameters
+##
 
-## @section RBAC Configuration
-## Configuration for RBAC resources
+## Image of the synchronization
+## ref: https://github.com/fivetime/bitnami-containers/tree/main/bitnami/ceph-consumer
+## @param image.registry [default: ghcr.io] ceph-consumer image registry
+## @param image.repository [default: fivetime/ceph-consumer] ceph-consumer image repository
+## @skip image.tag ceph-consumer image tag (immutable tags are recommended)
+## @param image.digest ceph-consumer image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param image.pullPolicy ceph-consumer image pull policy
+## @param image.pullSecrets ceph-consumer image pull secrets
+##
+image:
+  registry: ghcr.io
+  repository: fivetime/ceph-consumer
+  tag: alpine-latest
+  digest: ""
+  ## Specify a imagePullPolicy
+  ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
+  ##
+  pullPolicy: IfNotPresent
+  ## Optionally specify an array of imagePullSecrets.
+  ## Secrets must be manually created in the namespace.
+  ## e.g:
+  ## pullSecrets:
+  ##   - myRegistryKeySecretName
+  ##
+  pullSecrets: []
+## @param logLevel Log level. Allowed values: `DEBUG`, `INFO`, `WARNING`, `ERROR`
+##
+logLevel: INFO
+cronjob:
+  ## @param cronjob.schedule Schedule of the synchronization
+  ##
+  schedule: "* * * * *"
+  ## @param cronjob.suspend Stop the synchronization. What it has created stays
+  ##
+  suspend: false
+  ## @param cronjob.startingDeadlineSeconds Seconds a job may start late before it is skipped
+  ##
+  startingDeadlineSeconds: 60
+  ## @param cronjob.activeDeadlineSeconds Seconds a job may run
+  ##
+  activeDeadlineSeconds: 300
+  ## @param cronjob.successfulJobsHistoryLimit Number of successful jobs to keep
+  ## @param cronjob.failedJobsHistoryLimit Number of failed jobs to keep
+  ##
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  ## @param cronjob.ttlSecondsAfterFinished Seconds to keep a finished job. Jobs are kept when empty, up to the history limits
+  ##
+  ttlSecondsAfterFinished: ""
+  ## @param cronjob.backoffLimit Number of retries before a job counts as failed. The next job tries again anyway
+  ##
+  backoffLimit: 0
+  ## @param cronjob.restartPolicy Restart policy of the pods. Allowed values: `OnFailure`, `Never`
+  ##
+  restartPolicy: Never
+## @param command Override default container command (useful when using custom images)
+## @param args Override default container args (useful when using custom images)
+##
+command: []
+args: []
+## Configure Pods Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+## @param podSecurityContext.enabled Enable security context for the synchronization pods
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
+## @param podSecurityContext.fsGroup Group ID for the volumes of the pod
+## @param podSecurityContext.seccompProfile.type Set the pod's Security Context seccomp profile
+##
+podSecurityContext:
+  enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+## Configure Container Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+## @param containerSecurityContext.enabled Enable security context for the synchronization container
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+## @param containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+## @param containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+## @param containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+## @param containerSecurityContext.privileged Set the container's Security Context privileged
+## @param containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+## @param containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
+## @param containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
+##
+containerSecurityContext:
+  enabled: true
+  seLinuxOptions: {}
+  runAsUser: 65532
+  runAsGroup: 65532
+  runAsNonRoot: true
+  privileged: false
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+## Resource requests and limits of the synchronization container
+## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).
+## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+##
+resourcesPreset: small
+## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+## Example:
+## resources:
+##   requests:
+##     cpu: 100m
+##     memory: 128Mi
+##   limits:
+##     memory: 256Mi
+##
+resources: {}
+## @param automountServiceAccountToken Mount Service Account token in pod
+##
+automountServiceAccountToken: true
+## @param hostAliases Host aliases for the synchronization pods
+## ref: https://kubernetes.io/docs/concepts/services-networking/add-entries-to-pod-etc-hosts-with-host-aliases/
+##
+hostAliases: []
+## @param podLabels Extra labels for the synchronization pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+##
+podLabels: {}
+## @param podAnnotations Annotations for the synchronization pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+##
+podAnnotations: {}
+## @param affinity Affinity for the synchronization pods
+## ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
+##
+affinity: {}
+## @param nodeSelector Node labels for the synchronization pods
+## ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/
+##
+nodeSelector: {}
+## @param tolerations Tolerations for the synchronization pods
+## ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
+##
+tolerations: []
+## @param topologySpreadConstraints Topology Spread Constraints for the synchronization pods
+## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+##
+topologySpreadConstraints: []
+## @param priorityClassName Priority class of the synchronization pods
+##
+priorityClassName: ""
+## @param schedulerName Name of the k8s scheduler (other than default)
+## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
+##
+schedulerName: ""
+## @param terminationGracePeriodSeconds Seconds the synchronization pods get to stop
+##
+terminationGracePeriodSeconds: ""
+## @param extraEnvVars Array with extra environment variables to add to the synchronization container
+## e.g:
+## extraEnvVars:
+##   - name: FOO
+##     value: "bar"
+##
+extraEnvVars: []
+## @param extraEnvVarsCM Name of existing ConfigMap containing extra env vars for the synchronization container
+##
+extraEnvVarsCM: ""
+## @param extraEnvVarsSecret Name of existing Secret containing extra env vars for the synchronization container
+##
+extraEnvVarsSecret: ""
+## @param extraVolumes Optionally specify extra list of additional volumes for the synchronization pods
+##
+extraVolumes: []
+## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the synchronization container
+##
+extraVolumeMounts: []
+## @param initContainers Add additional init containers to the synchronization pods
+##
+initContainers: []
 
-rbac:
-  ## @param rbac.create Specifies whether RBAC resources should be created
-  create: true
+## @section Other parameters
+##
 
-## @section ServiceAccount Configuration
-## Configuration for ServiceAccount
-
+## Network Policies
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created
+  ##
+  enabled: true
+  ## @param networkPolicy.allowExternalEgress Allow the pods to access any range of port and all destinations
+  ##
+  allowExternalEgress: true
+  ## @param networkPolicy.kubeAPIServerPorts [array] List of possible endpoints to kube-apiserver, in this and in the provider cluster (limit to your cluster settings to increase security)
+  ##
+  kubeAPIServerPorts: [443, 6443, 8443]
+  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)
+  ##
+  extraIngress: []
+  extraEgress: []
+## ServiceAccount of the synchronization pods
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
+## @param serviceAccount.create Enable creation of ServiceAccount for the synchronization pods
+## @param serviceAccount.name The name of the ServiceAccount to use. If not set and create is true, a name is generated using the common.names.fullname template
+## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
+## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
+##
 serviceAccount:
-  ## @param serviceAccount.create Specifies whether a ServiceAccount should be created
   create: true
-  ## @param serviceAccount.name The name of the ServiceAccount to use
   name: ""
-  ## @param serviceAccount.annotations Additional Service Account annotations
+  automountServiceAccountToken: false
   annotations: {}
-  ## @param serviceAccount.automountServiceAccountToken Automount service account token
-  automountServiceAccountToken: true
-
-## @section CSI Users Configuration
-## Configuration for CSI user secrets
-
-csiUsers:
-  ## @param csiUsers.healthchecker.secretName Secret name for healthchecker user
-  healthchecker:
-    secretName: "rook-ceph-mon"
-  ## @param csiUsers.rbdNode.secretName Secret name for RBD node user
-  rbdNode:
-    secretName: "rook-csi-rbd-node"
-  ## @param csiUsers.rbdProvisioner.secretName Secret name for RBD provisioner user
-  rbdProvisioner:
-    secretName: "rook-csi-rbd-provisioner"
-  ## @param csiUsers.cephfsNode.secretName Secret name for CephFS node user
-  cephfsNode:
-    secretName: "rook-csi-cephfs-node"
-  ## @param csiUsers.cephfsProvisioner.secretName Secret name for CephFS provisioner user
-  cephfsProvisioner:
-    secretName: "rook-csi-cephfs-provisioner"
-
-## @section Logging Configuration
-
-logging:
-  ## @param logging.level Log level (DEBUG, INFO, WARNING, ERROR)
-  level: "INFO"
+## @param rbac.create Create the Role, the ClusterRole and their bindings
+##
+rbac:
+  create: true

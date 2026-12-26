@@ -1,10 +1,8 @@
 # Patterns to ignore when building packages.
+# This supports shell glob matching, relative path matching, and
+# negation (prefixed with !). Only one pattern per line.
 .DS_Store
-*.swp
-*.bak
-*.tmp
-*.orig
-*~
+# Common VCS dirs
 .git/
 .gitignore
 .bzr/
@@ -12,13 +10,16 @@
 .hg/
 .hgignore
 .svn/
-*.log
-*.pid
-*.pyc
-__pycache__/
-.pytest_cache/
-.venv/
-venv/
+# Common backup files
+*.swp
+*.bak
+*.tmp
+*~
+# Various IDEs
+.project
 .idea/
-*.iml
-.vscode/
+*.tmproj
+# img folder
+img/
+# Changelog
+CHANGELOG.md

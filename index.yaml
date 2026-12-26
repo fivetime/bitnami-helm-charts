@@ -6152,6 +6152,51 @@ entries:
     version: 14.0.5
   nacos:
   - annotations:
+      images: |
+        - name: nacos-server
+          image: docker.io/nacos/nacos-server:v3.3.1
+        - name: nacos-peer-finder-plugin
+          image: docker.io/nacos/nacos-peer-finder-plugin:1.1
+        - name: mysql
+          image: docker.io/library/mysql:8.4
+        - name: postgres
+          image: docker.io/library/postgres:17-alpine
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 3.3.1
+    created: "2026-12-26T09:11:45.502242014Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Nacos is a platform for dynamic service discovery, configuration
+      management and service management. It runs standalone or as a cluster, with
+      a MySQL or PostgreSQL database.
+    digest: dbb0448346a60be6da5b1f3b029a526430f2cc4a41294f8e91efe924c50f3672
+    home: https://nacos.io
+    icon: https://nacos.io/img/nacos_colorful.png
+    keywords:
+    - nacos
+    - service-discovery
+    - configuration-management
+    - microservices
+    - cloud-native
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: nacos
+    sources:
+    - https://github.com/alibaba/nacos
+    - https://github.com/nacos-group/nacos-docker
+    - https://github.com/bitnami/charts/tree/main/bitnami/nacos
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/nacos-1.0.0/nacos-1.0.0.tgz
+    version: 1.0.0
+  - annotations:
       artifacthub.io/category: integration-delivery
       artifacthub.io/license: Apache-2.0
     apiVersion: v2
@@ -9668,4 +9713,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-26T07:34:43.236930115Z"
+generated: "2026-12-26T09:11:45.502452659Z"

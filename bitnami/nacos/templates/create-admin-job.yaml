@@ -1,0 +1,75 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.auth.createAdminUser (not .Values.diagnosticMode.enabled) }}
+{{- /* A failed job is kept, so that its logs can be read. The next upgrade replaces it. */}}
+{{- $hook := dict "helm.sh/hook" "post-install,post-upgrade" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-create-admin" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: create-admin
+  annotations: {{- include "common.tplvalues.merge" (dict "values" (list $hook .Values.commonAnnotations) "context" $) | nindent 4 }}
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 8 }}
+        app.kubernetes.io/component: create-admin
+    spec:
+      {{- include "nacos.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "nacos.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      {{- if .Values.hostAliases }}
+      hostAliases: {{- include "common.tplvalues.render" (dict "value" .Values.hostAliases "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.nodeSelector }}
+      nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.nodeSelector "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.tolerations }}
+      tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.tolerations "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.podSecurityContext "context" $) | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: create-admin
+          image: {{ include "nacos.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          {{- if .Values.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
+          command:
+            - /bin/bash
+            - /scripts/create-admin.sh
+          env:
+            # Straight to the first node, which does not have to be ready yet: nobody else should be first
+            - name: NACOS_URL
+              value: {{ printf "http://%s-0.%s.%s.svc.%s:%d/nacos" (include "common.names.fullname" .) (include "nacos.headlessServiceName" .) (include "common.names.namespace" .) .Values.clusterDomain (int .Values.containerPorts.client) | quote }}
+            # An installation must not go on with an administrator that somebody else created
+            - name: EXISTS_EXIT_CODE
+              value: {{ ternary "1" "0" .Release.IsInstall | quote }}
+            - name: NACOS_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "nacos.secretName" . }}
+                  key: {{ include "nacos.secretKey" (dict "existing" .Values.auth.existingSecretAdminPasswordKey "key" "admin-password" "context" $) }}
+          resources: {{- include "common.resources.preset" (dict "type" "nano") | nindent 12 }}
+          volumeMounts:
+            - name: empty-dir
+              mountPath: /tmp
+              subPath: tmp-dir
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: empty-dir
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: {{ printf "%s-scripts" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}

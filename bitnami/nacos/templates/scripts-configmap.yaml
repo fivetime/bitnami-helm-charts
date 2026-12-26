@@ -1,0 +1,104 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if or (include "nacos.initDatabase.enabled" .) .Values.auth.createAdminUser }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-scripts" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: nacos
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+data:
+  {{- if include "nacos.initDatabase.enabled" . }}
+  {{- if eq .Values.externalDatabase.type "mysql" }}
+  init-database.sh: |
+    #!/bin/bash
+    set -o errexit -o nounset -o pipefail
+
+    export MYSQL_PWD="$DB_PASSWORD"
+    db() { mysql --host="$DB_HOST" --port="$DB_PORT" --user="$DB_USER" --connect-timeout=5 --default-character-set=utf8mb4 "$@"; }
+
+    for ((attempt = 1; ; attempt++)); do
+      db --execute="SELECT 1" "$DB_NAME" >/dev/null && break
+      # It fails when the user may not create databases, or while the server is not ready
+      db --execute="CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin" && continue
+      if ((attempt == 60)); then
+        echo "ERROR: could not connect to the database ${DB_NAME}" >&2
+        exit 1
+      fi
+      sleep 5
+    done
+
+    # Only creates the tables that are missing
+    sed 's/^CREATE TABLE `/CREATE TABLE IF NOT EXISTS `/' /schema/mysql-schema.sql | db "$DB_NAME"
+    echo "The tables are in place"
+  {{- else }}
+  init-database.sh: |
+    #!/bin/bash
+    set -o errexit -o nounset -o pipefail
+
+    export PGPASSWORD="$DB_PASSWORD" PGCONNECT_TIMEOUT=5
+    db() { psql --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --no-psqlrc --set=ON_ERROR_STOP=1 "$@"; }
+
+    for ((attempt = 1; ; attempt++)); do
+      db --dbname="$DB_NAME" --command="SELECT 1" >/dev/null && break
+      # It fails when the user may not create databases, or while the server is not ready
+      db --dbname=postgres --command="CREATE DATABASE \"${DB_NAME}\"" && continue
+      if ((attempt == 60)); then
+        echo "ERROR: could not connect to the database ${DB_NAME}" >&2
+        exit 1
+      fi
+      sleep 5
+    done
+
+    # The schema of the image drops the tables first and has its own transactions. Take both out,
+    # and create all or nothing, in one node at a time.
+    sed -E '/^(DROP TABLE|BEGIN;|COMMIT;)/d' /schema/pg-schema.sql >/tmp/schema.sql
+    db --dbname="$DB_NAME" --quiet <<'SQL'
+    BEGIN;
+    SELECT pg_advisory_xact_lock(8848) \g /dev/null
+    SELECT to_regclass('config_info') IS NULL AS missing \gset
+    \if :missing
+    \i /tmp/schema.sql
+    \endif
+    COMMIT;
+    SQL
+    echo "The tables are in place"
+  {{- end }}
+  {{- end }}
+  {{- if .Values.auth.createAdminUser }}
+  create-admin.sh: |
+    #!/bin/bash
+    set -o errexit -o nounset -o pipefail
+
+    # The password goes through the standard input, to keep it out of the process list
+    api() { printf '%s' "$NACOS_ADMIN_PASSWORD" | curl --silent --show-error --max-time 10 --data-urlencode password@- "$@"; }
+
+    echo "Waiting for Nacos"
+    for ((attempt = 1; ; attempt++)); do
+      code="$(api --output /tmp/login --write-out '%{http_code}' --data username=nacos "${NACOS_URL}/v3/auth/user/login" || true)"
+      if [[ "$code" == 200 ]] && grep -q accessToken /tmp/login; then
+        echo "The user nacos can log in"
+        exit 0
+      fi
+      answer="$(api "${NACOS_URL}/v3/auth/user/admin" || true)"
+      case "$answer" in
+        *'"code":409'*)
+          echo "The user nacos exists already, with another password" >&2
+          exit "$EXISTS_EXIT_CODE"
+          ;;
+      esac
+      if ((attempt == 120)); then
+        echo "ERROR: could not create the user nacos" >&2
+        exit 1
+      fi
+      sleep 3
+    done
+  {{- end }}
+{{- end }}

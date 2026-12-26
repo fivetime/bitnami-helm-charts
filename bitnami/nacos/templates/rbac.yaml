@@ -1,31 +1,38 @@
-{{- if and .Values.k8sSync.enabled .Values.k8sSync.rbac.create }}
----
-apiVersion: rbac.authorization.k8s.io/v1
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.rbac.create .Values.k8sSync.enabled }}
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
 kind: ClusterRole
 metadata:
-  name: {{ include "nacos.fullname" . }}-k8s-sync
-  labels:
-    {{- include "nacos.labels" . | nindent 4 }}
+  name: {{ include "common.names.fullname.namespace" . }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: nacos
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
 rules:
   - apiGroups: [""]
-    resources: ["services", "endpoints", "pods"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["namespaces"]
+    resources: ["services", "endpoints"]
     verbs: ["get", "list", "watch"]
 ---
-apiVersion: rbac.authorization.k8s.io/v1
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "nacos.fullname" . }}-k8s-sync
-  labels:
-    {{- include "nacos.labels" . | nindent 4 }}
-subjects:
-  - kind: ServiceAccount
-    name: {{ include "nacos.serviceAccountName" . }}
-    namespace: {{ include "nacos.namespace" . }}
+  name: {{ include "common.names.fullname.namespace" . }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: nacos
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "nacos.fullname" . }}-k8s-sync
+  name: {{ include "common.names.fullname.namespace" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "nacos.serviceAccountName" . }}
+    namespace: {{ include "common.names.namespace" . | quote }}
 {{- end }}

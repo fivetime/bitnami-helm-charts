@@ -1,549 +1,934 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
+##
 
+## @param global.imageRegistry Global Docker image registry
+## @param global.imagePullSecrets Global Docker registry secret names as an array
+## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
+## @param global.storageClass DEPRECATED: use global.defaultStorageClass instead
+##
 global:
-  ## @param global.imageRegistry Global Docker image registry
   imageRegistry: ""
-  ## @param global.imagePullSecrets Global Docker registry secret names as an array
+  ## E.g.
+  ## imagePullSecrets:
+  ##   - myRegistryKeySecretName
+  ##
   imagePullSecrets: []
-  ## @param global.storageClass Global StorageClass for Persistent Volume(s)
+  defaultStorageClass: ""
   storageClass: ""
+  ## Security parameters
+  ##
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    ##
+    allowInsecureImages: false
+  ## Compatibility adaptations for Kubernetes platforms
+  ##
+  compatibility:
+    ## Compatibility adaptations for Openshift
+    ##
+    openshift:
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
+      ##
+      adaptSecurityContext: auto
 
 ## @section Common parameters
+##
 
-## @param nameOverride String to partially override nacos.fullname
+## @param kubeVersion Override Kubernetes version
+##
+kubeVersion: ""
+## @param nameOverride String to partially override common.names.fullname
+##
 nameOverride: ""
-## @param fullnameOverride String to fully override nacos.fullname
+## @param fullnameOverride String to fully override common.names.fullname
+##
 fullnameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
+##
 namespaceOverride: ""
 ## @param commonLabels Labels to add to all deployed objects
+##
 commonLabels: {}
 ## @param commonAnnotations Annotations to add to all deployed objects
+##
 commonAnnotations: {}
+## @param extraDeploy Array of extra objects to deploy with the release
+##
+extraDeploy: []
 ## @param clusterDomain Kubernetes cluster domain name
+##
 clusterDomain: cluster.local
+## Enable diagnostic mode in the statefulset
+##
+diagnosticMode:
+  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
+  ##
+  enabled: false
+  ## @param diagnosticMode.command Command to override all containers in the statefulset
+  ##
+  command:
+    - sleep
+  ## @param diagnosticMode.args Args to override all containers in the statefulset
+  ##
+  args:
+    - infinity
 
-## @section Nacos Image parameters
+## @section Nacos parameters
+##
 
+## Nacos image
+## ref: https://hub.docker.com/r/nacos/nacos-server/tags
+## @param image.registry [default: docker.io] Nacos image registry
+## @param image.repository [default: nacos/nacos-server] Nacos image repository
+## @skip image.tag Nacos image tag (immutable tags are recommended)
+## @param image.digest Nacos image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param image.pullPolicy Nacos image pull policy
+## @param image.pullSecrets Nacos image pull secrets
+##
 image:
-  ## @param image.registry Nacos image registry
   registry: docker.io
-  ## @param image.repository Nacos image repository
   repository: nacos/nacos-server
-  ## @param image.tag Nacos image tag (immutable tags are recommended)
-  tag: v3.1.2
-  ## @param image.pullPolicy Nacos image pull policy
+  tag: v3.3.1
+  digest: ""
   pullPolicy: IfNotPresent
-  ## @param image.pullSecrets Nacos image pull secrets
   pullSecrets: []
-
-## @section Nacos Configuration parameters
-
-## @param mode Nacos server mode: standalone or cluster
-mode: cluster
-
-## @param replicaCount Number of Nacos replicas (should be odd number for cluster mode: 3, 5, 7)
+## @param architecture Nacos architecture. Allowed values: `standalone`, `cluster`
+##
+architecture: cluster
+## @param replicaCount Number of Nacos nodes. Use an odd number. Ignored when `architecture=standalone`
+##
 replicaCount: 3
-
-## @section Nacos Authentication parameters
-## ref: https://nacos.io/docs/latest/guide/user/auth/
-
+## Authentication
+## ref: https://nacos.io/docs/latest/manual/admin/auth/
+##
 auth:
-  ## @param auth.enabled Enable Nacos authentication
+  ## @param auth.enabled Require clients (SDK, gRPC and HTTP API) to authenticate
+  ## @param auth.adminEnabled Require authentication in the admin API
+  ## @param auth.consoleEnabled Require authentication in the console
+  ##
   enabled: true
-  ## @param auth.token JWT token for authentication (base64, min 32 bytes). Auto-generated if empty
+  adminEnabled: true
+  consoleEnabled: true
+  ## @param auth.createAdminUser Create the user `nacos`, the administrator, right after the installation
+  ## Nacos has no default password: until that user exists, whoever reaches the API first can create it.
+  ##
+  createAdminUser: true
+  ## @param auth.adminPassword Password of the user `nacos`. Generated when empty. It is only used to create the user
+  ##
+  adminPassword: ""
+  ## @param auth.token Secret key that signs the access tokens, the Base64 encoding of at least 32 bytes. Generated when empty
+  ##
   token: ""
-  ## @param auth.identity.key Identity key for node-to-node authentication
-  ## @param auth.identity.value Identity value for node-to-node authentication
-  identity:
-    key: ""
-    value: ""
-  ## @param auth.existingSecret Name of existing secret containing auth credentials
-  ## Secret must contain keys: NACOS_AUTH_TOKEN, NACOS_AUTH_IDENTITY_KEY, NACOS_AUTH_IDENTITY_VALUE
+  ## @param auth.identityKey Name of the HTTP header the nodes identify themselves with. Generated when empty
+  ## @param auth.identityValue Value of that header. Generated when empty
+  ##
+  identityKey: ""
+  identityValue: ""
+  ## @param auth.existingSecret Name of an existing secret with these credentials. The ones set above are ignored
+  ## @param auth.existingSecretAdminPasswordKey Key of the existing secret with the password of the user `nacos`
+  ## @param auth.existingSecretTokenKey Key of the existing secret with the secret key of the access tokens
+  ## @param auth.existingSecretIdentityKeyKey Key of the existing secret with the name of the identity header
+  ## @param auth.existingSecretIdentityValueKey Key of the existing secret with the value of the identity header
+  ##
   existingSecret: ""
-
-## @section Database Configuration
-## Nacos supports MySQL, PostgreSQL, and embedded Derby (standalone only)
-
-database:
-  ## @param database.type Database type: mysql, postgresql, or embedded
-  ## embedded is only supported in standalone mode
-  type: mysql
-  
-  ## @param database.host Database host
-  host: ""
-  ## @param database.port Database port (default: 3306 for mysql, 5432 for postgresql)
-  port: ""
-  ## @param database.name Database name
-  name: nacos
-  ## @param database.username Database username
-  username: nacos
-  ## @param database.password Database password (ignored if existingSecret is set)
-  password: ""
-  ## @param database.existingSecret Name of existing secret containing database password
-  ## Secret must contain key: database-password
-  existingSecret: ""
-  
-  ## @param database.mysql.param MySQL JDBC connection parameters
-  mysql:
-    param: "characterEncoding=utf8&connectTimeout=10000&socketTimeout=30000&autoReconnect=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
-  
-  ## @param database.postgresql.param PostgreSQL JDBC connection parameters
-  postgresql:
-    param: "tcpKeepAlive=true&reWriteBatchedInserts=true&ApplicationName=nacos_java&sslmode=disable&prepareThreshold=0"
-    ## @param database.postgresql.pool PostgreSQL connection pool settings
-    pool:
-      connectionTimeout: 30000
-      validationTimeout: 10000
-      maximumPoolSize: 20
-      minimumIdle: 2
-
-  ## Database initialization settings
-  init:
-    ## @param database.init.enabled Enable database schema initialization
-    enabled: true
-    ## @param database.init.image.mysql.registry MySQL init container image registry
-    ## @param database.init.image.mysql.repository MySQL init container image repository
-    ## @param database.init.image.mysql.tag MySQL init container image tag
-    ## @param database.init.image.postgresql.registry PostgreSQL init container image registry
-    ## @param database.init.image.postgresql.repository PostgreSQL init container image repository
-    ## @param database.init.image.postgresql.tag PostgreSQL init container image tag
-    ## @param database.init.image.pullPolicy Init container image pull policy
-    image:
-      mysql:
-        registry: docker.io
-        repository: mysql
-        tag: "8.0"
-      postgresql:
-        registry: docker.io
-        repository: postgres
-        tag: "16-alpine"
-      pullPolicy: IfNotPresent
-    ## @param database.init.resources Init container resource requests and limits
-    resources:
-      limits:
-        cpu: 500m
-        memory: 256Mi
-      requests:
-        cpu: 100m
-        memory: 128Mi
-
-## @section Extra Configuration
-## Additional Nacos configuration properties
-## These will be added to /home/nacos/init.d/custom.properties
-
-## @param extraConfig Additional configuration properties (key=value format)
-## Example:
-##   extraConfig: |
-##     nacos.naming.empty-service.auto-clean=true
-##     server.tomcat.accesslog.enabled=false
-##     nacos.core.auth.caching.enabled=true
-extraConfig: ""
-
-## @section JVM parameters
-## Nacos JVM configuration
-## ref: https://github.com/nacos-group/nacos-docker
-
+  existingSecretAdminPasswordKey: admin-password
+  existingSecretTokenKey: token
+  existingSecretIdentityKeyKey: identity-key
+  existingSecretIdentityValueKey: identity-value
+## @param extraConfiguration Properties to add to application.properties. They win over the ones the chart sets
+## e.g:
+## extraConfiguration: |
+##   nacos.naming.empty-service.auto-clean=true
+##
+extraConfiguration: ""
+## @param existingConfigmap Name of an existing ConfigMap with a key `custom.properties`, to use instead of all the properties the chart sets
+##
+existingConfigmap: ""
+## JVM options
+##
 jvm:
-  ## @param jvm.xms JVM initial heap size
-  xms: "1g"
-  ## @param jvm.xmx JVM maximum heap size
-  xmx: "1g"
-  ## @param jvm.xmn JVM young generation size
-  xmn: "512m"
-  ## @param jvm.metaspaceSize JVM Metaspace initial size
-  metaspaceSize: "128m"
-  ## @param jvm.maxMetaspaceSize JVM Metaspace maximum size
-  maxMetaspaceSize: "320m"
-  ## @param jvm.maxDirectMemorySize JVM max direct memory size (optional)
-  maxDirectMemorySize: ""
+  ## @param jvm.xms Initial heap size
+  ## @param jvm.xmx Maximum heap size
+  ## @param jvm.xmn Size of the young generation
+  ## @param jvm.metaspaceSize Initial metaspace size. Only used when `architecture=cluster`
+  ## @param jvm.maxMetaspaceSize Maximum metaspace size. Only used when `architecture=cluster`
+  ## @param jvm.maxDirectMemorySize Maximum direct memory size. The JVM decides when empty
   ## @param jvm.extraOpts Additional JVM options
+  ##
+  xms: 1g
+  xmx: 1g
+  xmn: 512m
+  metaspaceSize: 128m
+  maxMetaspaceSize: 320m
+  maxDirectMemorySize: ""
   extraOpts: ""
+## Registry of MCP servers and AI skills
+## ref: https://nacos.io/docs/latest/manual/user/ai/mcp-registry/
+##
+aiRegistry:
+  ## @param aiRegistry.mcp.enabled Serve the MCP registry API
+  ## @param aiRegistry.skill.enabled Serve the skill registry API
+  ##
+  mcp:
+    enabled: false
+  skill:
+    enabled: false
+## Nacos as an xDS or MCP server of Istio
+##
+istio:
+  ## @param istio.enabled Serve the services registered in Nacos to Istio
+  ## @param istio.fullPush Push all the services on each change, instead of only the ones that changed
+  ##
+  enabled: false
+  fullPush: true
+## Register the services of Kubernetes in Nacos
+##
+k8sSync:
+  ## @param k8sSync.enabled Register the services of the Kubernetes cluster in Nacos
+  ##
+  enabled: false
+## @param command Override default container command (useful when using custom images)
+##
+command: []
+## @param args Override default container args (useful when using custom images)
+##
+args: []
+## @param extraEnvVars Array with extra environment variables to add to Nacos nodes
+## e.g:
+## extraEnvVars:
+##   - name: FOO
+##     value: "bar"
+##
+extraEnvVars: []
+## @param extraEnvVarsCM Name of existing ConfigMap containing extra env vars for Nacos nodes
+##
+extraEnvVarsCM: ""
+## @param extraEnvVarsSecret Name of existing Secret containing extra env vars for Nacos nodes
+##
+extraEnvVarsSecret: ""
 
-## @section Nacos Peer Finder Plugin (for cluster mode)
+## @section Statefulset parameters
+##
 
-plugin:
-  ## @param plugin.enabled Enable peer finder plugin (required for cluster mode)
+## @param containerPorts.http Nacos console container port
+## @param containerPorts.client Nacos client API container port. Nacos derives three more from it: +1000 for the gRPC clients, +1001 for gRPC between the nodes and -1000 for Raft
+## @param containerPorts.registry Nacos AI registry container port
+##
+containerPorts:
+  http: 8080
+  client: 8848
+  registry: 9080
+## @param podManagementPolicy StatefulSet controller supports relax its ordering guarantees while preserving its uniqueness and identity guarantees. There are two valid pod management policies: `OrderedReady` and `Parallel`
+## ref: https://kubernetes.io/docs/tutorials/stateful-application/basic-stateful-set/#pod-management-policy
+##
+podManagementPolicy: Parallel
+## @param updateStrategy.type Nacos statefulset strategy type
+## @param updateStrategy.rollingUpdate Nacos statefulset rolling update configuration parameters
+## ref: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#update-strategies
+##
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate: {}
+## @param revisionHistoryLimit The number of old history to retain to allow rollback
+##
+revisionHistoryLimit: 10
+## Configure extra options for Nacos containers' liveness, readiness and startup probes
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+## @param livenessProbe.enabled Enable livenessProbe on Nacos containers
+## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+## @param livenessProbe.periodSeconds Period seconds for livenessProbe
+## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+## @param livenessProbe.failureThreshold Failure threshold for livenessProbe
+## @param livenessProbe.successThreshold Success threshold for livenessProbe
+##
+livenessProbe:
   enabled: true
-  ## @param plugin.image.registry Plugin image registry
-  ## @param plugin.image.repository Plugin image repository
-  ## @param plugin.image.tag Plugin image tag
-  ## @param plugin.image.pullPolicy Plugin image pull policy
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 6
+  successThreshold: 1
+## @param readinessProbe.enabled Enable readinessProbe on Nacos containers
+## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+## @param readinessProbe.periodSeconds Period seconds for readinessProbe
+## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+## @param readinessProbe.failureThreshold Failure threshold for readinessProbe
+## @param readinessProbe.successThreshold Success threshold for readinessProbe
+##
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+## @param startupProbe.enabled Enable startupProbe on Nacos containers
+## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+## @param startupProbe.periodSeconds Period seconds for startupProbe
+## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
+## @param startupProbe.failureThreshold Failure threshold for startupProbe
+## @param startupProbe.successThreshold Success threshold for startupProbe
+##
+startupProbe:
+  enabled: true
+  initialDelaySeconds: 20
+  periodSeconds: 5
+  timeoutSeconds: 5
+  failureThreshold: 60
+  successThreshold: 1
+## @param customLivenessProbe Custom livenessProbe that overrides the default one
+##
+customLivenessProbe: {}
+## @param customReadinessProbe Custom readinessProbe that overrides the default one
+##
+customReadinessProbe: {}
+## @param customStartupProbe Custom startupProbe that overrides the default one
+##
+customStartupProbe: {}
+## @param lifecycleHooks for the Nacos container(s) to automate configuration before or after startup
+##
+lifecycleHooks: {}
+## Resource requests and limits of the Nacos containers. The memory has to hold the heap and about 1Gi more
+## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).
+## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+##
+resourcesPreset: large
+## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+##
+resources: {}
+## Configure Pods Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+## @param podSecurityContext.enabled Enable security context for Nacos pods
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
+## @param podSecurityContext.fsGroup Set Nacos pod's Security Context fsGroup
+##
+podSecurityContext:
+  enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
+  fsGroup: 1000
+## Configure Container Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+## @param containerSecurityContext.enabled Enable security context for Nacos containers
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+## @param containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+## @param containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+## @param containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+## @param containerSecurityContext.privileged Set the container's Security Context privileged
+## @param containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+## @param containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
+## @param containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
+##
+containerSecurityContext:
+  enabled: true
+  seLinuxOptions: {}
+  runAsUser: 1000
+  runAsGroup: 1000
+  runAsNonRoot: true
+  privileged: false
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+## @param automountServiceAccountToken Mount Service Account token in pod. It is always mounted when `k8sSync.enabled`
+##
+automountServiceAccountToken: false
+## @param hostAliases Nacos pods host aliases
+## https://kubernetes.io/docs/concepts/services-networking/add-entries-to-pod-etc-hosts-with-host-aliases/
+##
+hostAliases: []
+## @param podLabels Extra labels for Nacos pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+##
+podLabels: {}
+## @param podAnnotations Annotations for Nacos pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+##
+podAnnotations: {}
+## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity
+##
+podAffinityPreset: ""
+## @param podAntiAffinityPreset Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity
+##
+podAntiAffinityPreset: soft
+## Node affinity preset
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity
+##
+nodeAffinityPreset:
+  ## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+  ##
+  type: ""
+  ## @param nodeAffinityPreset.key Node label key to match Ignored if `affinity` is set.
+  ##
+  key: ""
+  ## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set.
+  ##
+  values: []
+## @param affinity Affinity for pod assignment
+## Ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
+##
+affinity: {}
+## @param nodeSelector Node labels for pod assignment
+##
+nodeSelector: {}
+## @param tolerations Tolerations for pod assignment
+##
+tolerations: []
+## @param topologySpreadConstraints Topology Spread Constraints for pod assignment spread across your cluster among failure domains. Evaluated as a template
+##
+topologySpreadConstraints: []
+## @param priorityClassName Name of the existing priority class to be used by Nacos pods, priority class needs to be created beforehand
+##
+priorityClassName: ""
+## @param schedulerName Kubernetes pod scheduler registry
+##
+schedulerName: ""
+## @param terminationGracePeriodSeconds In seconds, time given to the Nacos pod to terminate gracefully
+##
+terminationGracePeriodSeconds: ""
+## @param extraVolumes Optionally specify extra list of additional volumes for the Nacos pod(s)
+##
+extraVolumes: []
+## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the Nacos container(s)
+##
+extraVolumeMounts: []
+## @param initContainers Add additional init containers to the Nacos pod(s)
+##
+initContainers: []
+## @param sidecars Add additional sidecar containers to the Nacos pod(s)
+##
+sidecars: []
+## Pod Disruption Budget configuration
+## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb
+## @param pdb.create Enable/disable a Pod Disruption Budget creation. Only created when `architecture=cluster`
+## @param pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
+## @param pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty.
+##
+pdb:
+  create: true
+  minAvailable: ""
+  maxUnavailable: ""
+## Autoscaling configuration
+## ref: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+## It needs an external database and the peer finder, and only suits ephemeral instances: persistent ones are kept in Raft.
+##
+autoscaling:
+  ## @param autoscaling.hpa.enabled Enable HPA for Nacos pods
+  ## @param autoscaling.hpa.minReplicas Minimum number of replicas
+  ## @param autoscaling.hpa.maxReplicas Maximum number of replicas
+  ## @param autoscaling.hpa.targetCPU Target CPU utilization percentage
+  ## @param autoscaling.hpa.targetMemory Target Memory utilization percentage
+  ## @param autoscaling.hpa.behavior [object] Scaling behavior. By default it removes at most one node per minute
+  ##
+  hpa:
+    enabled: false
+    minReplicas: 3
+    maxReplicas: 7
+    targetCPU: 70
+    targetMemory: ""
+    behavior:
+      scaleDown:
+        stabilizationWindowSeconds: 300
+        policies:
+          - type: Pods
+            value: 1
+            periodSeconds: 60
+
+## @section Peer finder parameters
+##
+
+## The peer finder keeps the list of the nodes up to date, so that nodes can be added and removed without restarting the others
+##
+peerFinder:
+  ## @param peerFinder.enabled Find the nodes of the cluster through the DNS records of the headless service. When disabled, the list is fixed and changing `replicaCount` restarts all the nodes
+  ##
+  enabled: true
+  ## Peer finder image
+  ## ref: https://hub.docker.com/r/nacos/nacos-peer-finder-plugin/tags
+  ## @param peerFinder.image.registry [default: docker.io] Peer finder image registry
+  ## @param peerFinder.image.repository [default: nacos/nacos-peer-finder-plugin] Peer finder image repository
+  ## @skip peerFinder.image.tag Peer finder image tag (immutable tags are recommended)
+  ## @param peerFinder.image.digest Peer finder image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param peerFinder.image.pullPolicy Peer finder image pull policy
+  ## @param peerFinder.image.pullSecrets Peer finder image pull secrets
+  ##
   image:
     registry: docker.io
     repository: nacos/nacos-peer-finder-plugin
     tag: "1.1"
+    digest: ""
     pullPolicy: IfNotPresent
+    pullSecrets: []
+  ## Configure Container Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param peerFinder.containerSecurityContext.enabled Enable security context for the peer finder container
+  ## @param peerFinder.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+  ## @param peerFinder.containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+  ## @param peerFinder.containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+  ## @param peerFinder.containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+  ## @param peerFinder.containerSecurityContext.privileged Set the container's Security Context privileged
+  ## @param peerFinder.containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+  ## @param peerFinder.containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+  ## @param peerFinder.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param peerFinder.containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  ## Resource requests and limits of the peer finder container
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param peerFinder.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if peerFinder.resources is set (peerFinder.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: nano
+  ## @param peerFinder.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ##
+  resources: {}
 
-## @section Service parameters
+## @section Database parameters
+##
 
+externalDatabase:
+  ## @param externalDatabase.enabled Store the configuration in an external database. When disabled, the nodes use the embedded Derby database
+  ##
+  enabled: true
+  ## @param externalDatabase.type Database type. Allowed values: `mysql`, `postgresql`
+  ##
+  type: mysql
+  ## @param externalDatabase.host Database host
+  ## @param externalDatabase.port Database port. Defaults to `3306` or `5432`, depending on the type
+  ## @param externalDatabase.user Database user
+  ## @param externalDatabase.database Database name
+  ## @param externalDatabase.password Database password
+  ##
+  host: ""
+  port: ""
+  user: nacos
+  database: nacos
+  password: ""
+  ## @param externalDatabase.existingSecret Name of an existing secret with the database password. `externalDatabase.password` is ignored
+  ## @param externalDatabase.existingSecretPasswordKey Key of the existing secret with the database password
+  ##
+  existingSecret: ""
+  existingSecretPasswordKey: password
+  ## @param externalDatabase.jdbcParameters Parameters of the JDBC URL, without the `?`. The chart has defaults for each type
+  ##
+  jdbcParameters: ""
+  ## Connection pool of each node
+  ## @param externalDatabase.pool.connectionTimeout Milliseconds to wait for a connection
+  ## @param externalDatabase.pool.validationTimeout Milliseconds to wait for a connection to be validated
+  ## @param externalDatabase.pool.maximumPoolSize Maximum number of connections
+  ## @param externalDatabase.pool.minimumIdle Minimum number of idle connections
+  ##
+  pool:
+    connectionTimeout: 30000
+    validationTimeout: 10000
+    maximumPoolSize: 20
+    minimumIdle: 2
+
+## Creates the database and the tables, if they do not exist, with the schema of the Nacos image
+##
+initDatabase:
+  ## @param initDatabase.enabled Create the database and the tables before Nacos starts
+  ##
+  enabled: true
+  mysql:
+    ## MySQL client image
+    ## ref: https://hub.docker.com/_/mysql/tags
+    ## @param initDatabase.mysql.image.registry [default: docker.io] MySQL client image registry
+    ## @param initDatabase.mysql.image.repository [default: library/mysql] MySQL client image repository
+    ## @skip initDatabase.mysql.image.tag MySQL client image tag (immutable tags are recommended)
+    ## @param initDatabase.mysql.image.digest MySQL client image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+    ## @param initDatabase.mysql.image.pullPolicy MySQL client image pull policy
+    ## @param initDatabase.mysql.image.pullSecrets MySQL client image pull secrets
+    ##
+    image:
+      registry: docker.io
+      repository: library/mysql
+      tag: "8.4"
+      digest: ""
+      pullPolicy: IfNotPresent
+      pullSecrets: []
+  postgresql:
+    ## PostgreSQL client image
+    ## ref: https://hub.docker.com/_/postgres/tags
+    ## @param initDatabase.postgresql.image.registry [default: docker.io] PostgreSQL client image registry
+    ## @param initDatabase.postgresql.image.repository [default: library/postgres] PostgreSQL client image repository
+    ## @skip initDatabase.postgresql.image.tag PostgreSQL client image tag (immutable tags are recommended)
+    ## @param initDatabase.postgresql.image.digest PostgreSQL client image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+    ## @param initDatabase.postgresql.image.pullPolicy PostgreSQL client image pull policy
+    ## @param initDatabase.postgresql.image.pullSecrets PostgreSQL client image pull secrets
+    ##
+    image:
+      registry: docker.io
+      repository: library/postgres
+      tag: 17-alpine
+      digest: ""
+      pullPolicy: IfNotPresent
+      pullSecrets: []
+  ## Configure Container Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param initDatabase.containerSecurityContext.enabled Enable security context for the container that creates the tables
+  ## @param initDatabase.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+  ## @param initDatabase.containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+  ## @param initDatabase.containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+  ## @param initDatabase.containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+  ## @param initDatabase.containerSecurityContext.privileged Set the container's Security Context privileged
+  ## @param initDatabase.containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+  ## @param initDatabase.containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+  ## @param initDatabase.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param initDatabase.containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  ## Resource requests and limits of the container that creates the tables
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param initDatabase.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if initDatabase.resources is set (initDatabase.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: micro
+  ## @param initDatabase.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ##
+  resources: {}
+
+## @section Traffic Exposure Parameters
+##
+
+## Nacos service parameters
+##
 service:
-  ## @param service.type Kubernetes Service type
+  ## @param service.type Nacos service type
+  ##
   type: ClusterIP
-  ## @param service.labels Additional labels for Nacos service
-  labels: {}
-  ## @param service.ports.http Nacos console HTTP port
-  ## @param service.ports.client Nacos client port (main API port)
-  ## @param service.ports.clientRpc Nacos client gRPC port
-  ## @param service.ports.raftRpc Nacos raft gRPC port
-  ## @param service.ports.mcp Nacos MCP (Microservice Config Protocol) port
+  ## @param service.ports.http Nacos console service port
+  ## @param service.ports.client Nacos client API service port
+  ## @param service.ports.grpc Nacos gRPC service port. Clients expect it at `service.ports.client` + 1000
+  ## @param service.ports.registry Nacos AI registry service port
+  ## @param service.ports.xds Nacos xDS service port
+  ##
   ports:
     http: 8080
     client: 8848
-    clientRpc: 9848
-    raftRpc: 9849
-    mcp: 9080
-  ## @param service.nodePorts.http Node port for HTTP (when service.type is NodePort)
-  ## @param service.nodePorts.client Node port for client (when service.type is NodePort)
+    grpc: 9848
+    registry: 9080
+    xds: 18848
+  ## Node ports to expose
+  ## NOTE: choose port between <30000-32767>
+  ## @param service.nodePorts.http Node port for the console
+  ## @param service.nodePorts.client Node port for the client API
+  ## @param service.nodePorts.grpc Node port for gRPC. Clients expect it at `service.nodePorts.client` + 1000
+  ## @param service.nodePorts.registry Node port for the AI registry
+  ## @param service.nodePorts.xds Node port for xDS
+  ##
   nodePorts:
     http: ""
     client: ""
+    grpc: ""
+    registry: ""
+    xds: ""
   ## @param service.clusterIP Nacos service Cluster IP
+  ##
   clusterIP: ""
   ## @param service.loadBalancerIP Nacos service Load Balancer IP
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#type-loadbalancer
+  ##
   loadBalancerIP: ""
+  ## @param service.loadBalancerClass Nacos service Load Balancer class
+  ##
+  loadBalancerClass: ""
   ## @param service.loadBalancerSourceRanges Nacos service Load Balancer sources
+  ##
   loadBalancerSourceRanges: []
-  ## @param service.externalTrafficPolicy Nacos service external traffic policy (only for LoadBalancer/NodePort)
-  externalTrafficPolicy: ""
-  ## @param service.annotations Additional custom annotations for Nacos service
+  ## @param service.externalTrafficPolicy Nacos service external traffic policy
+  ## ref https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip
+  ##
+  externalTrafficPolicy: Cluster
+  ## @param service.labels Additional labels for the Nacos service
+  ##
+  labels: {}
+  ## @param service.annotations Additional custom annotations for the Nacos service
+  ##
   annotations: {}
-  ## @param service.sessionAffinity Session Affinity for Kubernetes service
+  ## @param service.extraPorts Extra ports to expose in the Nacos service (normally used with the `sidecar` value)
+  ##
+  extraPorts: []
+  ## @param service.sessionAffinity Control where client requests go, to the same pod or round-robin
+  ## Values: ClientIP or None
+  ##
   sessionAffinity: None
-
-## @section Ingress parameters
-
+  ## @param service.sessionAffinityConfig Additional settings for the sessionAffinity
+  ##
+  sessionAffinityConfig: {}
+  ## Headless service properties
+  ##
+  headless:
+    ## @param service.headless.annotations Annotations for the headless service.
+    ##
+    annotations: {}
+## Nacos console ingress parameters
+## ref: http://kubernetes.io/docs/concepts/services-networking/ingress/
+##
 ingress:
-  ## @param ingress.enabled Enable ingress record generation for Nacos
+  ## @param ingress.enabled Enable ingress record generation for the Nacos console
+  ##
   enabled: false
-  ## @param ingress.ingressClassName IngressClass that will be used
+  ## @param ingress.ingressClassName IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)
+  ##
   ingressClassName: ""
+  ## @param ingress.pathType Ingress path type
+  ##
+  pathType: Prefix
   ## @param ingress.hostname Default host for the ingress record
+  ##
   hostname: nacos.local
   ## @param ingress.path Default path for the ingress record
+  ##
   path: /
-  ## @param ingress.pathType Ingress path type
-  pathType: Prefix
-  ## @param ingress.annotations Additional annotations for the Ingress resource
+  ## @param ingress.annotations Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.
+  ##
   annotations: {}
-  ## @param ingress.tls Enable TLS configuration for the host defined at ingress.hostname
+  ## @param ingress.tls Enable TLS configuration for the host defined at `ingress.hostname` parameter
+  ## TLS certificates will be retrieved from a TLS secret with name: `{{- printf "%s-tls" .Values.ingress.hostname }}`
+  ##
   tls: false
-  ## @param ingress.tlsSecretName TLS secret name (auto-generated if not specified)
-  tlsSecretName: ""
+  ## @param ingress.selfSigned Create a TLS secret for this ingress record using self-signed certificates generated by Helm
+  ##
+  selfSigned: false
   ## @param ingress.extraHosts An array with additional hostname(s) to be covered with the ingress record
+  ## e.g:
+  ## extraHosts:
+  ##   - name: nacos.local
+  ##     path: /
+  ##
   extraHosts: []
-  ## @param ingress.extraTls TLS configuration for additional hostname(s)
+  ## @param ingress.extraPaths An array with additional arbitrary paths that may need to be added to the ingress under the main host
+  ##
+  extraPaths: []
+  ## @param ingress.extraTls TLS configuration for additional hostname(s) to be covered with this ingress record
+  ##
   extraTls: []
+  ## @param ingress.secrets Custom TLS certificates as secrets
+  ## e.g:
+  ## secrets:
+  ##   - name: nacos.local-tls
+  ##     key: |-
+  ##       REDACTED
+  ##     certificate: |-
+  ##       -----BEGIN CERTIFICATE-----
+  ##
+  secrets: []
+  ## @param ingress.extraRules Additional rules to be covered with this ingress record
+  ##
+  extraRules: []
+## Network Policy configuration
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Enable creation of NetworkPolicy resources
+  ##
+  enabled: true
+  ## @param networkPolicy.allowExternal The Policy model to apply
+  ## When set to false, only pods with the label `<fullname>-client: "true"` can reach Nacos.
+  ##
+  allowExternal: true
+  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
+  ##
+  allowExternalEgress: true
+  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+  ##
+  extraIngress: []
+  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy
+  ##
+  extraEgress: []
+  ## @param networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
+  ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
+  ##
+  ingressNSMatchLabels: {}
+  ingressNSPodMatchLabels: {}
 
 ## @section Persistence parameters
-## IMPORTANT: Persistence is RECOMMENDED for all deployment modes.
-## Even with external database, Nacos generates significant local data:
-## - /home/nacos/logs: access_log (can grow several GB per day), application logs
-## - /home/nacos/data/protocol/raft/*/log: Raft logs (RocksDB, can grow very large)
-## Without PVC, these will consume node disk space and may crash the host.
+##
 
+## The volume holds the logs, the data of Raft and the embedded database
+## ref: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
+##
 persistence:
   ## @param persistence.enabled Enable persistence using Persistent Volume Claims
-  ## Strongly recommended for production to avoid filling up node disk
+  ##
   enabled: true
+  ## @param persistence.existingClaim Name of an existing PVC to use (only when `architecture=standalone`)
+  ##
+  existingClaim: ""
   ## @param persistence.storageClass Storage class of backing PVC
+  ## If defined, storageClassName: <storageClass>
+  ## If set to "-", storageClassName: "", which disables dynamic provisioning
+  ## If undefined (the default) or set to null, no storageClassName spec is
+  ##   set, choosing the default provisioner.
+  ##
   storageClass: ""
-  ## @param persistence.accessModes Persistent Volume access modes
+  ## @param persistence.accessModes Persistent Volume Access Modes
+  ##
   accessModes:
     - ReadWriteOnce
-  ## @param persistence.size Size of data volume (10Gi minimum recommended for production)
+  ## @param persistence.size Size of data volume
+  ##
   size: 10Gi
-  ## @param persistence.annotations Additional custom annotations for the PVC
+  ## @param persistence.labels Labels for the PVC
+  ##
+  labels: {}
+  ## @param persistence.annotations Annotations for the PVC
+  ##
   annotations: {}
-  ## @param persistence.selector Selector to match an existing Persistent Volume
+  ## @param persistence.selector Selector to match an existing Persistent Volume for the data PVC
+  ##
   selector: {}
-  ## @param persistence.existingClaim Name of an existing PVC to use
-  existingClaim: ""
-
-## @section Pod Security Context
-
-podSecurityContext:
-  ## @param podSecurityContext.enabled Enable security context for Nacos pods
-  enabled: true
-  ## @param podSecurityContext.fsGroup Set Nacos pod's Security Context fsGroup
-  fsGroup: 1000
-
-## @section Container Security Context
-
-containerSecurityContext:
-  ## @param containerSecurityContext.enabled Enable container security context
-  enabled: true
-  ## @param containerSecurityContext.runAsUser Set container's Security Context runAsUser
-  runAsUser: 1000
-  ## @param containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
-  runAsNonRoot: true
-  ## @param containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
-  allowPrivilegeEscalation: false
-  ## @param containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
-  readOnlyRootFilesystem: false
-  ## @param containerSecurityContext.capabilities.drop Set container's Security Context capabilities to drop
-  capabilities:
-    drop:
-      - ALL
-
-## @section Resource parameters
-
-resources:
-  ## @param resources.limits The resources limits for the Nacos containers
-  ## @param resources.requests The requested resources for the Nacos containers
-  limits:
-    cpu: 2000m
-    memory: 2Gi
-  requests:
-    cpu: 500m
-    memory: 1Gi
-
-## @section Probe parameters
-
-startupProbe:
-  ## @param startupProbe.enabled Enable startup probe
-  enabled: true
-  ## @param startupProbe.initialDelaySeconds Initial delay seconds for startup probe
-  initialDelaySeconds: 30
-  ## @param startupProbe.periodSeconds Period seconds for startup probe
-  periodSeconds: 10
-  ## @param startupProbe.timeoutSeconds Timeout seconds for startup probe
-  timeoutSeconds: 5
-  ## @param startupProbe.failureThreshold Failure threshold for startup probe
-  failureThreshold: 30
-  ## @param startupProbe.successThreshold Success threshold for startup probe
-  successThreshold: 1
-
-livenessProbe:
-  ## @param livenessProbe.enabled Enable liveness probe
-  enabled: true
-  ## @param livenessProbe.initialDelaySeconds Initial delay seconds for liveness probe
-  initialDelaySeconds: 10
-  ## @param livenessProbe.periodSeconds Period seconds for liveness probe
-  periodSeconds: 10
-  ## @param livenessProbe.timeoutSeconds Timeout seconds for liveness probe
-  timeoutSeconds: 5
-  ## @param livenessProbe.failureThreshold Failure threshold for liveness probe
-  failureThreshold: 3
-  ## @param livenessProbe.successThreshold Success threshold for liveness probe
-  successThreshold: 1
-
-readinessProbe:
-  ## @param readinessProbe.enabled Enable readiness probe
-  enabled: true
-  ## @param readinessProbe.initialDelaySeconds Initial delay seconds for readiness probe
-  initialDelaySeconds: 10
-  ## @param readinessProbe.periodSeconds Period seconds for readiness probe
-  periodSeconds: 10
-  ## @param readinessProbe.timeoutSeconds Timeout seconds for readiness probe
-  timeoutSeconds: 5
-  ## @param readinessProbe.failureThreshold Failure threshold for readiness probe
-  failureThreshold: 3
-  ## @param readinessProbe.successThreshold Success threshold for readiness probe
-  successThreshold: 1
-
-## @section Pod Disruption Budget parameters
-
-podDisruptionBudget:
-  ## @param podDisruptionBudget.enabled Enable PodDisruptionBudget
-  enabled: true
-  ## @param podDisruptionBudget.minAvailable Minimum number of pods that must be available
-  minAvailable: ""
-  ## @param podDisruptionBudget.maxUnavailable Maximum number of pods that can be unavailable
-  maxUnavailable: 1
-
-## @section Autoscaling parameters
-## HPA is supported when using:
-##   - External database (MySQL/PostgreSQL)
-##   - Ephemeral instances (default, spring.cloud.nacos.discovery.ephemeral=true)
-## In this mode, Nacos is essentially stateless - data is in DB, services use Distro protocol
-## Do NOT use HPA with embedded database or persistent instances (they use Raft)
-
-autoscaling:
-  ## @param autoscaling.enabled Enable Horizontal Pod Autoscaler
+## Persistent Volume Claim Retention Policy
+## ref: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
+##
+persistentVolumeClaimRetentionPolicy:
+  ## @param persistentVolumeClaimRetentionPolicy.enabled Enable Persistent volume retention policy for the statefulset
+  ## @param persistentVolumeClaimRetentionPolicy.whenScaled Volume retention behavior when the replica count of the StatefulSet is reduced
+  ## @param persistentVolumeClaimRetentionPolicy.whenDeleted Volume retention behavior that applies when the StatefulSet is deleted
+  ##
   enabled: false
-  ## @param autoscaling.minReplicas Minimum number of replicas
-  minReplicas: 3
-  ## @param autoscaling.maxReplicas Maximum number of replicas
-  maxReplicas: 7
-  ## @param autoscaling.targetCPUUtilizationPercentage Target CPU utilization percentage
-  targetCPUUtilizationPercentage: 70
-  ## @param autoscaling.targetMemoryUtilizationPercentage Target Memory utilization percentage
-  targetMemoryUtilizationPercentage: ""
-  ## @param autoscaling.behavior HPA behavior configuration for scale up/down
-  behavior:
-    scaleDown:
-      ## Slow scale down to avoid disruption
-      stabilizationWindowSeconds: 300
-      policies:
-        - type: Pods
-          value: 1
-          periodSeconds: 60
-    scaleUp:
-      stabilizationWindowSeconds: 0
-      policies:
-        - type: Pods
-          value: 2
-          periodSeconds: 60
-
-## @section Scheduling parameters
-
-## @param nodeSelector Node labels for pod assignment
-nodeSelector: {}
-
-## @param tolerations Tolerations for pod assignment
-tolerations: []
-
-## @param affinity Affinity for pod assignment
-affinity: {}
-
-## @param podAntiAffinityPreset Pod anti-affinity preset: soft or hard
-podAntiAffinityPreset: hard
-
-## @param topologySpreadConstraints Topology Spread Constraints for pod assignment
-topologySpreadConstraints: []
-
-## @param priorityClassName Priority class name for Nacos pods
-priorityClassName: ""
-
-## @section ServiceAccount parameters
-
-serviceAccount:
-  ## @param serviceAccount.create Enable creation of ServiceAccount
-  create: true
-  ## @param serviceAccount.name Name of the service account to use
-  name: ""
-  ## @param serviceAccount.annotations Annotations for service account
-  annotations: {}
-  ## @param serviceAccount.automountServiceAccountToken Automount service account token
-  automountServiceAccountToken: false
-
-## @section RBAC parameters
-
-rbac:
-  ## @param rbac.create Create RBAC resources
-  create: false
-
-## @section Extra configuration
-
-## @param extraEnvVars Array of extra environment variables
-extraEnvVars: []
-## @param extraEnvVarsCM Name of ConfigMap containing extra environment variables
-extraEnvVarsCM: ""
-## @param extraEnvVarsSecret Name of Secret containing extra environment variables
-extraEnvVarsSecret: ""
-
-## @param extraVolumes Array of extra volumes
-extraVolumes: []
-## @param extraVolumeMounts Array of extra volume mounts
-extraVolumeMounts: []
-
-## @param initContainers Add additional init containers
-initContainers: []
-## @param sidecars Add additional sidecar containers
-sidecars: []
+  whenScaled: Retain
+  whenDeleted: Retain
 
 ## @section Metrics parameters
-## Nacos supports metrics export to Prometheus, Elasticsearch and InfluxDB
-## ref: https://nacos.io/docs/latest/guide/admin/monitor-guide/
+##
 
 metrics:
-  ## @param metrics.enabled Enable metrics endpoint exposure (/nacos/actuator/prometheus)
+  ## @param metrics.enabled Expose the Prometheus metrics of Nacos
+  ##
   enabled: false
-  
-  ## Elasticsearch metrics export (Spring Boot Actuator)
-  elasticsearch:
-    ## @param metrics.elasticsearch.enabled Enable Elasticsearch metrics export
-    enabled: false
-    ## @param metrics.elasticsearch.host Elasticsearch host URL
-    host: "http://localhost:9200"
-  
-  ## InfluxDB metrics export (Spring Boot Actuator)
-  influxdb:
-    ## @param metrics.influxdb.enabled Enable InfluxDB metrics export
-    enabled: false
-    ## @param metrics.influxdb.uri InfluxDB URI
-    uri: "http://localhost:8086"
-    ## @param metrics.influxdb.db InfluxDB database name
-    db: "nacos"
-    ## @param metrics.influxdb.autoCreateDb Auto create database
-    autoCreateDb: true
-    ## @param metrics.influxdb.consistency Write consistency (one, quorum, all, any)
-    consistency: "one"
-    ## @param metrics.influxdb.compressed Enable compression
-    compressed: true
-  
-  ## Prometheus Operator ServiceMonitor
+  ## Metrics service
+  ## @param metrics.service.port Metrics service port
+  ## @param metrics.service.annotations [object] Annotations for the metrics service
+  ##
+  service:
+    port: 8848
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/path: /nacos/actuator/prometheus
+      prometheus.io/port: "{{ .Values.metrics.service.port }}"
+  ## Prometheus Operator ServiceMonitor configuration
+  ##
   serviceMonitor:
-    ## @param metrics.serviceMonitor.enabled Create ServiceMonitor resource (requires Prometheus Operator)
+    ## @param metrics.serviceMonitor.enabled Create ServiceMonitor Resource for scraping metrics using Prometheus Operator
+    ##
     enabled: false
-    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor
+    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor Resource (defaults to the Release Namespace)
+    ##
     namespace: ""
-    ## @param metrics.serviceMonitor.interval Scrape interval
-    interval: 30s
-    ## @param metrics.serviceMonitor.scrapeTimeout Scrape timeout
-    scrapeTimeout: 10s
-    ## @param metrics.serviceMonitor.path Metrics path
-    path: /nacos/actuator/prometheus
-    ## @param metrics.serviceMonitor.labels Additional labels for ServiceMonitor
+    ## @param metrics.serviceMonitor.interval Interval at which metrics should be scraped.
+    ##
+    interval: ""
+    ## @param metrics.serviceMonitor.scrapeTimeout Timeout after which the scrape is ended
+    ##
+    scrapeTimeout: ""
+    ## @param metrics.serviceMonitor.labels Additional labels that can be used so ServiceMonitor will be discovered by Prometheus
+    ##
     labels: {}
-    ## @param metrics.serviceMonitor.annotations Additional annotations for ServiceMonitor
+    ## @param metrics.serviceMonitor.annotations Annotations for the ServiceMonitor
+    ##
     annotations: {}
-
-## @section Network Policy parameters
-
-networkPolicy:
-  ## @param networkPolicy.enabled Enable NetworkPolicy
-  enabled: false
-  ## @param networkPolicy.allowExternal Allow external connections
-  allowExternal: true
-  ## @param networkPolicy.extraIngress Additional ingress rules
-  extraIngress: []
-  ## @param networkPolicy.extraEgress Additional egress rules
-  extraEgress: []
-
-## @section Prometheus Service Discovery parameters
-## Allow Prometheus to automatically discover services registered in Nacos
-## ref: https://nacos.io/docs/latest/guide/admin/monitor-guide/
-
-prometheus:
-  ## Prometheus Service Discovery (SD) configuration
-  ## This enables the /nacos/prometheus endpoint for Prometheus http_sd_configs
-  sd:
-    ## @param prometheus.sd.enabled Enable Prometheus service discovery endpoint
+    ## @param metrics.serviceMonitor.selector Prometheus instance selector labels
+    ##
+    selector: {}
+    ## @param metrics.serviceMonitor.jobLabel The name of the label on the target service to use as the job name in prometheus.
+    ##
+    jobLabel: ""
+    ## @param metrics.serviceMonitor.honorLabels honorLabels chooses the metric's labels on collisions with target labels
+    ##
+    honorLabels: false
+    ## @param metrics.serviceMonitor.relabelings RelabelConfigs to apply to samples before scraping
+    ##
+    relabelings: []
+    ## @param metrics.serviceMonitor.metricRelabelings MetricRelabelConfigs to apply to samples before ingestion
+    ##
+    metricRelabelings: []
+  ## Service discovery for Prometheus, not to be confused with the metrics of Nacos itself
+  ##
+  serviceDiscovery:
+    ## @param metrics.serviceDiscovery.enabled Serve the services registered in Nacos at /nacos/prometheus, for the `http_sd_configs` of Prometheus
+    ##
     enabled: false
+  ## Push the metrics to Elasticsearch
+  ##
+  elasticsearch:
+    ## @param metrics.elasticsearch.enabled Push the metrics to Elasticsearch
+    ## @param metrics.elasticsearch.host URL of Elasticsearch
+    ##
+    enabled: false
+    host: http://elasticsearch:9200
+  ## Push the metrics to InfluxDB
+  ##
+  influxdb:
+    ## @param metrics.influxdb.enabled Push the metrics to InfluxDB
+    ## @param metrics.influxdb.uri URL of InfluxDB
+    ## @param metrics.influxdb.database Database name
+    ##
+    enabled: false
+    uri: http://influxdb:8086
+    database: nacos
 
-## @section Istio Integration parameters
-## Nacos as xDS server for Istio/Envoy service mesh
-## ref: https://nacos.io/docs/latest/ecology/use-nacos-with-istio/
+## @section Other Parameters
+##
 
-istio:
-  ## @param istio.enabled Enable Istio xDS protocol support
-  enabled: false
-  ## MCP (Mesh Configuration Protocol) server settings
-  mcp:
-    ## @param istio.mcp.enabled Enable MCP server
-    enabled: true
-    ## @param istio.mcp.full Use full push mode (true) or incremental push mode (false)
-    ## Incremental push is more efficient for large clusters
-    full: true
-
-## @section Kubernetes Service Sync parameters
-## Sync Kubernetes services to Nacos service discovery
-## ref: https://nacos.io/docs/latest/ecology/use-nacos-sync-k8s/
-
-k8sSync:
-  ## @param k8sSync.enabled Enable Kubernetes service sync to Nacos
-  ## When enabled, Nacos will watch K8s services and sync them to Nacos registry
-  enabled: false
-  ## @param k8sSync.outsideCluster Set to true if Nacos runs outside the K8s cluster
-  outsideCluster: false
-  ## @param k8sSync.kubeConfig Path to kubeconfig file (only used when outsideCluster is true)
-  kubeConfig: ""
-  ## RBAC configuration for K8s API access
-  rbac:
-    ## @param k8sSync.rbac.create Create RBAC resources for K8s service sync
-    ## Required for Nacos to access K8s API (ServiceAccount token + ClusterRole)
-    create: true
+## Service account for Nacos to use.
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
+##
+serviceAccount:
+  ## @param serviceAccount.create Enable creation of ServiceAccount for Nacos pods
+  ##
+  create: true
+  ## @param serviceAccount.name The name of the ServiceAccount to use.
+  ## If not set and create is true, a name is generated using the common.names.fullname template
+  ##
+  name: ""
+  ## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
+  ##
+  automountServiceAccountToken: false
+  ## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
+  ##
+  annotations: {}
+## @param rbac.create Create the ClusterRole that `k8sSync.enabled` needs to read the services of the cluster
+##
+rbac:
+  create: true

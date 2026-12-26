@@ -1,0 +1,40 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "nacos.headlessServiceName" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: nacos
+  {{- if or .Values.service.headless.annotations .Values.commonAnnotations }}
+  {{- $annotations := include "common.tplvalues.merge" ( dict "values" ( list .Values.service.headless.annotations .Values.commonAnnotations ) "context" . ) }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" $annotations "context" $) | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  # The nodes have to find each other before they are ready
+  publishNotReadyAddresses: true
+  ports:
+    - name: http
+      port: {{ .Values.containerPorts.http }}
+      targetPort: http
+    - name: client
+      port: {{ .Values.containerPorts.client }}
+      targetPort: client
+    - name: grpc
+      port: {{ add (int .Values.containerPorts.client) 1000 }}
+      targetPort: grpc
+    - name: grpc-cluster
+      port: {{ add (int .Values.containerPorts.client) 1001 }}
+      targetPort: grpc-cluster
+    - name: raft
+      port: {{ sub (int .Values.containerPorts.client) 1000 }}
+      targetPort: raft
+  {{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.podLabels .Values.commonLabels ) "context" . ) }}
+  selector: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: nacos

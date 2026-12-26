@@ -1,0 +1,69 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if not .Values.existingConfigmap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nacos.configmapName" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: nacos
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+data:
+  # Added to the application.properties of the image each time a pod starts
+  custom.properties: |
+    nacos.console.port={{ .Values.containerPorts.http }}
+    nacos.core.auth.enabled={{ .Values.auth.enabled }}
+    nacos.core.auth.admin.enabled={{ .Values.auth.adminEnabled }}
+    nacos.core.auth.console.enabled={{ .Values.auth.consoleEnabled }}
+    {{- if .Values.externalDatabase.enabled }}
+    nacos.plugin.datasource-dialect.type={{ .Values.externalDatabase.type }}
+    nacos.plugin.datasource.db.num=1
+    nacos.plugin.datasource.db.url.0={{ include "nacos.database.jdbcUrl" . }}
+    nacos.plugin.datasource.db.user.0={{ .Values.externalDatabase.user }}
+    nacos.plugin.datasource.db.password.0=${NACOS_DATABASE_PASSWORD}
+    {{- if eq .Values.externalDatabase.type "postgresql" }}
+    nacos.plugin.datasource.db.pool.config.driver-class-name=org.postgresql.Driver
+    {{- end }}
+    {{- with .Values.externalDatabase.pool }}
+    nacos.plugin.datasource.db.pool.config.connection-timeout={{ int .connectionTimeout }}
+    nacos.plugin.datasource.db.pool.config.validation-timeout={{ int .validationTimeout }}
+    nacos.plugin.datasource.db.pool.config.maximum-pool-size={{ int .maximumPoolSize }}
+    nacos.plugin.datasource.db.pool.config.minimum-idle={{ int .minimumIdle }}
+    {{- end }}
+    {{- end }}
+    nacos.ai.mcp.registry.enabled={{ .Values.aiRegistry.mcp.enabled }}
+    nacos.ai.skill.registry.enabled={{ .Values.aiRegistry.skill.enabled }}
+    nacos.ai.registry.port={{ .Values.containerPorts.registry }}
+    {{- if .Values.istio.enabled }}
+    nacos.extension.naming.istio.enabled=true
+    nacos.istio.mcp.server.enabled=true
+    nacos.istio.server.full={{ .Values.istio.fullPush }}
+    {{- end }}
+    {{- if .Values.k8sSync.enabled }}
+    nacos.k8s.sync.enabled=true
+    {{- end }}
+    {{- if not .Values.metrics.enabled }}
+    management.endpoints.web.exposure.exclude=*
+    {{- end }}
+    {{- if .Values.metrics.serviceDiscovery.enabled }}
+    nacos.prometheus.metrics.enabled=true
+    {{- end }}
+    {{- if .Values.metrics.elasticsearch.enabled }}
+    management.elastic.metrics.export.enabled=true
+    management.elastic.metrics.export.host={{ .Values.metrics.elasticsearch.host }}
+    {{- end }}
+    {{- if .Values.metrics.influxdb.enabled }}
+    management.influx.metrics.export.enabled=true
+    management.influx.metrics.export.uri={{ .Values.metrics.influxdb.uri }}
+    management.influx.metrics.export.db={{ .Values.metrics.influxdb.database }}
+    {{- end }}
+    {{- if .Values.extraConfiguration }}
+    {{- include "common.tplvalues.render" (dict "value" .Values.extraConfiguration "context" $) | nindent 4 }}
+    {{- end }}
+{{- end }}

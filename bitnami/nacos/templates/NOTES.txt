@@ -1,97 +1,75 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
 
-███╗   ██╗ █████╗  ██████╗ ██████╗ ███████╗
-████╗  ██║██╔══██╗██╔════╝██╔═══██╗██╔════╝
-██╔██╗ ██║███████║██║     ██║   ██║███████╗
-██║╚██╗██║██╔══██║██║     ██║   ██║╚════██║
-██║ ╚████║██║  ██║╚██████╗╚██████╔╝███████║
-╚═╝  ╚═══╝╚═╝  ╚═╝ ╚═════╝ ╚═════╝ ╚══════╝
-                                            
+CHART NAME: {{ .Chart.Name  }}
+CHART VERSION: {{ .Chart.Version  }}
+APP VERSION: {{ .Chart.AppVersion  }}
+
+{{- $namespace := include "common.names.namespace" . }}
+{{- $fullname := include "common.names.fullname" . }}
+
+{{- if .Values.diagnosticMode.enabled }}
+
+The chart has been deployed in diagnostic mode: the probes are off and the command is overridden. To start Nacos by hand:
+
+    kubectl exec --namespace {{ $namespace }} -ti {{ $fullname }}-0 -- bash bin/docker-startup.sh
+{{- else }}
+
 ** Please be patient while the chart is being deployed **
 
-Nacos can be accessed via:
+Applications in the cluster reach Nacos at:
+
+    {{ $fullname }}.{{ $namespace }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.client }}
+
+To open the console:
 
 {{- if .Values.ingress.enabled }}
 
-  - Ingress URL: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.hostname }}{{ .Values.ingress.path }}
-
+    {{ ternary "https" "http" .Values.ingress.tls }}://{{ .Values.ingress.hostname }}{{ .Values.ingress.path }}
 {{- else if eq .Values.service.type "LoadBalancer" }}
 
-  NOTE: It may take a few minutes for the LoadBalancer IP to be available.
-        Watch the status with: 'kubectl get svc -n {{ include "nacos.namespace" . }} {{ include "nacos.fullname" . }} -w'
-
-  export SERVICE_IP=$(kubectl get svc -n {{ include "nacos.namespace" . }} {{ include "nacos.fullname" . }} --template "{{ "{{ range (index .status.loadBalancer.ingress 0) }}{{ . }}{{ end }}" }}")
-  echo "Nacos Console: http://$SERVICE_IP:{{ .Values.service.ports.http }}/nacos"
-  echo "Nacos Client:  http://$SERVICE_IP:{{ .Values.service.ports.client }}"
-
+    export SERVICE_IP=$(kubectl get svc --namespace {{ $namespace }} {{ $fullname }} --output jsonpath='{.status.loadBalancer.ingress[0].ip}')
+    echo "http://$SERVICE_IP:{{ .Values.service.ports.http }}"
 {{- else if eq .Values.service.type "NodePort" }}
 
-  export NODE_PORT=$(kubectl get -n {{ include "nacos.namespace" . }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "nacos.fullname" . }})
-  export NODE_IP=$(kubectl get nodes -o jsonpath="{.items[0].status.addresses[0].address}")
-  echo "Nacos Console: http://$NODE_IP:$NODE_PORT/nacos"
-
+    export NODE_PORT=$(kubectl get svc --namespace {{ $namespace }} {{ $fullname }} --output jsonpath='{.spec.ports[?(@.name=="http")].nodePort}')
+    export NODE_IP=$(kubectl get nodes --output jsonpath='{.items[0].status.addresses[0].address}')
+    echo "http://$NODE_IP:$NODE_PORT"
 {{- else }}
 
-  kubectl port-forward -n {{ include "nacos.namespace" . }} svc/{{ include "nacos.fullname" . }} 8080:{{ .Values.service.ports.http }} 8848:{{ .Values.service.ports.client }} &
-  
-  - Console URL: http://localhost:8080/nacos
-  - Client URL:  http://localhost:8848
-
+    kubectl port-forward --namespace {{ $namespace }} svc/{{ $fullname }} 8080:{{ .Values.service.ports.http }}
+    echo "http://127.0.0.1:8080"
 {{- end }}
 
-{{- if .Values.auth.enabled }}
+{{- if .Values.auth.createAdminUser }}
 
-Default credentials:
-  Username: nacos
-  Password: nacos
+Log in as the user `nacos`. To get the password it was created with:
 
-⚠️  IMPORTANT: Change the default password immediately after first login!
+    kubectl get secret --namespace {{ $namespace }} {{ include "nacos.secretName" . }} --output jsonpath='{.data.{{ include "nacos.secretKey" (dict "existing" .Values.auth.existingSecretAdminPasswordKey "key" "admin-password" "context" $) | replace "." "\\." }}}' | base64 -d
+{{- else }}
 
+WARNING: Nacos has no administrator yet, and the first one to reach it can create it. Set the password in the console now.
+{{- end }}
 {{- end }}
 
-Cluster Information:
-  - Mode: {{ .Values.mode }}
-  - Replicas: {{ include "nacos.replicaCount" . }}
-  - Database: {{ .Values.database.type }}
+{{- if not (and .Values.auth.enabled .Values.auth.adminEnabled .Values.auth.consoleEnabled) }}
 
-{{- if and (eq .Values.mode "cluster") (lt (int (include "nacos.replicaCount" .)) 3) }}
-
-⚠️  WARNING: Running cluster mode with less than 3 replicas is not recommended for production!
-
+WARNING: Authentication is disabled in at least one of the APIs of Nacos.
 {{- end }}
 
-{{- if .Values.prometheus.sd.enabled }}
-
-Prometheus Service Discovery:
-  - Enabled: true
-  - Endpoint: http://<nacos-host>:{{ .Values.service.ports.client }}/nacos/prometheus
-  
-  Add to Prometheus config:
-    scrape_configs:
-      - job_name: 'nacos-sd'
-        http_sd_configs:
-          - url: 'http://{{ include "nacos.fullname" . }}.{{ include "nacos.namespace" . }}.svc:{{ .Values.service.ports.client }}/nacos/prometheus'
-
+{{- $images := (include "nacos.images" . | fromYaml).images }}
+{{- $sections := list "" }}
+{{- if include "nacos.peerFinder.enabled" . }}
+{{- $sections = append $sections "peerFinder" }}
 {{- end }}
-
-{{- if .Values.istio.enabled }}
-
-Istio xDS Integration:
-  - Enabled: true
-  - xDS Port: 18848
-  - MCP Server: {{ .Values.istio.mcp.enabled }}
-  - Push Mode: {{ if .Values.istio.mcp.full }}Full{{ else }}Incremental{{ end }}
-
+{{- if include "nacos.initDatabase.enabled" . }}
+{{- $sections = append $sections "initDatabase" }}
 {{- end }}
-
-{{- if .Values.k8sSync.enabled }}
-
-Kubernetes Service Sync:
-  - Enabled: true
-  - Services in Kubernetes will be automatically synced to Nacos registry
-  {{- if and .Values.k8sSync.rbac.create }}
-  - RBAC: ClusterRole and ClusterRoleBinding created
-  {{- end }}
-
+{{- range $images }}
+{{- include "common.warnings.rollingTag" . }}
 {{- end }}
-
-For more information, visit: https://nacos.io/docs/latest/
+{{- include "common.warnings.resources" (dict "sections" $sections "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" $images "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" $images "context" $) }}

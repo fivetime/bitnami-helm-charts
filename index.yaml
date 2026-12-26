@@ -1005,6 +1005,52 @@ entries:
     version: 3.1.10
   citus:
   - annotations:
+      images: |
+        - name: citus
+          image: docker.io/citusdata/citus:14.2.0-pg17
+        - name: postgres
+          image: docker.io/postgres:17
+        - name: postgres-exporter
+          image: docker.io/prometheuscommunity/postgres-exporter:v0.21.1
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 14.2.0
+    created: "2026-12-26T04:48:41.534606994Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Citus is a PostgreSQL extension that turns PostgreSQL into a distributed
+      database. It scales out by sharding tables across worker nodes behind a coordinator.
+    digest: a4ca0dc0e0583f4791e51c5f76d8593affafd14c25608ad47c846f395aa5537d
+    home: https://www.citusdata.com
+    icon: https://www.citusdata.com/favicon.ico
+    keywords:
+    - citus
+    - postgresql
+    - postgres
+    - distributed
+    - database
+    - sql
+    - sharding
+    - cluster
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: citus
+    sources:
+    - https://github.com/citusdata/citus
+    - https://github.com/citusdata/docker
+    - https://github.com/bitnami/charts/tree/main/bitnami/citus
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/citus-2.0.0/citus-2.0.0.tgz
+    version: 2.0.0
+  - annotations:
       category: Database
       licenses: AGPL-3.0
     apiVersion: v2
@@ -9535,4 +9581,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-25T01:24:37.578117273Z"
+generated: "2026-12-26T04:48:41.534831378Z"

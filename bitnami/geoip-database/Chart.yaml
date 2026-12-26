@@ -1,22 +1,40 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
+annotations:
+  images: |
+    - name: geoipupdate
+      image: ghcr.io/maxmind/geoipupdate:v8.0.0
+    - name: kubectl
+      image: docker.io/bitnami/kubectl:latest
+  licenses: Apache-2.0
+  tanzuCategory: service
 apiVersion: v2
-name: geoip-database
-description: GeoIP Database as a Service - Shared GeoLite2/GeoIP2 databases via RWX PVC
-type: application
-version: 0.2.0
-appVersion: "2026.01"
-home: https://github.com/maxmind/geoipupdate
-sources:
-  - https://github.com/maxmind/geoipupdate
-  - https://dev.maxmind.com/geoip/geolite2-free-geolocation-data
-maintainers:
-  - name: Simon Li
-keywords:
-  - geoip
-  - geolite2
-  - maxmind
-  - ip-geolocation
-  - database
+appVersion: 8.0.0
 dependencies:
-  - name: common
-    version: 2.x.x
-    repository: oci://registry-1.docker.io/bitnamicharts
+- name: common
+  repository: oci://registry-1.docker.io/bitnamicharts
+  tags:
+  - bitnami-common
+  version: 2.x.x
+description: Keeps the GeoLite2 and GeoIP2 databases of MaxMind up to date on a ReadWriteMany
+  volume that other applications mount. The databases come from MaxMind directly, or from the
+  releases of a GitHub repository that relays them.
+home: https://github.com/maxmind/geoipupdate
+keywords:
+- geoip
+- geoip2
+- geolite2
+- maxmind
+- ip-geolocation
+- database
+maintainers:
+- name: Broadcom, Inc. All Rights Reserved.
+  url: https://github.com/bitnami/charts
+name: geoip-database
+sources:
+- https://github.com/maxmind/geoipupdate
+- https://dev.maxmind.com/geoip/geolite2-free-geolocation-data
+- https://github.com/bitnami/charts/tree/main/bitnami/geoip-database
+type: application
+version: 1.0.0

@@ -1,837 +1,478 @@
-# GeoIP Database Helm Chart
+<!--- app-name: GeoIP databases -->
 
-GeoIP Database as a Service - 通过 RWX PVC 共享 GeoLite2/GeoIP2 数据库。
+# GeoIP databases packaged by Broadcom
 
-## 概述
+定时下载 MaxMind 的 GeoLite2/GeoIP2 数据库，放在一个 ReadWriteMany 存储卷上，供其他应用挂载使用。
 
-这个 Helm chart 将 GeoIP 数据库部署为独立的基础设施服务，任何需要 IP 地理定位功能的 Pod 都可以挂载使用。
+[Overview of geoipupdate](https://github.com/maxmind/geoipupdate)
 
-### 特性
+## TL;DR
 
-- 📦 支持 MaxMind 直连和 GitHub Relay 两种数据源
-- 🔄 自动更新（CronJob）
-- 📂 RWX PVC 共享，支持多 Pod 同时访问
-- 🔔 Hash ConfigMap 用于触发依赖应用的滚动更新
-- 🔒 支持公开和私有仓库
-
-## 安装
-
-### 前置条件
-
-- Kubernetes 1.23+
-- Helm 3.8+
-- 支持 ReadWriteMany 的 StorageClass（如 NFS, CephFS, EFS 等）
-
-### 添加依赖
-
-```bash
-helm dependency build
+```console
+helm install geoip-database oci://REGISTRY_NAME/REPOSITORY_NAME/geoip-database \
+  --set-string source.maxmind.accountId=ACCOUNT_ID \
+  --set source.maxmind.licenseKey=LICENSE_KEY \
+  --set persistence.storageClass=RWX_STORAGE_CLASS
 ```
 
-### 安装（MaxMind 直连模式）
+> 注意：把 `REGISTRY_NAME` 和 `REPOSITORY_NAME` 换成 chart 所在仓库的地址和名字，大写的值换成自己的。
 
-```bash
-helm install geoip ./geoip-database \
-  --set source.type=maxmind \
-  --set source.maxmind.accountId=YOUR_ACCOUNT_ID \
-  --set source.maxmind.licenseKey=YOUR_LICENSE_KEY \
-  --set storage.storageClass=nfs-client
+## Introduction
+
+需要 IP 地理定位的应用通常各自下载一份数据库。这个 chart 只下载一份，由所有应用共享：
+
+```text
+  MaxMind / GitHub
+        │
+        ▼
+   CronJob ──► PVC (ReadWriteMany) ──► PowerDNS, nginx, ...
+        │
+        └────► ConfigMap (hash) ──► tells when the databases changed
 ```
 
-### 安装（GitHub Relay 模式 - 公开仓库）
+chart 里没有常驻的 Pod，只有更新任务：安装时运行一次，之后按 `update.schedule` 运行。
 
-```bash
-helm install geoip ./geoip-database \
-  --set source.type=github \
-  --set source.github.owner=YOUR_USERNAME \
-  --set update.image.repository=YOUR_USERNAME/geoip-update-relay \
-  --set update.image.tag=latest \
-  --set storage.storageClass=nfs-client
+## Prerequisites
+
+- Kubernetes 1.23+（使用 `update.timeZone` 时需要 1.27+）
+- Helm 3.8.0+
+- 支持 ReadWriteMany 的存储，例如 NFS 或 CephFS
+- 数据源：[MaxMind 账号](https://www.maxmind.com/en/geolite2/signup)，或者转存数据库的 GitHub 仓库
+
+## Installing the Chart
+
+下文都假设 release 名为 `geoip-database`，这时 PVC 叫 `geoip-database-data`，ConfigMap 叫 `geoip-database-hash`。使用其他名字时，以安装后的提示为准。
+
+安装会等第一次下载完成。下载失败时安装也会失败，失败的任务会保留下来，可以查看原因：
+
+```console
+kubectl logs job/geoip-database-init -c geoip-download
 ```
 
-### 安装（GitHub Relay 模式 - 私有仓库）
+## Uninstalling the Chart
 
-```bash
-# 1. 创建镜像拉取密钥
-kubectl create secret docker-registry ghcr-pull-secret \
-  --docker-server=ghcr.io \
-  --docker-username=YOUR_USERNAME \
-  --docker-password=ghp_xxxxx
-
-# 2. 安装
-helm install geoip ./geoip-database \
-  --set source.type=github \
-  --set source.github.owner=YOUR_USERNAME \
-  --set source.github.token=ghp_xxxxx \
-  --set update.image.repository=YOUR_USERNAME/geoip-update-relay \
-  --set update.image.tag=latest \
-  --set update.image.pullSecrets[0]=ghcr-pull-secret \
-  --set storage.storageClass=nfs-client
+```console
+helm uninstall geoip-database
 ```
 
-## 卸载
+**PVC 和数据库会一起删除。** 要保留 PVC，必须在卸载**之前**通过 Helm 设置：
 
-### 默认卸载（删除所有资源包括 PVC）
-
-```bash
-helm uninstall geoip
+```console
+helm upgrade geoip-database oci://REGISTRY_NAME/REPOSITORY_NAME/geoip-database -f my-values.yaml \
+  --set persistence.resourcePolicy=keep
 ```
 
-**注意**: 默认情况下，卸载会删除 PVC 和其中的数据。
+用 `kubectl annotate` 给 PVC 加注解没有用：Helm 只看 release 里保存的清单。
 
-### 保留 PVC 数据
+## Configuration and installation details
 
-如果需要在卸载时保留 PVC，有两种方式：
+### Data source: MaxMind
 
-**方式 1**: 安装时设置 `storage.resourcePolicy=keep`
+默认的 `source.type=maxmind` 用官方的 geoipupdate 直接下载。生产环境建议把账号放在 Secret 里：
 
-```bash
-helm install geoip ./geoip-database \
-  --set storage.resourcePolicy=keep \
-  ...
+```console
+kubectl create secret generic geoip-credentials \
+  --from-literal=account-id=ACCOUNT_ID --from-literal=license-key=LICENSE_KEY
 ```
-
-**方式 2**: 卸载前手动添加注解
-
-```bash
-kubectl annotate pvc geoip-data "helm.sh/resource-policy=keep"
-helm uninstall geoip
-```
-
-保留的 PVC 需要手动删除：
-
-```bash
-kubectl delete pvc geoip-data
-```
-
-### 卸载时的资源清理
-
-| 资源类型 | 卸载行为 |
-|---------|---------|
-| CronJob | ✅ 删除 |
-| CronJob 创建的 Jobs | ✅ 级联删除 |
-| Init Job (Hook) | ✅ 删除（成功/失败都会删除） |
-| ConfigMap (Hash) | ✅ 删除 |
-| Secret | ✅ 删除 |
-| ServiceAccount | ✅ 删除 |
-| RBAC (Role/RoleBinding) | ✅ 删除 |
-| PVC | ⚠️ 默认删除，可通过 `resourcePolicy=keep` 保留 |
-
-## 跨命名空间共享
-
-Kubernetes PVC 是命名空间级别的资源，无法直接跨命名空间访问。`geoip-database` 负责数据库的更新写入，其他命名空间的应用只需要只读访问。
-
-### 架构概述
-
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                          底层存储 (NFS/CephFS/EFS)                       │
-│                         /exports/geoip-data                             │
-└─────────────────────────────────┬───────────────────────────────────────┘
-                                  │
-        ┌─────────────────────────┼─────────────────────────┐
-        │                         │                         │
-        ▼                         ▼                         ▼
-┌───────────────┐         ┌───────────────┐         ┌───────────────┐
-│ namespace:    │         │ namespace:    │         │ namespace:    │
-│ geoip         │         │ app-a         │         │ app-b         │
-│               │         │               │         │               │
-│ PVC (RWX)     │         │ PVC (ROX)     │         │ PVC (ROX)     │
-│ CronJob (写入)│         │ Pod (只读)    │         │ Pod (只读)    │
-└───────────────┘         └───────────────┘         └───────────────┘
-```
-
-### 方案 1: 静态 PV 共享（推荐）
-
-创建额外的静态 PV，让其他命名空间的 PVC 绑定到相同的底层存储路径。
-
-**步骤 1**: 正常安装 geoip-database
-
-```bash
-helm install geoip ./geoip-database \
-  --namespace geoip --create-namespace \
-  --set storage.storageClass=nfs-client \
-  --set storage.resourcePolicy=keep
-```
-
-**步骤 2**: 获取底层存储路径
-
-```bash
-# 获取 PV 名称
-PV_NAME=$(kubectl get pvc geoip-data -n geoip -o jsonpath='{.spec.volumeName}')
-
-# 获取 NFS 路径（以 NFS 为例）
-kubectl get pv $PV_NAME -o jsonpath='{.spec.nfs.server}:{.spec.nfs.path}'
-# 输出示例: 10.0.0.100:/exports/pvc-xxxx-yyyy
-```
-
-**步骤 3**: 为消费者命名空间创建只读 PV 和 PVC
 
 ```yaml
-# geoip-consumer-pv.yaml
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: geoip-readonly-pv
-  labels:
-    app: geoip-database
-    access: readonly
-spec:
-  capacity:
-    storage: 1Gi
-  accessModes:
-    - ReadOnlyMany
-  persistentVolumeReclaimPolicy: Retain
-  # NFS 示例 - 使用上一步获取的路径
-  nfs:
-    server: 10.0.0.100
-    path: /exports/pvc-xxxx-yyyy
-    readOnly: true
-  # CephFS 示例
-  # cephfs:
-  #   monitors: ["10.0.0.1:6789"]
-  #   path: /volumes/csi/pvc-xxxx-yyyy
-  #   user: admin
-  #   readOnly: true
-  #   secretRef:
-  #     name: ceph-secret
-  #     namespace: geoip
----
-# 消费者命名空间的 PVC
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: geoip-data
-  namespace: app-a  # 消费者命名空间
-spec:
-  accessModes:
-    - ReadOnlyMany
-  storageClassName: ""  # 必须为空字符串，使用静态绑定
-  volumeName: geoip-readonly-pv  # 指定绑定的 PV
-  resources:
-    requests:
-      storage: 1Gi
+source:
+  existingSecret: geoip-credentials
 ```
 
-**步骤 4**: 在消费者 Pod 中挂载
+- 键名不同时，用 `source.existingSecretAccountIdKey` 和 `source.existingSecretLicenseKeyKey` 指定。
+- 需要代理时设置 `source.maxmind.proxy`。代理的用户名和密码也可以放在同一个 Secret 的 `proxy-user-password` 键里，格式是 `user:password`。
+- `databases.editionIds` 只列出账号有权下载的数据库：geoipupdate 遇到第一个错误就会停止，排在后面的数据库不会更新。
+
+### Data source: GitHub relay
+
+不能直接访问 MaxMind，或者不想把账号分发到每个集群时，可以由一个 GitHub 仓库定期下载并发布到 Releases，再由 chart 从那里下载：
 
 ```yaml
-# 消费者 Deployment
-spec:
-  template:
-    spec:
-      volumes:
-        - name: geoip
-          persistentVolumeClaim:
-            claimName: geoip-data
-            readOnly: true
-      containers:
-        - name: app
-          volumeMounts:
-            - name: geoip
-              mountPath: /usr/share/GeoIP
-              readOnly: true
+source:
+  type: github
+  github:
+    owner: my-user
+    repo: geoip-update-relay
+  # Only for a private repository: a secret with the key `github-token`
+  existingSecret: geoip-credentials
+update:
+  image:
+    registry: ghcr.io
+    repository: my-user/geoip-update-relay
+    tag: latest
 ```
 
-### 方案 2: 多个 PV 指向同一存储（多消费者）
+`update.image` 必须是能从该仓库下载的镜像，默认的 geoipupdate 不支持 GitHub，chart 会拒绝这种配置。镜像从以下环境变量读取设置：`GITHUB_OWNER`、`GITHUB_REPO`、`GITHUB_TOKEN`、`GEOIPUPDATE_EDITION_IDS`、`GEOIPUPDATE_DB_DIR`、`GEOIPUPDATE_PRESERVE_FILE_TIMES` 和 `GEOIPUPDATE_VERBOSE`。
 
-如果有多个消费者命名空间，可以创建多个 PV-PVC 对：
+### Updating now
+
+修改 `databases.editionIds` 等设置后，要等下一次定时任务才会下载。立即更新：
+
+```console
+kubectl create job --from=cronjob/geoip-database-update geoip-database-manual
+```
+
+### Using the databases
+
+在同一个命名空间的应用里只读挂载 PVC：
 
 ```yaml
-# 为每个消费者命名空间创建独立的 PV（都指向相同的底层路径）
-{{- range $ns := list "app-a" "app-b" "app-c" }}
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: geoip-readonly-{{ $ns }}
-spec:
-  capacity:
-    storage: 1Gi
-  accessModes:
-    - ReadOnlyMany
-  persistentVolumeReclaimPolicy: Retain
-  nfs:
-    server: 10.0.0.100
-    path: /exports/pvc-xxxx-yyyy  # 相同的底层路径
-    readOnly: true
-  claimRef:  # 预绑定到特定命名空间的 PVC
-    name: geoip-data
-    namespace: {{ $ns }}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: geoip-data
-  namespace: {{ $ns }}
-spec:
-  accessModes:
-    - ReadOnlyMany
-  storageClassName: ""
-  volumeName: geoip-readonly-{{ $ns }}
-  resources:
-    requests:
-      storage: 1Gi
-{{- end }}
+volumes:
+  - name: geoip-data
+    persistentVolumeClaim:
+      claimName: geoip-database-data
+      readOnly: true
+containers:
+  - name: my-app
+    volumeMounts:
+      - name: geoip-data
+        mountPath: /usr/share/GeoIP
+        readOnly: true
 ```
 
-### 方案 3: 直接使用 NFS Volume（无需 PVC）
+请挂载整个目录，不要用 `subPath` 挂载单个文件：更新时会替换文件，用 `subPath` 挂载的容器会一直读到旧文件。
 
-如果底层是 NFS，消费者 Pod 可以直接挂载，无需创建 PVC：
+用于 [powerdns-auth](../powerdns-auth)：
 
 ```yaml
-spec:
-  template:
-    spec:
-      volumes:
-        - name: geoip
-          nfs:
-            server: 10.0.0.100
-            path: /exports/pvc-xxxx-yyyy
-            readOnly: true
-      containers:
-        - name: app
-          volumeMounts:
-            - name: geoip
-              mountPath: /usr/share/GeoIP
-              readOnly: true
+geoipVolume:
+  enabled: true
+  existingClaim: geoip-database-data
 ```
 
-**优点**: 简单，无需创建额外的 PV/PVC
-**缺点**: 需要 Pod 有权限挂载 NFS，配置分散在各个 Deployment 中
+### Reloading applications after an update
 
-### 方案对比
+有些应用能自己重新读取文件，例如 nginx 的 geoip2 模块（`auto_reload 60m;`），不需要额外处理。
 
-| 方案 | 复杂度 | 适用场景 | 优点 | 缺点 |
-|-----|-------|---------|------|------|
-| 静态 PV 共享 | 中 | 通用 | 标准 K8s 方式，RBAC 清晰 | 需要手动创建 PV |
-| 多 PV 预绑定 | 中 | 多消费者 | 隔离性好 | PV 数量多 |
-| 直接 NFS Volume | 低 | NFS 环境 | 无需额外资源 | 配置分散，耦合存储细节 |
+其他应用可以根据 ConfigMap `geoip-database-hash` 判断：数据库内容变化时，`hash` 键才会变化。第一次更新完成之前，ConfigMap 里没有数据。
 
-### 自动化脚本
-
-提供一个脚本自动为新命名空间创建只读 PVC：
-
-```bash
-#!/bin/bash
-# create-geoip-consumer-pvc.sh
-
-CONSUMER_NS=$1
-GEOIP_NS=${2:-geoip}
-GEOIP_PVC=${3:-geoip-data}
-
-if [ -z "$CONSUMER_NS" ]; then
-  echo "Usage: $0 <consumer-namespace> [geoip-namespace] [geoip-pvc-name]"
-  exit 1
-fi
-
-# 获取原始 PV 信息
-PV_NAME=$(kubectl get pvc $GEOIP_PVC -n $GEOIP_NS -o jsonpath='{.spec.volumeName}')
-NFS_SERVER=$(kubectl get pv $PV_NAME -o jsonpath='{.spec.nfs.server}')
-NFS_PATH=$(kubectl get pv $PV_NAME -o jsonpath='{.spec.nfs.path}')
-
-if [ -z "$NFS_SERVER" ]; then
-  echo "Error: Could not get NFS server info from PV $PV_NAME"
-  exit 1
-fi
-
-echo "Creating readonly PV and PVC for namespace: $CONSUMER_NS"
-echo "NFS: $NFS_SERVER:$NFS_PATH"
-
-cat <<EOF | kubectl apply -f -
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: geoip-readonly-${CONSUMER_NS}
-spec:
-  capacity:
-    storage: 1Gi
-  accessModes:
-    - ReadOnlyMany
-  persistentVolumeReclaimPolicy: Retain
-  nfs:
-    server: ${NFS_SERVER}
-    path: ${NFS_PATH}
-    readOnly: true
-  claimRef:
-    name: geoip-data
-    namespace: ${CONSUMER_NS}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: geoip-data
-  namespace: ${CONSUMER_NS}
-spec:
-  accessModes:
-    - ReadOnlyMany
-  storageClassName: ""
-  volumeName: geoip-readonly-${CONSUMER_NS}
-  resources:
-    requests:
-      storage: 1Gi
-EOF
-
-echo "Done! You can now mount 'geoip-data' PVC in namespace '$CONSUMER_NS'"
-```
-
-使用方法：
-
-```bash
-# 为 app-a 命名空间创建只读 PVC
-./create-geoip-consumer-pvc.sh app-a
-
-# 指定 geoip-database 所在的命名空间
-./create-geoip-consumer-pvc.sh app-b infra
-```
-
-### 消费端自动滚动更新
-
-消费端可以部署 CronJob 检测 GeoIP 数据库变化，自动触发 Deployment 滚动更新。
-
-#### 方案 1: 基于文件修改时间
+- 已安装 [Reloader](https://github.com/stakater/Reloader) 时，给 Deployment 加注解 `configmap.reloader.stakater.com/reload: geoip-database-hash`。注意 `updatedAt` 键每次更新都会变，所以数据库没有变化时也会重启。
+- 只想在内容变化时重启，可以用下面的 CronJob，它把 hash 写进 Deployment 的 Pod 注解，值不变时不会重启：
 
 ```yaml
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: geoip-rollout-trigger
-  namespace: app-a
+  name: my-app-geoip-reload
 spec:
-  schedule: "*/30 * * * *"  # 每 30 分钟检查一次
+  schedule: "30 3 * * *"
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
-      ttlSecondsAfterFinished: 3600
       template:
         spec:
-          serviceAccountName: geoip-rollout-trigger
+          serviceAccountName: my-app-geoip-reload
           restartPolicy: OnFailure
-          volumes:
-            - name: geoip
-              persistentVolumeClaim:
-                claimName: geoip-data
-                readOnly: true
           containers:
-            - name: check-and-rollout
-              image: bitnami/kubectl:1.31
-              volumeMounts:
-                - name: geoip
-                  mountPath: /usr/share/GeoIP
-                  readOnly: true
-              env:
-                - name: DEPLOYMENT_NAME
-                  value: "my-app"  # 需要滚动更新的 Deployment
-                - name: NAMESPACE
-                  valueFrom:
-                    fieldRef:
-                      fieldPath: metadata.namespace
+            - name: reload
+              image: docker.io/bitnami/kubectl:latest
               command:
                 - /bin/bash
-                - -c
+                - -ec
                 - |
-                  set -e
-                  
-                  # 获取最新的 mmdb 文件修改时间
-                  LATEST_MTIME=$(find /usr/share/GeoIP -name "*.mmdb" -type f -exec stat -c %Y {} \; | sort -rn | head -1)
-                  
-                  if [ -z "$LATEST_MTIME" ]; then
-                    echo "No .mmdb files found"
-                    exit 0
-                  fi
-                  
-                  # 获取 Deployment 当前的 geoip-mtime 注解
-                  CURRENT_MTIME=$(kubectl get deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE" \
-                    -o jsonpath='{.spec.template.metadata.annotations.geoip-mtime}' 2>/dev/null || echo "")
-                  
-                  echo "Latest mtime: $LATEST_MTIME, Current annotation: $CURRENT_MTIME"
-                  
-                  if [ "$LATEST_MTIME" != "$CURRENT_MTIME" ]; then
-                    echo "GeoIP database updated, triggering rollout..."
-                    kubectl patch deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE" \
-                      -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"geoip-mtime\":\"$LATEST_MTIME\"}}}}}"
-                    echo "Rollout triggered successfully"
-                  else
-                    echo "No update needed"
-                  fi
+                  hash="$(kubectl get configmap geoip-database-hash -o jsonpath='{.data.hash}')"
+                  [[ -n "$hash" ]] || exit 0
+                  kubectl patch deployment my-app --patch \
+                    "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"geoip-hash\":\"$hash\"}}}}}"
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: geoip-rollout-trigger
-  namespace: app-a
+  name: my-app-geoip-reload
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: geoip-rollout-trigger
-  namespace: app-a
+  name: my-app-geoip-reload
 rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["geoip-database-hash"]
+    verbs: ["get"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
+    resourceNames: ["my-app"]
     verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: geoip-rollout-trigger
-  namespace: app-a
+  name: my-app-geoip-reload
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: geoip-rollout-trigger
+  name: my-app-geoip-reload
 subjects:
   - kind: ServiceAccount
-    name: geoip-rollout-trigger
-    namespace: app-a
+    name: my-app-geoip-reload
 ```
 
-#### 方案 2: 基于文件 Hash 值
+### Sharing with other namespaces
 
-```yaml
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: geoip-rollout-trigger
-  namespace: app-a
-spec:
-  schedule: "*/30 * * * *"
-  concurrencyPolicy: Forbid
-  jobTemplate:
-    spec:
-      ttlSecondsAfterFinished: 3600
-      template:
-        spec:
-          serviceAccountName: geoip-rollout-trigger
-          restartPolicy: OnFailure
-          volumes:
-            - name: geoip
-              persistentVolumeClaim:
-                claimName: geoip-data
-                readOnly: true
-          containers:
-            - name: check-and-rollout
-              image: bitnami/kubectl:1.31
-              volumeMounts:
-                - name: geoip
-                  mountPath: /usr/share/GeoIP
-                  readOnly: true
-              env:
-                - name: DEPLOYMENT_NAME
-                  value: "my-app"
-                - name: NAMESPACE
-                  valueFrom:
-                    fieldRef:
-                      fieldPath: metadata.namespace
-              command:
-                - /bin/bash
-                - -c
-                - |
-                  set -e
-                  
-                  # 计算所有 mmdb 文件的组合 hash
-                  HASH=$(find /usr/share/GeoIP -name "*.mmdb" -type f -exec sha256sum {} \; \
-                    | sort | sha256sum | cut -d' ' -f1 | head -c 16)
-                  
-                  if [ -z "$HASH" ]; then
-                    echo "No .mmdb files found"
-                    exit 0
-                  fi
-                  
-                  # 获取 Deployment 当前的 hash 注解
-                  CURRENT_HASH=$(kubectl get deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE" \
-                    -o jsonpath='{.spec.template.metadata.annotations.geoip-hash}' 2>/dev/null || echo "")
-                  
-                  echo "Current hash: $HASH, Stored hash: $CURRENT_HASH"
-                  
-                  if [ "$HASH" != "$CURRENT_HASH" ]; then
-                    echo "GeoIP database updated, triggering rollout..."
-                    kubectl patch deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE" \
-                      -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"geoip-hash\":\"$HASH\"}}}}}"
-                    echo "Rollout triggered successfully"
-                  else
-                    echo "No update needed"
-                  fi
+PVC 只能在自己的命名空间里使用。要在其他命名空间使用，需要为同一份存储再建一个只读的 PV 和 PVC。以 NFS 为例，先查出存储路径：
+
+```console
+PV=$(kubectl get pvc geoip-database-data -o jsonpath='{.spec.volumeName}')
+kubectl get pv "$PV" -o yaml
 ```
 
-#### 方案 3: 读取 geoip-database 的 Hash ConfigMap（跨命名空间）
-
-如果允许跨命名空间读取 ConfigMap，可以直接使用 `geoip-database` 生成的 hash：
+再为每个命名空间创建一对：
 
 ```yaml
-apiVersion: batch/v1
-kind: CronJob
+apiVersion: v1
+kind: PersistentVolume
 metadata:
-  name: geoip-rollout-trigger
-  namespace: app-a
+  name: geoip-database-my-namespace
 spec:
-  schedule: "*/30 * * * *"
-  concurrencyPolicy: Forbid
-  jobTemplate:
-    spec:
-      ttlSecondsAfterFinished: 3600
-      template:
-        spec:
-          serviceAccountName: geoip-rollout-trigger
-          restartPolicy: OnFailure
-          containers:
-            - name: check-and-rollout
-              image: bitnami/kubectl:1.31
-              env:
-                - name: DEPLOYMENT_NAME
-                  value: "my-app"
-                - name: NAMESPACE
-                  valueFrom:
-                    fieldRef:
-                      fieldPath: metadata.namespace
-                - name: GEOIP_NAMESPACE
-                  value: "geoip"
-                - name: GEOIP_CONFIGMAP
-                  value: "geoip-hash"
-              command:
-                - /bin/bash
-                - -c
-                - |
-                  set -e
-                  
-                  # 从 geoip-database 的 ConfigMap 获取 hash
-                  HASH=$(kubectl get configmap "$GEOIP_CONFIGMAP" -n "$GEOIP_NAMESPACE" \
-                    -o jsonpath='{.data.hash}' 2>/dev/null || echo "")
-                  
-                  if [ -z "$HASH" ] || [ "$HASH" = "initial" ]; then
-                    echo "Hash not available yet"
-                    exit 0
-                  fi
-                  
-                  # 获取 Deployment 当前的 hash 注解
-                  CURRENT_HASH=$(kubectl get deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE" \
-                    -o jsonpath='{.spec.template.metadata.annotations.geoip-hash}' 2>/dev/null || echo "")
-                  
-                  echo "Source hash: $HASH, Current hash: $CURRENT_HASH"
-                  
-                  if [ "$HASH" != "$CURRENT_HASH" ]; then
-                    echo "GeoIP database updated, triggering rollout..."
-                    kubectl patch deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE" \
-                      -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"geoip-hash\":\"$HASH\"}}}}}"
-                    echo "Rollout triggered successfully"
-                  else
-                    echo "No update needed"
-                  fi
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadOnlyMany
+  # The databases belong to the first volume: deleting this one must not delete them
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: my-namespace
+    name: geoip-data
+  nfs:
+    server: 192.0.2.10
+    path: /exports/geoip
+    readOnly: true
 ---
-# 需要跨命名空间读取 ConfigMap 的 ClusterRole
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+apiVersion: v1
+kind: PersistentVolumeClaim
 metadata:
-  name: geoip-configmap-reader
-rules:
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    resourceNames: ["geoip-hash"]
-    verbs: ["get"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: geoip-configmap-reader-app-a
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: geoip-configmap-reader
-subjects:
-  - kind: ServiceAccount
-    name: geoip-rollout-trigger
-    namespace: app-a
-```
-
-#### 方案对比
-
-| 方案 | 优点 | 缺点 |
-|-----|------|------|
-| 文件修改时间 | 简单，无需计算 | 时间精度可能不够 |
-| 文件 Hash | 准确检测内容变化 | 需要读取文件计算 hash |
-| 读取 ConfigMap | 无需挂载 PVC | 需要跨命名空间 RBAC |
-
-#### 多 Deployment 滚动更新
-
-如果需要更新多个 Deployment，修改脚本支持列表：
-
-```yaml
-env:
-  - name: DEPLOYMENTS
-    value: "nginx,powerdns,app1,app2"  # 逗号分隔的 Deployment 列表
-command:
-  - /bin/bash
-  - -c
-  - |
-    set -e
-    HASH=$(find /usr/share/GeoIP -name "*.mmdb" -type f -exec sha256sum {} \; \
-      | sort | sha256sum | cut -d' ' -f1 | head -c 16)
-    
-    for DEPLOY in ${DEPLOYMENTS//,/ }; do
-      CURRENT=$(kubectl get deployment "$DEPLOY" -n "$NAMESPACE" \
-        -o jsonpath='{.spec.template.metadata.annotations.geoip-hash}' 2>/dev/null || echo "")
-      
-      if [ "$HASH" != "$CURRENT" ]; then
-        echo "Updating $DEPLOY..."
-        kubectl patch deployment "$DEPLOY" -n "$NAMESPACE" \
-          -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"geoip-hash\":\"$HASH\"}}}}}"
-      fi
-    done
-```
-
-## 在其他应用中使用
-
-### 基本用法
-
-在你的 Pod/Deployment 中添加：
-
-```yaml
+  name: geoip-data
+  namespace: my-namespace
 spec:
-  template:
-    spec:
-      volumes:
-        - name: geoip-data
-          persistentVolumeClaim:
-            claimName: geoip-data  # 默认 PVC 名称
-      containers:
-        - name: your-app
-          volumeMounts:
-            - name: geoip-data
-              mountPath: /usr/share/GeoIP
-              readOnly: true
+  accessModes:
+    - ReadOnlyMany
+  storageClassName: ""
+  volumeName: geoip-database-my-namespace
+  resources:
+    requests:
+      storage: 1Gi
 ```
 
-### 配合 PowerDNS Auth 使用
+使用 CSI 驱动（例如 CephFS）时，`nfs` 换成 `csi`，静态卷的写法请参考驱动的文档。原 PVC 删除后，这些卷也就失效了，所以请同时设置 `persistence.resourcePolicy=keep`。
 
-```yaml
-# powerdns-auth values.yaml
-geoipVolume:
-  enabled: true
-  type: existingClaim
-  existingClaim:
-    claimName: geoip-data
+### Resource requests and limits
 
-geoipUpdate:
-  enabled: false  # 禁用内置更新，使用 geoip-database chart
+默认使用 `update.resourcesPreset` 和 `kubectl.resourcesPreset`，生产环境请设置 `update.resources` 和 `kubectl.resources`。
+
+### Security
+
+- 所有容器都以非 root 用户运行，根文件系统只读。存储卷必须允许 `update.podSecurityContext.fsGroup` 写入。
+- 更新任务只能读写 hash 这一个 ConfigMap。设置 `hashConfigMap.enabled=false` 后，不再创建这些权限，也不挂载 ServiceAccount token。
+- 从私有镜像仓库拉取时设置 `global.imageRegistry`，并设置 `global.security.allowInsecureImages=true` 跳过镜像来源检查。
+
+## Parameters
+
+### Global parameters
+
+| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`    |
+| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
+| `global.defaultStorageClass`                          | Global default StorageClass for Persistent Volume(s)                                                                                                                                                                                                                                                                                                                | `""`    |
+| `global.storageClass`                                 | DEPRECATED: use global.defaultStorageClass instead                                                                                                                                                                                                                                                                                                                  | `""`    |
+| `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
+| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
+
+### Common parameters
+
+| Name                | Description                                        | Value |
+| ------------------- | -------------------------------------------------- | ----- |
+| `kubeVersion`       | Override Kubernetes version                        | `""`  |
+| `nameOverride`      | String to partially override common.names.fullname | `""`  |
+| `fullnameOverride`  | String to fully override common.names.fullname     | `""`  |
+| `namespaceOverride` | String to fully override common.names.namespace    | `""`  |
+| `commonLabels`      | Labels to add to all deployed objects              | `{}`  |
+| `commonAnnotations` | Annotations to add to all deployed objects         | `{}`  |
+| `extraDeploy`       | Array of extra objects to deploy with the release  | `[]`  |
+
+### Data source parameters
+
+| Name                                        | Description                                                                                               | Value                 |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------- |
+| `source.type`                               | Where the databases come from. Allowed values: `maxmind`, `github`                                        | `maxmind`             |
+| `source.maxmind.accountId`                  | MaxMind account ID                                                                                        | `""`                  |
+| `source.maxmind.licenseKey`                 | MaxMind license key                                                                                       | `""`                  |
+| `source.maxmind.host`                       | Server to use instead of updates.maxmind.com                                                              | `""`                  |
+| `source.maxmind.proxy`                      | HTTP or SOCKS5 proxy for the downloads                                                                    | `""`                  |
+| `source.maxmind.proxyUserPassword`          | Credentials for the proxy, as `user:password`                                                             | `""`                  |
+| `source.github.owner`                       | Owner of the GitHub repository                                                                            | `""`                  |
+| `source.github.repo`                        | Name of the GitHub repository                                                                             | `geoip-update-relay`  |
+| `source.github.token`                       | GitHub token, only needed when the repository is private                                                  | `""`                  |
+| `source.existingSecret`                     | Name of an existing secret with the credentials of the data source. The credentials set above are ignored | `""`                  |
+| `source.existingSecretAccountIdKey`         | Key of the existing secret with the MaxMind account ID                                                    | `account-id`          |
+| `source.existingSecretLicenseKeyKey`        | Key of the existing secret with the MaxMind license key                                                   | `license-key`         |
+| `source.existingSecretProxyUserPasswordKey` | Key of the existing secret with the proxy credentials. It may be missing                                  | `proxy-user-password` |
+| `source.existingSecretGithubTokenKey`       | Key of the existing secret with the GitHub token                                                          | `github-token`        |
+
+### Database parameters
+
+| Name                          | Description                                                  | Value                                                 |
+| ----------------------------- | ------------------------------------------------------------ | ----------------------------------------------------- |
+| `databases.editionIds`        | Databases to download                                        | `["GeoLite2-City","GeoLite2-Country","GeoLite2-ASN"]` |
+| `databases.preserveFileTimes` | Give the files the modification time they have at the source | `false`                                               |
+
+### Update job parameters
+
+| Name                                                       | Description                                                                                                                                                                                                                     | Value                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `update.enabled`                                           | Update the databases on a schedule, with a CronJob                                                                                                                                                                              | `true`                |
+| `update.schedule`                                          | Schedule of the CronJob                                                                                                                                                                                                         | `0 3 * * *`           |
+| `update.timeZone`                                          | Time zone of the schedule. The one of the kube-controller-manager when empty, usually UTC                                                                                                                                       | `""`                  |
+| `update.startingDeadlineSeconds`                           | Seconds a job may start late before it is skipped                                                                                                                                                                               | `600`                 |
+| `update.successfulJobsHistoryLimit`                        | Number of successful jobs to keep                                                                                                                                                                                               | `3`                   |
+| `update.failedJobsHistoryLimit`                            | Number of failed jobs to keep                                                                                                                                                                                                   | `3`                   |
+| `update.runOnInstall`                                      | Also download the databases when the chart is installed                                                                                                                                                                         | `true`                |
+| `update.ttlSecondsAfterFinished`                           | Seconds to keep a finished job. Jobs are kept when empty, up to the history limits                                                                                                                                              | `86400`               |
+| `update.backoffLimit`                                      | Number of retries before a job counts as failed                                                                                                                                                                                 | `3`                   |
+| `update.restartPolicy`                                     | Restart policy of the pods. Allowed values: `OnFailure`, `Never`                                                                                                                                                                | `OnFailure`           |
+| `update.image.registry`                                    | geoipupdate image registry                                                                                                                                                                                                      | `ghcr.io`             |
+| `update.image.repository`                                  | geoipupdate image repository                                                                                                                                                                                                    | `maxmind/geoipupdate` |
+| `update.image.digest`                                      | geoipupdate image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                                     | `""`                  |
+| `update.image.pullPolicy`                                  | geoipupdate image pull policy                                                                                                                                                                                                   | `IfNotPresent`        |
+| `update.image.pullSecrets`                                 | geoipupdate image pull secrets                                                                                                                                                                                                  | `[]`                  |
+| `update.verbose`                                           | Log what the download does                                                                                                                                                                                                      | `false`               |
+| `update.command`                                           | Override default container command (useful when using custom images)                                                                                                                                                            | `[]`                  |
+| `update.args`                                              | Override default container args (useful when using custom images)                                                                                                                                                               | `[]`                  |
+| `update.podSecurityContext.enabled`                        | Enable security context for the update pods                                                                                                                                                                                     | `true`                |
+| `update.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                              | `Always`              |
+| `update.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                                  | `[]`                  |
+| `update.podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                                     | `[]`                  |
+| `update.podSecurityContext.fsGroup`                        | Group ID for the volumes of the pod                                                                                                                                                                                             | `1000`                |
+| `update.podSecurityContext.seccompProfile.type`            | Set the pod's Security Context seccomp profile                                                                                                                                                                                  | `RuntimeDefault`      |
+| `update.containerSecurityContext.enabled`                  | Enable security context for the download container                                                                                                                                                                              | `true`                |
+| `update.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                | `{}`                  |
+| `update.containerSecurityContext.runAsUser`                | Set the container's Security Context runAsUser                                                                                                                                                                                  | `1000`                |
+| `update.containerSecurityContext.runAsGroup`               | Set the container's Security Context runAsGroup                                                                                                                                                                                 | `1000`                |
+| `update.containerSecurityContext.runAsNonRoot`             | Set the container's Security Context runAsNonRoot                                                                                                                                                                               | `true`                |
+| `update.containerSecurityContext.privileged`               | Set the container's Security Context privileged                                                                                                                                                                                 | `false`               |
+| `update.containerSecurityContext.readOnlyRootFilesystem`   | Set the container's Security Context readOnlyRootFilesystem                                                                                                                                                                     | `true`                |
+| `update.containerSecurityContext.allowPrivilegeEscalation` | Set the container's Security Context allowPrivilegeEscalation                                                                                                                                                                   | `false`               |
+| `update.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                              | `["ALL"]`             |
+| `update.containerSecurityContext.seccompProfile.type`      | Set the container's Security Context seccomp profile                                                                                                                                                                            | `RuntimeDefault`      |
+| `update.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if update.resources is set (update.resources is recommended for production). | `micro`               |
+| `update.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                               | `{}`                  |
+| `update.automountServiceAccountToken`                      | Mount Service Account token in the update pods. It is only used, and only mounted, when `hashConfigMap.enabled`                                                                                                                 | `true`                |
+| `update.hostAliases`                                       | Host aliases for the update pods                                                                                                                                                                                                | `[]`                  |
+| `update.podLabels`                                         | Extra labels for the update pods                                                                                                                                                                                                | `{}`                  |
+| `update.podAnnotations`                                    | Annotations for the update pods                                                                                                                                                                                                 | `{}`                  |
+| `update.affinity`                                          | Affinity for the update pods                                                                                                                                                                                                    | `{}`                  |
+| `update.nodeSelector`                                      | Node labels for the update pods                                                                                                                                                                                                 | `{}`                  |
+| `update.tolerations`                                       | Tolerations for the update pods                                                                                                                                                                                                 | `[]`                  |
+| `update.topologySpreadConstraints`                         | Topology Spread Constraints for the update pods                                                                                                                                                                                 | `[]`                  |
+| `update.priorityClassName`                                 | Priority class of the update pods                                                                                                                                                                                               | `""`                  |
+| `update.schedulerName`                                     | Name of the k8s scheduler (other than default)                                                                                                                                                                                  | `""`                  |
+| `update.terminationGracePeriodSeconds`                     | Seconds the update pods get to stop                                                                                                                                                                                             | `""`                  |
+| `update.extraEnvVars`                                      | Array with extra environment variables to add to the download container                                                                                                                                                         | `[]`                  |
+| `update.extraEnvVarsCM`                                    | Name of existing ConfigMap containing extra env vars for the download container                                                                                                                                                 | `""`                  |
+| `update.extraEnvVarsSecret`                                | Name of existing Secret containing extra env vars for the download container                                                                                                                                                    | `""`                  |
+| `update.extraVolumes`                                      | Optionally specify extra list of additional volumes for the update pods                                                                                                                                                         | `[]`                  |
+| `update.extraVolumeMounts`                                 | Optionally specify extra list of additional volumeMounts for the download container                                                                                                                                             | `[]`                  |
+
+### Hash ConfigMap parameters
+
+| Name                                                        | Description                                                                                                                                                                                                                       | Value             |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `hashConfigMap.enabled`                                     | Keep a hash of the databases in a ConfigMap                                                                                                                                                                                       | `true`            |
+| `hashConfigMap.name`                                        | Name of the ConfigMap. Defaults to the full name of the release followed by `-hash`                                                                                                                                               | `""`              |
+| `kubectl.image.registry`                                    | kubectl image registry                                                                                                                                                                                                            | `docker.io`       |
+| `kubectl.image.repository`                                  | kubectl image repository                                                                                                                                                                                                          | `bitnami/kubectl` |
+| `kubectl.image.digest`                                      | kubectl image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                                           | `""`              |
+| `kubectl.image.pullPolicy`                                  | kubectl image pull policy                                                                                                                                                                                                         | `IfNotPresent`    |
+| `kubectl.image.pullSecrets`                                 | kubectl image pull secrets                                                                                                                                                                                                        | `[]`              |
+| `kubectl.containerSecurityContext.enabled`                  | Enable security context for the kubectl container                                                                                                                                                                                 | `true`            |
+| `kubectl.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                  | `{}`              |
+| `kubectl.containerSecurityContext.runAsUser`                | Set the container's Security Context runAsUser                                                                                                                                                                                    | `1000`            |
+| `kubectl.containerSecurityContext.runAsGroup`               | Set the container's Security Context runAsGroup                                                                                                                                                                                   | `1000`            |
+| `kubectl.containerSecurityContext.runAsNonRoot`             | Set the container's Security Context runAsNonRoot                                                                                                                                                                                 | `true`            |
+| `kubectl.containerSecurityContext.privileged`               | Set the container's Security Context privileged                                                                                                                                                                                   | `false`           |
+| `kubectl.containerSecurityContext.readOnlyRootFilesystem`   | Set the container's Security Context readOnlyRootFilesystem                                                                                                                                                                       | `true`            |
+| `kubectl.containerSecurityContext.allowPrivilegeEscalation` | Set the container's Security Context allowPrivilegeEscalation                                                                                                                                                                     | `false`           |
+| `kubectl.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                                | `["ALL"]`         |
+| `kubectl.containerSecurityContext.seccompProfile.type`      | Set the container's Security Context seccomp profile                                                                                                                                                                              | `RuntimeDefault`  |
+| `kubectl.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if kubectl.resources is set (kubectl.resources is recommended for production). | `nano`            |
+| `kubectl.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                 | `{}`              |
+
+### Persistence parameters
+
+| Name                         | Description                                                                                                  | Value               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------- |
+| `persistence.mountPath`      | Path of the databases in the update pods                                                                     | `/usr/share/GeoIP`  |
+| `persistence.storageClass`   | Storage class of the PVC. It has to support the access modes below                                           | `""`                |
+| `persistence.accessModes`    | Access modes of the PVC. ReadWriteMany lets pods on several nodes mount it                                   | `["ReadWriteMany"]` |
+| `persistence.size`           | Size of the PVC                                                                                              | `1Gi`               |
+| `persistence.existingClaim`  | Name of an existing PVC to use instead of creating one                                                       | `""`                |
+| `persistence.resourcePolicy` | Set it to `keep` to keep the PVC when the release is uninstalled. It has to be set before that, through Helm | `""`                |
+| `persistence.labels`         | Labels for the PVC                                                                                           | `{}`                |
+| `persistence.annotations`    | Annotations for the PVC                                                                                      | `{}`                |
+| `persistence.selector`       | Selector to match an existing Persistent Volume                                                              | `{}`                |
+| `persistence.dataSource`     | Custom PVC data source                                                                                       | `{}`                |
+
+### Other Parameters
+
+| Name                                          | Description                                                                                                                        | Value   |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `serviceAccount.create`                       | Enable creation of ServiceAccount for the update pods                                                                              | `true`  |
+| `serviceAccount.name`                         | The name of the ServiceAccount to use. If not set and create is true, a name is generated using the common.names.fullname template | `""`    |
+| `serviceAccount.automountServiceAccountToken` | Allows auto mount of ServiceAccountToken on the serviceAccount created                                                             | `false` |
+| `serviceAccount.annotations`                  | Additional custom annotations for the ServiceAccount                                                                               | `{}`    |
+| `rbac.create`                                 | Create the Role and RoleBinding that let the job write the hash ConfigMap                                                          | `true`  |
+
+用 `--set key=value[,key=value]` 指定参数，或者用 YAML 文件：
+
+```console
+helm install geoip-database -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/geoip-database
 ```
 
-### 配合 nginx (ngx_http_geoip2_module) 使用
+## Troubleshooting
 
-```yaml
-# nginx deployment
-spec:
-  template:
-    spec:
-      volumes:
-        - name: geoip
-          persistentVolumeClaim:
-            claimName: geoip-data
-      containers:
-        - name: nginx
-          volumeMounts:
-            - name: geoip
-              mountPath: /usr/share/GeoIP
-              readOnly: true
-```
+**安装时报 `failed post-install`**：第一次下载失败，请查看 `job/geoip-database-init` 的日志。常见原因是账号或密钥错误（401），或者账号没有该数据库的权限。
 
-nginx.conf:
-```nginx
-geoip2 /usr/share/GeoIP/GeoLite2-Country.mmdb {
-    auto_reload 60m;
-    $geoip2_country_code country iso_code;
-}
-```
+**Pod 一直是 `Pending`，PVC 没有绑定**：存储类不支持 ReadWriteMany。
 
-### 自动重载（数据库更新时）
+**日志里有 `no .mmdb files`**：下载没有报错，但目录里没有数据库，请检查 `persistence.mountPath` 和自定义的 `update.image`。
 
-#### 方法 1: 使用 Reloader
+## Upgrading
 
-```yaml
-metadata:
-  annotations:
-    configmap.reloader.stakater.com/reload: "geoip-hash"
-```
+### To 1.0.0
 
-#### 方法 2: 使用 ConfigMap Hash 注解
+参数按 Bitnami 的规范改名，**旧名字不再生效，也不会报错**。升级前请先改好 values 文件，并且不要使用 `--reuse-values`：
 
-```yaml
-spec:
-  template:
-    metadata:
-      annotations:
-        checksum/geoip: {{ index (lookup "v1" "ConfigMap" .Release.Namespace "geoip-hash").data "hash" }}
-```
+| 旧名字 | 新名字 |
+| --- | --- |
+| `storage.*` | `persistence.*` |
+| `databases.directory` | `persistence.mountPath` |
+| `source.existingSecret.enabled`、`source.existingSecret.name` | `source.existingSecret`，直接填 Secret 的名字 |
+| `source.existingSecret.keys.accountId` | `source.existingSecretAccountIdKey` |
+| `source.existingSecret.keys.licenseKey` | `source.existingSecretLicenseKeyKey` |
+| `source.existingSecret.keys.proxyUserPassword` | `source.existingSecretProxyUserPasswordKey` |
+| `source.existingSecret.keys.githubToken` | `source.existingSecretGithubTokenKey` |
+| `update.kubectlImage.*` | `kubectl.image.*` |
 
-## 配置参数
+> **特别注意 `storage.existingClaim` 和 `storage.resourcePolicy`**：漏改前者，chart 会新建一个空的 PVC；漏改后者，卸载时会删除数据。
 
-### 数据源配置
+其他变化：
 
-| 参数 | 描述 | 默认值 |
-|-----|------|-------|
-| `source.type` | 数据源类型: "maxmind" 或 "github" | `maxmind` |
-| `source.maxmind.accountId` | MaxMind 账号 ID | `""` |
-| `source.maxmind.licenseKey` | MaxMind 许可证密钥 | `""` |
-| `source.github.owner` | GitHub 仓库所有者 | `""` |
-| `source.github.repo` | GitHub 仓库名称 | `geoip-update-relay` |
-| `source.github.token` | GitHub Token（私有仓库需要） | `""` |
+- 资源的名字都没有变，已有的 PVC 和数据库会继续使用。
+- 升级不再把 hash 重置为 `initial`。从 0.x 升级时 ConfigMap 会被清空一次，下次更新后恢复，可以手动更新一次。
+- 数据源的配置不完整时，安装会直接报错。
+- 目录里没有数据库时，更新任务会失败；以前会算出一个无意义的 hash。
+- 第一次下载失败时，任务会保留，可以查看日志。
+- `existingSecret` 里的代理密码现在会生效；写成数字的 MaxMind 账号不再变成科学计数法；`update.backoffLimit` 可以设为 0。
+- 关闭 `hashConfigMap` 后不再使用 busybox 镜像。
 
-### 存储配置
+## License
 
-| 参数 | 描述 | 默认值 |
-|-----|------|-------|
-| `storage.storageClass` | StorageClass 名称（需支持 RWX） | `""` |
-| `storage.size` | PVC 大小 | `1Gi` |
-| `storage.existingClaim` | 使用已存在的 PVC | `""` |
+Copyright &copy; 2026 Broadcom. The term "Broadcom" refers to Broadcom Inc. and/or its subsidiaries.
 
-### 数据库配置
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at
 
-| 参数 | 描述 | 默认值 |
-|-----|------|-------|
-| `databases.editionIds` | 要下载的数据库版本 | `[GeoLite2-City, GeoLite2-Country, GeoLite2-ASN]` |
-| `databases.directory` | 数据库存储目录 | `/usr/share/GeoIP` |
+<http://www.apache.org/licenses/LICENSE-2.0>
 
-### 更新任务配置
-
-| 参数 | 描述 | 默认值 |
-|-----|------|-------|
-| `update.enabled` | 启用自动更新 | `true` |
-| `update.schedule` | CronJob 调度表达式 | `0 3 * * *` |
-| `update.runOnInstall` | 安装时运行初始化 Job | `true` |
-| `update.image.repository` | 更新镜像仓库 | `maxmind/geoipupdate` |
-| `update.image.tag` | 更新镜像标签 | `v8.0.0` |
-
-## 升级说明
-
-### 升级到 0.2.0
-
-MaxMind 模式的默认镜像从 `ghcr.io/maxmind/geoipupdate:v7.1` 升级到 **`v8.0.0`**（固定到具体版本，不再使用会移动的小版本 tag）。环境变量、目录和运行用户都不变，模板无需调整。
-
-- **行为变化**：geoipupdate v8 遇到第一个错误就停止。如果 `databases.editionIds` 里某个库下载失败（常见原因是账号没有该库的权限），排在它后面的库这一轮不会再更新；v7 会先更新完其他库再报错。两个版本都以非零退出码结束，Job 都会按 `update.backoffLimit` 重试。
-- **建议**：`databases.editionIds` 只列出账号有权限下载的库。
-- GitHub Relay 模式使用自己的镜像，需要显式设置 `update.image.tag`（例如 `latest`），否则会沿用默认的 `v8.0.0`，而 relay 镜像没有这个 tag。
-
-## 架构
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        geoip-database                           │
-│                                                                 │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐      │
-│  │   CronJob    │───▶│     PVC      │◀───│  ConfigMap   │      │
-│  │  (Updater)   │    │    (RWX)     │    │   (Hash)     │      │
-│  └──────────────┘    └──────┬───────┘    └──────────────┘      │
-│                             │                                   │
-└─────────────────────────────┼───────────────────────────────────┘
-                              │
-          ┌───────────────────┼───────────────────┐
-          │                   │                   │
-          ▼                   ▼                   ▼
-    ┌──────────┐        ┌──────────┐        ┌──────────┐
-    │ PowerDNS │        │  nginx   │        │ Your App │
-    │   Auth   │        │ (geoip2) │        │          │
-    └──────────┘        └──────────┘        └──────────┘
-```
-
-## 许可证
-
-MIT License
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.

@@ -1,30 +1,59 @@
 {{- /*
-Copyright Simon Li. All Rights Reserved.
+Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-GeoIP Database deployed successfully.
+CHART NAME: {{ .Chart.Name  }}
+CHART VERSION: {{ .Chart.Version  }}
+APP VERSION: {{ .Chart.AppVersion  }}
 
-PVC: {{ include "geoip-database.pvcName" . }}
+The GeoIP databases are on the PVC {{ include "geoip-database.claimName" . }}, in the namespace {{ include "common.names.namespace" . }}.
+
 {{- if .Values.update.enabled }}
-Schedule: {{ .Values.update.schedule }}
+
+They are updated on the schedule "{{ .Values.update.schedule }}". To update them now:
+
+    kubectl create job --namespace {{ include "common.names.namespace" . }} --from=cronjob/{{ include "common.names.fullname" . }}-update {{ include "common.names.fullname" . }}-manual
+{{- else }}
+
+Nothing updates them: update.enabled is false.
 {{- end }}
+
+To use them, mount the PVC in the pods of your application:
+
+    volumes:
+      - name: geoip-data
+        persistentVolumeClaim:
+          claimName: {{ include "geoip-database.claimName" . }}
+          readOnly: true
+    volumeMounts:
+      - name: geoip-data
+        mountPath: {{ .Values.persistence.mountPath }}
+        readOnly: true
+
 {{- if .Values.hashConfigMap.enabled }}
-Hash ConfigMap: {{ include "geoip-database.hashConfigMapName" . }}
+
+The key `hash` of the ConfigMap {{ include "geoip-database.hashConfigMapName" . }} changes when the databases do.
 {{- end }}
 
-Mount in your pods:
+{{- if and (not .Values.persistence.existingClaim) (ne .Values.persistence.resourcePolicy "keep") }}
 
-  volumes:
-    - name: geoip-data
-      persistentVolumeClaim:
-        claimName: {{ include "geoip-database.pvcName" . }}
-  volumeMounts:
-    - name: geoip-data
-      mountPath: {{ .Values.databases.directory }}
-      readOnly: true
+The PVC is deleted with the release. Set persistence.resourcePolicy to "keep" to keep it.
+{{- end }}
 
+{{- /* The GitHub source always runs the image of the user's own relay */}}
+{{- $images := list }}
+{{- if eq .Values.source.type "maxmind" }}
+{{- $images = append $images .Values.update.image }}
+{{- end }}
+{{- $sections := list "update" }}
 {{- if .Values.hashConfigMap.enabled }}
-
-To detect database updates, watch the ConfigMap hash and trigger rolling updates as needed.
+{{- $images = append $images .Values.kubectl.image }}
+{{- $sections = append $sections "kubectl" }}
 {{- end }}
+{{- range $images }}
+{{- include "common.warnings.rollingTag" . }}
+{{- end }}
+{{- include "common.warnings.resources" (dict "sections" $sections "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" $images "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" $images "context" $) }}

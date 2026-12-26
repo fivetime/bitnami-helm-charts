@@ -1,19 +1,48 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
 ## @section Global parameters
 ## Global Docker image parameters
+## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
+##
+
+## @param global.imageRegistry Global Docker image registry
+## @param global.imagePullSecrets Global Docker registry secret names as an array
+## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
+## @param global.storageClass DEPRECATED: use global.defaultStorageClass instead
 ##
 global:
-  ## @param global.imageRegistry Global Docker image registry
-  ##
   imageRegistry: ""
-  ## @param global.imagePullSecrets Global Docker registry secret names as an array
+  ## E.g.
+  ## imagePullSecrets:
+  ##   - myRegistryKeySecretName
   ##
   imagePullSecrets: []
-  ## @param global.storageClass Global StorageClass for Persistent Volume(s)
-  ##
+  defaultStorageClass: ""
   storageClass: ""
+  ## Security parameters
+  ##
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    ##
+    allowInsecureImages: false
+  ## Compatibility adaptations for Kubernetes platforms
+  ##
+  compatibility:
+    ## Compatibility adaptations for Openshift
+    ##
+    openshift:
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
+      ##
+      adaptSecurityContext: auto
 
 ## @section Common parameters
 ##
+
+## @param kubeVersion Override Kubernetes version
+##
+kubeVersion: ""
 ## @param nameOverride String to partially override common.names.fullname
 ##
 nameOverride: ""
@@ -29,89 +58,58 @@ commonLabels: {}
 ## @param commonAnnotations Annotations to add to all deployed objects
 ##
 commonAnnotations: {}
-
-## @section Storage Configuration
+## @param extraDeploy Array of extra objects to deploy with the release
 ##
-storage:
-  ## @param storage.storageClass StorageClass for RWX PVC (must support ReadWriteMany)
-  ## Examples: nfs, cephfs, azurefile, efs
-  ##
-  storageClass: ""
-  ## @param storage.accessModes PVC access modes
-  ##
-  accessModes:
-    - ReadWriteMany
-  ## @param storage.size PVC size
-  ##
-  size: 1Gi
-  ## @param storage.existingClaim Use existing PVC instead of creating one
-  ##
-  existingClaim: ""
-  ## @param storage.resourcePolicy Set to "keep" to prevent PVC deletion on helm uninstall
-  ## This adds the "helm.sh/resource-policy": keep annotation
-  ##
-  resourcePolicy: ""
-  ## @param storage.annotations Additional annotations for PVC
-  ##
-  annotations: {}
+extraDeploy: []
 
-## @section Data Source Configuration
-## Choose between MaxMind direct or GitHub relay mode
+## @section Data source parameters
 ##
+
 source:
-  ## @param source.type Data source type: "maxmind" or "github"
+  ## @param source.type Where the databases come from. Allowed values: `maxmind`, `github`
+  ## `maxmind` downloads from MaxMind with geoipupdate and needs an account.
+  ## `github` downloads from the releases of a repository that relays the databases. It needs the
+  ## image of that relay in `update.image`.
   ##
-  type: "maxmind"
-  
-  ## MaxMind direct mode configuration
-  ## Used when source.type is "maxmind"
+  type: maxmind
+  ## @param source.maxmind.accountId MaxMind account ID
+  ## @param source.maxmind.licenseKey MaxMind license key
+  ## @param source.maxmind.host Server to use instead of updates.maxmind.com
+  ## @param source.maxmind.proxy HTTP or SOCKS5 proxy for the downloads
+  ## @param source.maxmind.proxyUserPassword Credentials for the proxy, as `user:password`
   ##
   maxmind:
-    ## @param source.maxmind.accountId MaxMind account ID
-    ##
     accountId: ""
-    ## @param source.maxmind.licenseKey MaxMind license key
-    ##
     licenseKey: ""
-    ## @param source.maxmind.host Override MaxMind host (for testing or proxy)
-    ##
     host: ""
-    ## @param source.maxmind.proxy HTTP proxy for updates
-    ##
     proxy: ""
-    ## @param source.maxmind.proxyUserPassword Proxy authentication
-    ##
     proxyUserPassword: ""
-  
-  ## GitHub relay mode configuration
-  ## Used when source.type is "github"
+  ## @param source.github.owner Owner of the GitHub repository
+  ## @param source.github.repo Name of the GitHub repository
+  ## @param source.github.token GitHub token, only needed when the repository is private
   ##
   github:
-    ## @param source.github.owner GitHub repository owner
-    ##
     owner: ""
-    ## @param source.github.repo GitHub repository name
-    ##
-    repo: "geoip-update-relay"
-    ## @param source.github.token GitHub token (required for private repos)
-    ##
+    repo: geoip-update-relay
     token: ""
-  
-  ## @param source.existingSecret Use existing secret for credentials
+  ## @param source.existingSecret Name of an existing secret with the credentials of the data source. The credentials set above are ignored
+  ## @param source.existingSecretAccountIdKey Key of the existing secret with the MaxMind account ID
+  ## @param source.existingSecretLicenseKeyKey Key of the existing secret with the MaxMind license key
+  ## @param source.existingSecretProxyUserPasswordKey Key of the existing secret with the proxy credentials. It may be missing
+  ## @param source.existingSecretGithubTokenKey Key of the existing secret with the GitHub token
   ##
-  existingSecret:
-    enabled: false
-    name: ""
-    keys:
-      accountId: account-id
-      licenseKey: license-key
-      proxyUserPassword: proxy-user-password
-      githubToken: github-token
+  existingSecret: ""
+  existingSecretAccountIdKey: account-id
+  existingSecretLicenseKeyKey: license-key
+  existingSecretProxyUserPasswordKey: proxy-user-password
+  existingSecretGithubTokenKey: github-token
 
-## @section Database Configuration
+## @section Database parameters
 ##
+
 databases:
-  ## @param databases.editionIds GeoIP database editions to download
+  ## @param databases.editionIds Databases to download
+  ## List only what the account may download: geoipupdate stops at the first one that fails.
   ## Free editions: GeoLite2-City, GeoLite2-Country, GeoLite2-ASN
   ## Paid editions: GeoIP2-City, GeoIP2-Country, GeoIP2-ISP, etc.
   ##
@@ -119,172 +117,323 @@ databases:
     - GeoLite2-City
     - GeoLite2-Country
     - GeoLite2-ASN
-  ## @param databases.directory Directory to store GeoIP databases (inside PVC)
-  ##
-  directory: /usr/share/GeoIP
-  ## @param databases.preserveFileTimes Preserve file modification times
+  ## @param databases.preserveFileTimes Give the files the modification time they have at the source
   ##
   preserveFileTimes: false
 
-## @section Update Job Configuration
+## @section Update job parameters
 ##
+
 update:
-  ## @param update.enabled Enable automatic database updates via CronJob
+  ## @param update.enabled Update the databases on a schedule, with a CronJob
   ##
   enabled: true
-  ## @param update.schedule CronJob schedule (default: daily at 03:00 UTC)
+  ## @param update.schedule Schedule of the CronJob
   ##
   schedule: "0 3 * * *"
-  ## @param update.runOnInstall Run initial update job on Helm install
+  ## @param update.timeZone Time zone of the schedule. The one of the kube-controller-manager when empty, usually UTC
   ##
-  runOnInstall: true
-  ## @param update.ttlSecondsAfterFinished TTL for completed jobs
-  ##
-  ttlSecondsAfterFinished: 86400
-  ## @param update.backoffLimit Job retry limit
-  ##
-  backoffLimit: 3
-  ## @param update.restartPolicy Job restart policy
-  ##
-  restartPolicy: OnFailure
-  ## @param update.startingDeadlineSeconds Deadline in seconds for starting the job if it misses scheduled time
+  timeZone: ""
+  ## @param update.startingDeadlineSeconds Seconds a job may start late before it is skipped
   ##
   startingDeadlineSeconds: 600
-  
-  ## Update job image configuration
+  ## @param update.successfulJobsHistoryLimit Number of successful jobs to keep
+  ## @param update.failedJobsHistoryLimit Number of failed jobs to keep
+  ##
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  ## @param update.runOnInstall Also download the databases when the chart is installed
+  ##
+  runOnInstall: true
+  ## @param update.ttlSecondsAfterFinished Seconds to keep a finished job. Jobs are kept when empty, up to the history limits
+  ##
+  ttlSecondsAfterFinished: 86400
+  ## @param update.backoffLimit Number of retries before a job counts as failed
+  ##
+  backoffLimit: 3
+  ## @param update.restartPolicy Restart policy of the pods. Allowed values: `OnFailure`, `Never`
+  ##
+  restartPolicy: OnFailure
+  ## Image that downloads the databases
+  ## ref: https://github.com/maxmind/geoipupdate/pkgs/container/geoipupdate
+  ## @param update.image.registry [default: ghcr.io] geoipupdate image registry
+  ## @param update.image.repository [default: maxmind/geoipupdate] geoipupdate image repository
+  ## @skip update.image.tag geoipupdate image tag (immutable tags are recommended)
+  ## @param update.image.digest geoipupdate image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param update.image.pullPolicy geoipupdate image pull policy
+  ## @param update.image.pullSecrets geoipupdate image pull secrets
   ##
   image:
-    ## @param update.image.registry Image registry
-    ##
     registry: ghcr.io
-    ## @param update.image.repository Image repository
-    ## Use maxmind/geoipupdate for MaxMind mode
-    ## Use YOUR_USER/geoip-update-relay for GitHub mode
-    ##
     repository: maxmind/geoipupdate
-    ## @param update.image.tag Image tag
-    ##
     tag: v8.0.0
-    ## @param update.image.pullPolicy Image pull policy
+    digest: ""
+    ## Specify a imagePullPolicy
+    ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
     ##
     pullPolicy: IfNotPresent
-    ## @param update.image.pullSecrets Image pull secrets (for private registries)
+    ## Optionally specify an array of imagePullSecrets.
+    ## Secrets must be manually created in the namespace.
+    ## e.g:
+    ## pullSecrets:
+    ##   - myRegistryKeySecretName
     ##
     pullSecrets: []
-  
-  ## kubectl image for hash-update container
-  ##
-  kubectlImage:
-    ## @param update.kubectlImage.registry kubectl image registry
-    ##
-    registry: docker.io
-    ## @param update.kubectlImage.repository kubectl image repository
-    ##
-    repository: bitnami/kubectl
-    ## @param update.kubectlImage.tag kubectl image tag
-    ##
-    tag: "latest"
-    ## @param update.kubectlImage.pullPolicy kubectl image pull policy
-    ##
-    pullPolicy: IfNotPresent
-  
-  ## @param update.verbose Enable verbose logging
+  ## @param update.verbose Log what the download does
   ##
   verbose: false
-  
-  ## Resource configuration
-  ## @param update.resourcesPreset Resource preset (none, nano, micro, small, medium, large)
+  ## @param update.command Override default container command (useful when using custom images)
+  ## @param update.args Override default container args (useful when using custom images)
   ##
-  resourcesPreset: "micro"
-  ## @param update.resources Custom resource requests and limits
-  ##
-  resources: {}
-  
-  ## Security context
+  command: []
+  args: []
+  ## Configure Pods Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+  ## @param update.podSecurityContext.enabled Enable security context for the update pods
+  ## @param update.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+  ## @param update.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+  ## @param update.podSecurityContext.supplementalGroups Set filesystem extra groups
+  ## @param update.podSecurityContext.fsGroup Group ID for the volumes of the pod
+  ## @param update.podSecurityContext.seccompProfile.type Set the pod's Security Context seccomp profile
   ##
   podSecurityContext:
     enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
     fsGroup: 1000
     seccompProfile:
       type: RuntimeDefault
-  
+  ## Configure Container Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param update.containerSecurityContext.enabled Enable security context for the download container
+  ## @param update.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+  ## @param update.containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+  ## @param update.containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+  ## @param update.containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+  ## @param update.containerSecurityContext.privileged Set the container's Security Context privileged
+  ## @param update.containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+  ## @param update.containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+  ## @param update.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param update.containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
+  ##
   containerSecurityContext:
     enabled: true
+    seLinuxOptions: {}
     runAsUser: 1000
     runAsGroup: 1000
     runAsNonRoot: true
-    readOnlyRootFilesystem: false
+    privileged: false
+    readOnlyRootFilesystem: true
     allowPrivilegeEscalation: false
     capabilities:
-      drop:
-        - ALL
+      drop: ["ALL"]
     seccompProfile:
       type: RuntimeDefault
-  
-  ## @param update.podAnnotations Additional pod annotations
+  ## Resource requests and limits of the download container
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param update.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if update.resources is set (update.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
   ##
-  podAnnotations: {}
-  ## @param update.podLabels Additional pod labels
+  resourcesPreset: micro
+  ## @param update.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ## Example:
+  ## resources:
+  ##   requests:
+  ##     cpu: 100m
+  ##     memory: 128Mi
+  ##   limits:
+  ##     memory: 256Mi
+  ##
+  resources: {}
+  ## @param update.automountServiceAccountToken Mount Service Account token in the update pods. It is only used, and only mounted, when `hashConfigMap.enabled`
+  ##
+  automountServiceAccountToken: true
+  ## @param update.hostAliases Host aliases for the update pods
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/add-entries-to-pod-etc-hosts-with-host-aliases/
+  ##
+  hostAliases: []
+  ## @param update.podLabels Extra labels for the update pods
+  ## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
   ##
   podLabels: {}
-  ## @param update.nodeSelector Node selector
+  ## @param update.podAnnotations Annotations for the update pods
+  ## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
   ##
-  nodeSelector: {}
-  ## @param update.tolerations Tolerations
-  ##
-  tolerations: []
-  ## @param update.affinity Affinity rules
+  podAnnotations: {}
+  ## @param update.affinity Affinity for the update pods
+  ## ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
   ##
   affinity: {}
-  ## @param update.topologySpreadConstraints Topology spread constraints
+  ## @param update.nodeSelector Node labels for the update pods
+  ## ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/
+  ##
+  nodeSelector: {}
+  ## @param update.tolerations Tolerations for the update pods
+  ## ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
+  ##
+  tolerations: []
+  ## @param update.topologySpreadConstraints Topology Spread Constraints for the update pods
+  ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
   ##
   topologySpreadConstraints: []
-  ## @param update.priorityClassName Priority class name
+  ## @param update.priorityClassName Priority class of the update pods
   ##
   priorityClassName: ""
-  ## @param update.extraEnvVars Additional environment variables
+  ## @param update.schedulerName Name of the k8s scheduler (other than default)
+  ## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
+  ##
+  schedulerName: ""
+  ## @param update.terminationGracePeriodSeconds Seconds the update pods get to stop
+  ##
+  terminationGracePeriodSeconds: ""
+  ## @param update.extraEnvVars Array with extra environment variables to add to the download container
+  ## e.g:
+  ## extraEnvVars:
+  ##   - name: FOO
+  ##     value: "bar"
   ##
   extraEnvVars: []
-  ## @param update.extraVolumes Additional volumes
+  ## @param update.extraEnvVarsCM Name of existing ConfigMap containing extra env vars for the download container
+  ##
+  extraEnvVarsCM: ""
+  ## @param update.extraEnvVarsSecret Name of existing Secret containing extra env vars for the download container
+  ##
+  extraEnvVarsSecret: ""
+  ## @param update.extraVolumes Optionally specify extra list of additional volumes for the update pods
   ##
   extraVolumes: []
-  ## @param update.extraVolumeMounts Additional volume mounts
+  ## @param update.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the download container
   ##
   extraVolumeMounts: []
 
-## @section Hash ConfigMap (for dependent apps to detect updates)
+## @section Hash ConfigMap parameters
+##
+
+## After each update the job writes a hash of the databases to a ConfigMap, which tells other
+## applications whether the databases changed.
 ##
 hashConfigMap:
-  ## @param hashConfigMap.enabled Create ConfigMap with database hash (for triggering rolling updates)
+  ## @param hashConfigMap.enabled Keep a hash of the databases in a ConfigMap
   ##
   enabled: true
-  ## @param hashConfigMap.name ConfigMap name (default: <release>-geoip-hash)
+  ## @param hashConfigMap.name Name of the ConfigMap. Defaults to the full name of the release followed by `-hash`
   ##
   name: ""
 
-## @section Service Account
+## kubectl writes the hash
 ##
-serviceAccount:
-  ## @param serviceAccount.create Create ServiceAccount
+kubectl:
+  ## Bitnami kubectl image
+  ## ref: https://hub.docker.com/r/bitnami/kubectl/tags/
+  ## @param kubectl.image.registry [default: docker.io] kubectl image registry
+  ## @param kubectl.image.repository [default: bitnami/kubectl] kubectl image repository
+  ## @skip kubectl.image.tag kubectl image tag (immutable tags are recommended)
+  ## @param kubectl.image.digest kubectl image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param kubectl.image.pullPolicy kubectl image pull policy
+  ## @param kubectl.image.pullSecrets kubectl image pull secrets
   ##
-  create: true
-  ## @param serviceAccount.name ServiceAccount name
+  image:
+    registry: docker.io
+    repository: bitnami/kubectl
+    tag: latest
+    digest: ""
+    pullPolicy: IfNotPresent
+    pullSecrets: []
+  ## Configure Container Security Context
+  ## @param kubectl.containerSecurityContext.enabled Enable security context for the kubectl container
+  ## @param kubectl.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+  ## @param kubectl.containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+  ## @param kubectl.containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+  ## @param kubectl.containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+  ## @param kubectl.containerSecurityContext.privileged Set the container's Security Context privileged
+  ## @param kubectl.containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+  ## @param kubectl.containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+  ## @param kubectl.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param kubectl.containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
   ##
-  name: ""
-  ## @param serviceAccount.annotations ServiceAccount annotations
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  ## @param kubectl.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if kubectl.resources is set (kubectl.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: nano
+  ## @param kubectl.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ##
+  resources: {}
+
+## @section Persistence parameters
+##
+
+## The volume with the databases. Sharing it is what the chart is for, so it cannot be disabled.
+##
+persistence:
+  ## @param persistence.mountPath Path of the databases in the update pods
+  ##
+  mountPath: /usr/share/GeoIP
+  ## @param persistence.storageClass Storage class of the PVC. It has to support the access modes below
+  ## If defined, storageClassName: <storageClass>
+  ## If set to "-", storageClassName: "", which disables dynamic provisioning
+  ## If undefined (the default) or set to null, no storageClassName spec is
+  ##   set, choosing the default provisioner.
+  ##
+  storageClass: ""
+  ## @param persistence.accessModes Access modes of the PVC. ReadWriteMany lets pods on several nodes mount it
+  ##
+  accessModes:
+    - ReadWriteMany
+  ## @param persistence.size Size of the PVC
+  ##
+  size: 1Gi
+  ## @param persistence.existingClaim Name of an existing PVC to use instead of creating one
+  ##
+  existingClaim: ""
+  ## @param persistence.resourcePolicy Set it to `keep` to keep the PVC when the release is uninstalled. It has to be set before that, through Helm
+  ##
+  resourcePolicy: ""
+  ## @param persistence.labels Labels for the PVC
+  ##
+  labels: {}
+  ## @param persistence.annotations Annotations for the PVC
   ##
   annotations: {}
+  ## @param persistence.selector Selector to match an existing Persistent Volume
+  ## selector:
+  ##   matchLabels:
+  ##     app: my-app
+  ##
+  selector: {}
+  ## @param persistence.dataSource Custom PVC data source
+  ##
+  dataSource: {}
 
-## @section RBAC
+## @section Other Parameters
+##
+
+## ServiceAccount of the update pods
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
+## @param serviceAccount.create Enable creation of ServiceAccount for the update pods
+## @param serviceAccount.name The name of the ServiceAccount to use. If not set and create is true, a name is generated using the common.names.fullname template
+## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
+## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
+##
+serviceAccount:
+  create: true
+  name: ""
+  automountServiceAccountToken: false
+  annotations: {}
+## @param rbac.create Create the Role and RoleBinding that let the job write the hash ConfigMap
 ##
 rbac:
-  ## @param rbac.create Create RBAC resources (needed for hash ConfigMap updates)
-  ##
   create: true
-
-## @section Extra Deploy
-##
-## @param extraDeploy Array of extra objects to deploy with the release
-##
-extraDeploy: []
-

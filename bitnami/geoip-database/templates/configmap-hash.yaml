@@ -1,9 +1,13 @@
 {{- /*
-Copyright Simon Li. All Rights Reserved.
+Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- if .Values.hashConfigMap.enabled }}
+{{- /*
+The update job writes the keys `hash` and `updatedAt`. The ConfigMap is left without data here,
+because an upgrade of the release would put back whatever the chart sets.
+*/}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -13,17 +17,4 @@ metadata:
   {{- if .Values.commonAnnotations }}
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
-data:
-  # This ConfigMap is updated by the geoip-update job
-  # Dependent pods can use this hash as an annotation to trigger rolling updates
-  #
-  # Example usage in a Deployment:
-  #   spec:
-  #     template:
-  #       metadata:
-  #         annotations:
-  #           geoip-database/hash: {{ "{{ .Values.geoipHashConfigMap }}" }}
-  #
-  hash: "initial"
-  updatedAt: "{{ now | date "2006-01-02T15:04:05Z" }}"
 {{- end }}

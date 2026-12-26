@@ -34,15 +34,13 @@ Monitors:
 2. Check that the monitors joined the quorum, which can take a minute:
 
     kubectl exec --namespace {{ $namespace }} deploy/rook-ceph-tools -- ceph quorum_status --format json-pretty
-{{- if eq (toString .Values.updateStrategy.type) "OnDelete" }}
+{{- if ne (toString .Values.updateStrategy.type) "RollingUpdate" }}
 
-An upgrade does not restart the monitors. Update them one after the other, and wait until each one is in the quorum again:
-{{ range .Values.mons }}
-    kubectl delete pod --namespace {{ $namespace }} {{ include "ceph-mon.mon.fullname" (dict "mon" . "context" $) }}-0
+WARNING: updateStrategy.type is {{ .Values.updateStrategy.type }}. An upgrade does not restart the monitors. Delete the pods one after the other, and wait until each one is ready again.
 {{- end }}
-{{- else if gt (len .Values.mons) 1 }}
+{{- if lt (int (include "ceph-mon.replicaCount" .)) (len .Values.mons) }}
 
-WARNING: updateStrategy.type is {{ .Values.updateStrategy.type }}. An upgrade restarts all monitors of the release at the same time.
+WARNING: replicaCount is {{ .Values.replicaCount }}. The other monitors do not run, but Ceph still counts those that have joined.
 {{- end }}
 {{- end }}
 {{- include "common.warnings.rollingTag" .Values.image }}

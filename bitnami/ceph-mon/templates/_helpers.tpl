@@ -34,9 +34,20 @@ annotations: {{- toYaml $annotations | nindent 2 }}
 {{- end -}}
 
 {{/*
-Name of the objects of a monitor: <fullname>-<monitor>
-Kubernetes adds a hash to the name of a StatefulSet in a label of its pods, which leaves 52 characters. The fullname is
-shortened rather than the name of the monitor, so that two monitors never get the same name
+Name of the StatefulSet. Kubernetes adds a hash to it in a label of the pods, which leaves 52 characters
+*/}}
+{{- define "ceph-mon.statefulSetName" -}}
+{{- include "common.names.fullname" . | trunc 52 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/* Name of the headless service of the StatefulSet */}}
+{{- define "ceph-mon.headlessServiceName" -}}
+{{- printf "%s-headless" (include "common.names.fullname" . | trunc 54 | trimSuffix "-") -}}
+{{- end -}}
+
+{{/*
+Name of the service of a monitor: <fullname>-<monitor>
+The fullname is shortened rather than the name of the monitor, so that two services never get the same name
 Usage: include "ceph-mon.mon.fullname" (dict "mon" $mon "context" $)
 */}}
 {{- define "ceph-mon.mon.fullname" -}}
@@ -45,15 +56,22 @@ Usage: include "ceph-mon.mon.fullname" (dict "mon" $mon "context" $)
 {{- printf "%s-%s" $prefix $name -}}
 {{- end -}}
 
-{{/*
-Labels that select the pod of a monitor. A StatefulSet does not allow changing them
-Usage: include "ceph-mon.mon.matchLabels" (dict "mon" $mon "context" $)
-*/}}
-{{- define "ceph-mon.mon.matchLabels" -}}
-{{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .context.Values.podLabels .context.Values.commonLabels) "context" .context) -}}
-{{ include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" .context) }}
-app.kubernetes.io/component: mon
-ceph-mon.fivetime.io/mon: {{ .mon.name | quote }}
+{{/* Number of monitors to run */}}
+{{- define "ceph-mon.replicaCount" -}}
+{{- if eq (toString .Values.replicaCount) "" -}}
+{{- len .Values.mons -}}
+{{- else -}}
+{{- int .Values.replicaCount -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Names of the monitors in the order of the pods. The pod with the number 0 runs the first one */}}
+{{- define "ceph-mon.monNames" -}}
+{{- $names := list -}}
+{{- range .Values.mons -}}
+{{- $names = append $names (toString .name) -}}
+{{- end -}}
+{{- join " " $names -}}
 {{- end -}}
 
 {{/*
@@ -86,8 +104,35 @@ the configured addresses are outdated. A new monitor also takes the addresses it
 {{- join "," $addresses -}}
 {{- end -}}
 
+{{/*
+Shell commands that set `name` and `address` to those of the monitor that the pod runs
+*/}}
+{{- define "ceph-mon.selectMon" -}}
+read -r -a names <<< "$MON_NAMES"
+read -r -a addresses <<< "$MON_ADDRESSES"
+name="${names[${POD_NAME##*-}]}"
+address="${addresses[${POD_NAME##*-}]}"
+{{- end -}}
+
+{{/* Environment variables used by ceph-mon.selectMon */}}
+{{- define "ceph-mon.selectMon.envVars" -}}
+{{- $addresses := list -}}
+{{- range .Values.mons -}}
+{{- $addresses = append $addresses (include "ceph-mon.address" .loadBalancerIP) -}}
+{{- end -}}
+- name: POD_NAME
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.name
+- name: MON_NAMES
+  value: {{ include "ceph-mon.monNames" . | quote }}
+- name: MON_ADDRESSES
+  value: {{ join " " $addresses | quote }}
+{{- end -}}
+
 {{/* Environment variables used by the arguments of ceph-mon */}}
 {{- define "ceph-mon.envVars" -}}
+{{ include "ceph-mon.selectMon.envVars" . }}
 - name: POD_IP
   valueFrom:
     fieldRef:
@@ -123,32 +168,24 @@ the configured addresses are outdated. A new monitor also takes the addresses it
 {{- end }}
 {{- end -}}
 
-{{/*
-Arguments of ceph-mon that are the same for the creation of the data and for the monitor
-Usage: include "ceph-mon.commonArgs" (dict "mon" $mon "context" $)
-*/}}
+{{/* Arguments of ceph-mon that are the same for the creation of the data and for the monitor */}}
 {{- define "ceph-mon.commonArgs" -}}
-- {{ printf "--id=%s" .mon.name | quote }}
 - --fsid=$(FSID)
-- {{ printf "--keyring=/etc/ceph/keyring-store/%s" .context.Values.cluster.keyring.existingSecretKey | quote }}
-- {{ printf "--mon-host=%s,$(MON_HOST)" (include "ceph-mon.monHost" .context) | quote }}
+- {{ printf "--keyring=/etc/ceph/keyring-store/%s" .Values.cluster.keyring.existingSecretKey | quote }}
+- {{ printf "--mon-host=%s,$(MON_HOST)" (include "ceph-mon.monHost" .) | quote }}
 - --mon-initial-members=$(MON_INITIAL_MEMBERS)
-- {{ printf "--public-addr=%s" (include "ceph-mon.address" .mon.loadBalancerIP) | quote }}
 - --public-bind-addr=$(POD_IP)
-{{- if not .context.Values.msgr1.enabled }}
+{{- if not .Values.msgr1.enabled }}
 - --ms-bind-msgr1=false
 {{- end }}
-{{- end -}}
-
-{{/* Data directory of a monitor in its container */}}
-{{- define "ceph-mon.mon.dataDir" -}}
-{{- printf "/var/lib/ceph/mon/ceph-%s" .name -}}
 {{- end -}}
 
 {{/* Compile all warnings into a single message, and call fail */}}
 {{- define "ceph-mon.validateValues" -}}
 {{- $messages := list -}}
 {{- $messages := append $messages (include "ceph-mon.validateValues.mons" .) -}}
+{{- $messages := append $messages (include "ceph-mon.validateValues.replicaCount" .) -}}
+{{- $messages := append $messages (include "ceph-mon.validateValues.order" .) -}}
 {{- $messages := append $messages (include "ceph-mon.validateValues.cluster" .) -}}
 {{- $messages := append $messages (include "ceph-mon.validateValues.persistence" .) -}}
 {{- $messages := without $messages "" -}}
@@ -187,6 +224,36 @@ ceph-mon: mons[{{ $i }}].loadBalancerIP
     The address {{ $address }} is used twice.
 {{- end -}}
 {{- $addresses = append $addresses $address -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate the number of monitors to run */}}
+{{- define "ceph-mon.validateValues.replicaCount" -}}
+{{- if not (regexMatch "^[0-9]*$" (toString .Values.replicaCount)) }}
+ceph-mon: replicaCount
+    Set a number, or leave it empty to run all monitors.
+{{- else if gt (int (include "ceph-mon.replicaCount" .)) (len .Values.mons) }}
+ceph-mon: replicaCount
+    There are only {{ len .Values.mons }} monitors in `mons`.
+{{- end -}}
+{{- end -}}
+
+{{/*
+Validate the order of the monitors. The number of a pod decides which monitor it runs. When the order changes, a pod
+starts a monitor while another pod still runs it
+*/}}
+{{- define "ceph-mon.validateValues.order" -}}
+{{- $statefulSet := lookup "apps/v1" "StatefulSet" (include "common.names.namespace" .) (include "ceph-mon.statefulSetName" .) -}}
+{{- $old := splitList " " (dig "metadata" "annotations" "ceph-mon.fivetime.io/mons" "" ($statefulSet | default dict)) -}}
+{{- $new := splitList " " (include "ceph-mon.monNames" .) -}}
+{{- if and $statefulSet (first $old) -}}
+{{- $common := int (min (len $old) (len $new)) -}}
+{{- if ne (slice $old 0 $common | join " ") (slice $new 0 $common | join " ") }}
+ceph-mon: mons
+    The release runs the monitors "{{ join " " $old }}", in this order. Only add
+    monitors at the end of the list, or remove them from the end. Otherwise a
+    monitor could run twice at the same time.
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

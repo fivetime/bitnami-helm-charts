@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0 (2026-12-26)
+
+* [bitnami/ceph-mon] Run all monitors in one StatefulSet, and restart them one by one in an update. See the README for the migration
+* [bitnami/ceph-mon] Make a monitor ready only when it is in the quorum, so that updates and evictions wait for it
+* [bitnami/ceph-mon] Add `replicaCount`, `podManagementPolicy`, `minReadySeconds` and `service.headless.annotations`
+* [bitnami/ceph-mon] Reject a different order of the monitors in an upgrade
+
 ## 1.0.0 (2026-12-26)
 
 * [bitnami/ceph-mon] Align the parameters, the templates and the README with the Bitnami conventions. The old parameter names are not supported

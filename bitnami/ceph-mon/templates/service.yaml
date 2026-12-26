@@ -3,7 +3,8 @@ Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- range $mon := .Values.mons }}
+{{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.podLabels .Values.commonLabels) "context" .) }}
+{{- range $i, $mon := .Values.mons }}
 {{- $monService := $mon.service | default dict }}
 ---
 apiVersion: v1
@@ -33,6 +34,8 @@ spec:
   {{- if $.Values.service.ipFamilies }}
   ipFamilies: {{- toYaml $.Values.service.ipFamilies | nindent 4 }}
   {{- end }}
+  # A monitor has to be reachable before it can join the quorum, which makes it ready
+  publishNotReadyAddresses: true
   # Clients expect the ports the monitor advertises, which are the default ones of Ceph
   ports:
     - name: tcp-msgr2
@@ -45,5 +48,7 @@ spec:
       targetPort: tcp-msgr1
       protocol: TCP
     {{- end }}
-  selector: {{- include "ceph-mon.mon.matchLabels" (dict "mon" $mon "context" $) | nindent 4 }}
+  selector: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 4 }}
+    app.kubernetes.io/component: mon
+    statefulset.kubernetes.io/pod-name: {{ printf "%s-%d" (include "ceph-mon.statefulSetName" $) $i }}
 {{- end }}

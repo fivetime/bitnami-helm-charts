@@ -127,6 +127,7 @@ image:
   ##
   pullSecrets: []
 ## @param mons Monitors to deploy. Each one has a `name`, a `loadBalancerIP` and optionally `service.labels` and `service.annotations`
+## Only add monitors at the end of the list, or remove them from the end: the position decides which pod runs a monitor
 ## `name` is the ID of the monitor in Ceph, and `loadBalancerIP` the address it is known by. Write IPv6 addresses without brackets
 ## e.g:
 ## mons:
@@ -137,6 +138,9 @@ image:
 ##       annotations: {}
 ##
 mons: []
+## @param replicaCount Number of monitors to run, starting with the first one in `mons`. All of them when empty
+##
+replicaCount: ""
 ## @param msgr1.enabled Accept connections with the old protocol, msgr1, on port 6789. Only for new monitors
 ## A monitor that joined without msgr1 crashes when a client connects to port 6789
 ##
@@ -215,12 +219,18 @@ schedulerName: ""
 ## @param terminationGracePeriodSeconds Seconds the pod needs to terminate gracefully
 ##
 terminationGracePeriodSeconds: 30
-## @param updateStrategy.type Update strategy of the StatefulSets
-## Every monitor has its own StatefulSet. With RollingUpdate, an upgrade restarts all of them at the same time.
-## With OnDelete, a monitor is only updated when its pod is deleted
+## @param updateStrategy.type Update strategy of the StatefulSet
+## RollingUpdate restarts one monitor at a time, and the next one when the previous one is in the quorum again
 ##
 updateStrategy:
-  type: OnDelete
+  type: RollingUpdate
+## @param podManagementPolicy Pod management policy of the StatefulSet. It cannot be changed later
+## With Parallel, all monitors can start at the same time after an outage. It does not affect the updates
+##
+podManagementPolicy: Parallel
+## @param minReadySeconds Seconds a monitor has to be in the quorum before the update continues with the next one
+##
+minReadySeconds: 10
 ## @param podSecurityContext.enabled Enable Security Context of the pods
 ## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
 ## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
@@ -272,8 +282,7 @@ resourcesPreset: medium
 ##     memory: 2Gi
 ##
 resources: {}
-## The probes only check that the monitor listens. A monitor has to be reachable at its address before it can join the
-## quorum, so do not make the readiness depend on the quorum
+## The readiness probe checks that the monitor is in the quorum, the others that it listens
 ##
 ## @param livenessProbe.enabled Enable livenessProbe on the monitors
 ## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
@@ -380,6 +389,10 @@ service:
   ##
   ipFamilyPolicy: ""
   ipFamilies: []
+  ## @param service.headless.annotations Annotations for the headless service
+  ##
+  headless:
+    annotations: {}
 ## Network Policy configuration
 ## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 ##
@@ -422,10 +435,10 @@ persistence:
   ## A monitor that starts on another node copies its data from the quorum
   ##
   hostPath: /var/lib/ceph-mon
-## Init container that gives the data directory to the user of the monitors
+## Init container that prepares the data directory
 ##
 volumePermissions:
-  ## @param volumePermissions.enabled Enable the init container that changes the owner of the data directory. Kubernetes creates it for root
+  ## @param volumePermissions.enabled Enable the init container that creates the data directory for the user of the monitors. Without it, create `<hostPath>/<name>` on the nodes in advance
   ##
   enabled: true
   ## @param volumePermissions.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if volumePermissions.resources is set

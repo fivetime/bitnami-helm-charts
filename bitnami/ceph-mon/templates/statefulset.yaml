@@ -4,134 +4,135 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.podLabels .Values.commonLabels) "context" .) }}
-{{- range $mon := .Values.mons }}
-{{- $dataDir := include "ceph-mon.mon.dataDir" $mon }}
----
-apiVersion: {{ include "common.capabilities.statefulset.apiVersion" $ }}
+apiVersion: {{ include "common.capabilities.statefulset.apiVersion" . }}
 kind: StatefulSet
 metadata:
-  name: {{ include "ceph-mon.mon.fullname" (dict "mon" $mon "context" $) }}
-  namespace: {{ include "common.names.namespace" $ | quote }}
-  labels: {{- include "common.labels.standard" (dict "customLabels" $.Values.commonLabels "context" $) | nindent 4 }}
+  name: {{ include "ceph-mon.statefulSetName" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
     app.kubernetes.io/component: mon
-    ceph-mon.fivetime.io/mon: {{ $mon.name | quote }}
-  {{- include "ceph-mon.annotations" (dict "annotations" list "context" $) | nindent 2 }}
+  {{- include "ceph-mon.annotations" (dict "annotations" (list (dict "ceph-mon.fivetime.io/mons" (include "ceph-mon.monNames" .))) "context" .) | nindent 2 }}
 spec:
-  # A monitor must never run twice at the same time
-  replicas: 1
-  serviceName: {{ include "ceph-mon.mon.fullname" (dict "mon" $mon "context" $) }}
+  replicas: {{ include "ceph-mon.replicaCount" . }}
+  serviceName: {{ include "ceph-mon.headlessServiceName" . }}
+  podManagementPolicy: {{ .Values.podManagementPolicy | quote }}
+  minReadySeconds: {{ .Values.minReadySeconds }}
   selector:
-    matchLabels: {{- include "ceph-mon.mon.matchLabels" (dict "mon" $mon "context" $) | nindent 6 }}
-  {{- if $.Values.updateStrategy }}
-  updateStrategy: {{- toYaml $.Values.updateStrategy | nindent 4 }}
-    {{- if ne (toString $.Values.updateStrategy.type) "RollingUpdate" }}
+    matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" .) | nindent 6 }}
+      app.kubernetes.io/component: mon
+  {{- if .Values.updateStrategy }}
+  updateStrategy: {{- toYaml .Values.updateStrategy | nindent 4 }}
+    {{- if ne (toString .Values.updateStrategy.type) "RollingUpdate" }}
     # Remove the default of RollingUpdate from an existing StatefulSet, or changing the type fails
     rollingUpdate: null
     {{- end }}
   {{- end }}
   template:
     metadata:
-      labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" $) | nindent 8 }}
+      labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" .) | nindent 8 }}
         app.kubernetes.io/component: mon
-        ceph-mon.fivetime.io/mon: {{ $mon.name | quote }}
-      {{- include "ceph-mon.annotations" (dict "annotations" (list $.Values.podAnnotations) "context" $) | nindent 6 }}
+      {{- include "ceph-mon.annotations" (dict "annotations" (list .Values.podAnnotations) "context" .) | nindent 6 }}
     spec:
-      {{- include "ceph-mon.imagePullSecrets" $ | nindent 6 }}
-      serviceAccountName: {{ include "ceph-mon.serviceAccountName" $ }}
-      automountServiceAccountToken: {{ $.Values.automountServiceAccountToken }}
-      {{- if $.Values.hostAliases }}
-      hostAliases: {{- include "common.tplvalues.render" (dict "value" $.Values.hostAliases "context" $) | nindent 8 }}
+      {{- include "ceph-mon.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "ceph-mon.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- if .Values.hostAliases }}
+      hostAliases: {{- include "common.tplvalues.render" (dict "value" .Values.hostAliases "context" .) | nindent 8 }}
       {{- end }}
-      {{- if $.Values.runtimeClassName }}
-      runtimeClassName: {{ $.Values.runtimeClassName | quote }}
+      {{- if .Values.runtimeClassName }}
+      runtimeClassName: {{ .Values.runtimeClassName | quote }}
       {{- end }}
-      {{- if $.Values.schedulerName }}
-      schedulerName: {{ $.Values.schedulerName | quote }}
+      {{- if .Values.schedulerName }}
+      schedulerName: {{ .Values.schedulerName | quote }}
       {{- end }}
-      {{- if $.Values.affinity }}
-      affinity: {{- include "common.tplvalues.render" (dict "value" $.Values.affinity "context" $) | nindent 8 }}
+      {{- if .Values.affinity }}
+      affinity: {{- include "common.tplvalues.render" (dict "value" .Values.affinity "context" .) | nindent 8 }}
       {{- else }}
       affinity:
-        podAffinity: {{- include "common.affinities.pods" (dict "type" $.Values.podAffinityPreset "component" "mon" "customLabels" $podLabels "context" $) | nindent 10 }}
-        podAntiAffinity: {{- include "common.affinities.pods" (dict "type" $.Values.podAntiAffinityPreset "component" "mon" "customLabels" $podLabels "context" $) | nindent 10 }}
-        nodeAffinity: {{- include "common.affinities.nodes" (dict "type" $.Values.nodeAffinityPreset.type "key" $.Values.nodeAffinityPreset.key "values" $.Values.nodeAffinityPreset.values) | nindent 10 }}
+        podAffinity: {{- include "common.affinities.pods" (dict "type" .Values.podAffinityPreset "component" "mon" "customLabels" $podLabels "context" .) | nindent 10 }}
+        podAntiAffinity: {{- include "common.affinities.pods" (dict "type" .Values.podAntiAffinityPreset "component" "mon" "customLabels" $podLabels "context" .) | nindent 10 }}
+        nodeAffinity: {{- include "common.affinities.nodes" (dict "type" .Values.nodeAffinityPreset.type "key" .Values.nodeAffinityPreset.key "values" .Values.nodeAffinityPreset.values) | nindent 10 }}
       {{- end }}
-      {{- if $.Values.nodeSelector }}
-      nodeSelector: {{- include "common.tplvalues.render" (dict "value" $.Values.nodeSelector "context" $) | nindent 8 }}
+      {{- if .Values.nodeSelector }}
+      nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.nodeSelector "context" .) | nindent 8 }}
       {{- end }}
-      {{- if $.Values.tolerations }}
-      tolerations: {{- include "common.tplvalues.render" (dict "value" $.Values.tolerations "context" $) | nindent 8 }}
+      {{- if .Values.tolerations }}
+      tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.tolerations "context" .) | nindent 8 }}
       {{- end }}
-      {{- if $.Values.topologySpreadConstraints }}
-      topologySpreadConstraints: {{- include "common.tplvalues.render" (dict "value" $.Values.topologySpreadConstraints "context" $) | nindent 8 }}
+      {{- if .Values.topologySpreadConstraints }}
+      topologySpreadConstraints: {{- include "common.tplvalues.render" (dict "value" .Values.topologySpreadConstraints "context" .) | nindent 8 }}
       {{- end }}
-      {{- if $.Values.priorityClassName }}
-      priorityClassName: {{ $.Values.priorityClassName | quote }}
+      {{- if .Values.priorityClassName }}
+      priorityClassName: {{ .Values.priorityClassName | quote }}
       {{- end }}
-      {{- if $.Values.podSecurityContext.enabled }}
-      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" $.Values.podSecurityContext "context" $) | nindent 8 }}
+      {{- if .Values.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.podSecurityContext "context" .) | nindent 8 }}
       {{- end }}
-      {{- if $.Values.terminationGracePeriodSeconds }}
-      terminationGracePeriodSeconds: {{ $.Values.terminationGracePeriodSeconds }}
+      {{- if .Values.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       {{- end }}
-      {{- if or (not $.Values.diagnosticMode.enabled) $.Values.initContainers }}
+      {{- if or (not .Values.diagnosticMode.enabled) .Values.initContainers }}
       initContainers:
-        {{- if not $.Values.diagnosticMode.enabled }}
-        {{- if $.Values.volumePermissions.enabled }}
+        {{- if not .Values.diagnosticMode.enabled }}
+        {{- if .Values.volumePermissions.enabled }}
         - name: volume-permissions
-          image: {{ include "ceph-mon.image" $ }}
-          imagePullPolicy: {{ $.Values.image.pullPolicy | quote }}
-          {{- if $.Values.volumePermissions.containerSecurityContext.enabled }}
-          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" $.Values.volumePermissions.containerSecurityContext "context" $) | nindent 12 }}
-          {{- end }}
-          command:
-            - chown
-          args:
-            - -R
-            - {{ printf "%v:%v" $.Values.containerSecurityContext.runAsUser $.Values.containerSecurityContext.runAsGroup | quote }}
-            - {{ $dataDir | quote }}
-          {{- if $.Values.volumePermissions.resources }}
-          resources: {{- toYaml $.Values.volumePermissions.resources | nindent 12 }}
-          {{- else if ne $.Values.volumePermissions.resourcesPreset "none" }}
-          resources: {{- include "common.resources.preset" (dict "type" $.Values.volumePermissions.resourcesPreset) | nindent 12 }}
-          {{- end }}
-          volumeMounts:
-            - name: mon-data
-              mountPath: {{ $dataDir }}
-        {{- end }}
-        # Creates the data directory when it is empty. The monitor copies its data from the quorum
-        - name: mkfs
-          image: {{ include "ceph-mon.image" $ }}
-          imagePullPolicy: {{ $.Values.image.pullPolicy | quote }}
-          {{- if $.Values.containerSecurityContext.enabled }}
-          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" $.Values.containerSecurityContext "context" $) | nindent 12 }}
+          image: {{ include "ceph-mon.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          {{- if .Values.volumePermissions.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.volumePermissions.containerSecurityContext "context" .) | nindent 12 }}
           {{- end }}
           command:
             - bash
             - -ec
             - |
-              if [[ -f "$DATA_DIR/store.db/CURRENT" ]]; then
-                echo "The data directory exists already"
+              {{- include "ceph-mon.selectMon" . | nindent 14 }}
+              mkdir -p "/var/lib/ceph/mon/$name"
+              chown -R {{ printf "%v:%v" .Values.containerSecurityContext.runAsUser .Values.containerSecurityContext.runAsGroup }} "/var/lib/ceph/mon/$name"
+          env: {{- include "ceph-mon.selectMon.envVars" . | nindent 12 }}
+          {{- if .Values.volumePermissions.resources }}
+          resources: {{- toYaml .Values.volumePermissions.resources | nindent 12 }}
+          {{- else if ne .Values.volumePermissions.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.volumePermissions.resourcesPreset) | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: empty-dir
+              mountPath: /tmp
+              subPath: tmp-dir
+            - name: mon-data
+              mountPath: /var/lib/ceph/mon
+        {{- end }}
+        # Creates the data directory when it is empty. The monitor copies its data from the quorum
+        - name: mkfs
+          image: {{ include "ceph-mon.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          {{- if .Values.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" .) | nindent 12 }}
+          {{- end }}
+          command:
+            - bash
+            - -ec
+            - |
+              {{- include "ceph-mon.selectMon" . | nindent 14 }}
+              dir="/var/lib/ceph/mon/$name"
+              if [[ -f "$dir/store.db/CURRENT" ]]; then
+                echo "The data directory of $name exists already"
                 exit 0
               fi
               # Move store.db last, so that an interrupted creation starts over
-              rm -rf "$DATA_DIR/mkfs.tmp" "$DATA_DIR/store.db"
-              mkdir "$DATA_DIR/mkfs.tmp"
-              ceph-mon --mkfs --mon-data="$DATA_DIR/mkfs.tmp" "$@"
-              find "$DATA_DIR/mkfs.tmp" -mindepth 1 -maxdepth 1 ! -name store.db -exec mv -f -t "$DATA_DIR" {} +
-              mv "$DATA_DIR/mkfs.tmp/store.db" "$DATA_DIR/store.db"
-              rmdir "$DATA_DIR/mkfs.tmp"
-              echo "Created the data directory"
+              rm -rf "$dir/mkfs.tmp" "$dir/store.db"
+              mkdir "$dir/mkfs.tmp"
+              ceph-mon --mkfs --id="$name" --public-addr="$address" --mon-data="$dir/mkfs.tmp" "$@"
+              find "$dir/mkfs.tmp" -mindepth 1 -maxdepth 1 ! -name store.db -exec mv -f -t "$dir" {} +
+              mv "$dir/mkfs.tmp/store.db" "$dir/store.db"
+              rmdir "$dir/mkfs.tmp"
+              echo "Created the data directory of $name"
             - mkfs
-          args: {{- include "ceph-mon.commonArgs" (dict "mon" $mon "context" $) | nindent 12 }}
-          env:
-            - name: DATA_DIR
-              value: {{ $dataDir | quote }}
-            {{- include "ceph-mon.envVars" $ | nindent 12 }}
-          {{- if $.Values.resources }}
-          resources: {{- toYaml $.Values.resources | nindent 12 }}
-          {{- else if ne $.Values.resourcesPreset "none" }}
-          resources: {{- include "common.resources.preset" (dict "type" $.Values.resourcesPreset) | nindent 12 }}
+          args: {{- include "ceph-mon.commonArgs" . | nindent 12 }}
+          env: {{- include "ceph-mon.envVars" . | nindent 12 }}
+          {{- if .Values.resources }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- else if ne .Values.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.resourcesPreset) | nindent 12 }}
           {{- end }}
           volumeMounts:
             - name: empty-dir
@@ -144,100 +145,117 @@ spec:
               mountPath: /etc/ceph/keyring-store
               readOnly: true
             - name: mon-data
-              mountPath: {{ $dataDir }}
+              mountPath: /var/lib/ceph/mon
         {{- end }}
-        {{- if $.Values.initContainers }}
-        {{- include "common.tplvalues.render" (dict "value" $.Values.initContainers "context" $) | nindent 8 }}
+        {{- if .Values.initContainers }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" .) | nindent 8 }}
         {{- end }}
       {{- end }}
       containers:
         - name: mon
-          image: {{ include "ceph-mon.image" $ }}
-          imagePullPolicy: {{ $.Values.image.pullPolicy | quote }}
-          {{- if $.Values.containerSecurityContext.enabled }}
-          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" $.Values.containerSecurityContext "context" $) | nindent 12 }}
+          image: {{ include "ceph-mon.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          {{- if .Values.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" .) | nindent 12 }}
           {{- end }}
-          {{- if $.Values.diagnosticMode.enabled }}
-          command: {{- include "common.tplvalues.render" (dict "value" $.Values.diagnosticMode.command "context" $) | nindent 12 }}
-          {{- else if $.Values.command }}
-          command: {{- include "common.tplvalues.render" (dict "value" $.Values.command "context" $) | nindent 12 }}
+          {{- if .Values.diagnosticMode.enabled }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" .) | nindent 12 }}
+          {{- else if .Values.command }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.command "context" .) | nindent 12 }}
           {{- else }}
           command:
+            - bash
+            - -ec
+            - |
+              {{- include "ceph-mon.selectMon" . | nindent 14 }}
+              exec ceph-mon --id="$name" --public-addr="$address" --mon-data="/var/lib/ceph/mon/$name" "$@"
             - ceph-mon
           {{- end }}
-          {{- if $.Values.diagnosticMode.enabled }}
-          args: {{- include "common.tplvalues.render" (dict "value" $.Values.diagnosticMode.args "context" $) | nindent 12 }}
-          {{- else if $.Values.args }}
-          args: {{- include "common.tplvalues.render" (dict "value" $.Values.args "context" $) | nindent 12 }}
+          {{- if .Values.diagnosticMode.enabled }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" .) | nindent 12 }}
+          {{- else if .Values.args }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.args "context" .) | nindent 12 }}
           {{- else }}
           args:
             - --foreground
-            {{- include "ceph-mon.commonArgs" (dict "mon" $mon "context" $) | nindent 12 }}
-            - {{ printf "--mon-data=%s" $dataDir | quote }}
+            {{- include "ceph-mon.commonArgs" . | nindent 12 }}
             - --default-log-to-stderr=true
             - --default-err-to-stderr=true
             - --default-mon-cluster-log-to-stderr=true
             - --default-log-to-file=false
             - --default-mon-cluster-log-to-file=false
-            {{- if $.Values.extraArgs }}
-            {{- include "common.tplvalues.render" (dict "value" $.Values.extraArgs "context" $) | nindent 12 }}
+            {{- if .Values.extraArgs }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.extraArgs "context" .) | nindent 12 }}
             {{- end }}
           {{- end }}
           env:
-            {{- include "ceph-mon.envVars" $ | nindent 12 }}
-            {{- if $.Values.extraEnvVars }}
-            {{- include "common.tplvalues.render" (dict "value" $.Values.extraEnvVars "context" $) | nindent 12 }}
+            {{- include "ceph-mon.envVars" . | nindent 12 }}
+            {{- if .Values.extraEnvVars }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" .) | nindent 12 }}
             {{- end }}
-          {{- if or $.Values.extraEnvVarsCM $.Values.extraEnvVarsSecret }}
+          {{- if or .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
           envFrom:
-            {{- if $.Values.extraEnvVarsCM }}
+            {{- if .Values.extraEnvVarsCM }}
             - configMapRef:
-                name: {{ include "common.tplvalues.render" (dict "value" $.Values.extraEnvVarsCM "context" $) }}
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsCM "context" .) }}
             {{- end }}
-            {{- if $.Values.extraEnvVarsSecret }}
+            {{- if .Values.extraEnvVarsSecret }}
             - secretRef:
-                name: {{ include "common.tplvalues.render" (dict "value" $.Values.extraEnvVarsSecret "context" $) }}
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsSecret "context" .) }}
             {{- end }}
           {{- end }}
           ports:
             - name: tcp-msgr2
               containerPort: 3300
               protocol: TCP
-            {{- if $.Values.msgr1.enabled }}
+            {{- if .Values.msgr1.enabled }}
             - name: tcp-msgr1
               containerPort: 6789
               protocol: TCP
             {{- end }}
-          {{- if not $.Values.diagnosticMode.enabled }}
-          {{- if $.Values.customLivenessProbe }}
-          livenessProbe: {{- include "common.tplvalues.render" (dict "value" $.Values.customLivenessProbe "context" $) | nindent 12 }}
-          {{- else if $.Values.livenessProbe.enabled }}
-          livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit $.Values.livenessProbe "enabled") "context" $) | nindent 12 }}
+          {{- if not .Values.diagnosticMode.enabled }}
+          {{- if .Values.customLivenessProbe }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customLivenessProbe "context" .) | nindent 12 }}
+          {{- else if .Values.livenessProbe.enabled }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.livenessProbe "enabled") "context" .) | nindent 12 }}
             tcpSocket:
               port: tcp-msgr2
           {{- end }}
-          {{- if $.Values.customReadinessProbe }}
-          readinessProbe: {{- include "common.tplvalues.render" (dict "value" $.Values.customReadinessProbe "context" $) | nindent 12 }}
-          {{- else if $.Values.readinessProbe.enabled }}
-          readinessProbe: {{- include "common.tplvalues.render" (dict "value" (omit $.Values.readinessProbe "enabled") "context" $) | nindent 12 }}
+          {{- if .Values.customReadinessProbe }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customReadinessProbe "context" .) | nindent 12 }}
+          {{- else if .Values.readinessProbe.enabled }}
+          # Ready means in the quorum, so that a rolling update restarts the next monitor only then
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.readinessProbe "enabled") "context" .) | nindent 12 }}
+            exec:
+              command:
+                - python3
+                - -c
+                - |
+                  import glob, json, socket, struct, sys
+                  with socket.socket(socket.AF_UNIX) as s:
+                      s.settimeout({{ max 1 (sub (int .Values.readinessProbe.timeoutSeconds) 1) }})
+                      s.connect(glob.glob("/var/run/ceph/ceph-mon.*.asok")[0])
+                      s.sendall(b'{"prefix": "mon_status"}\0')
+                      with s.makefile("rb") as f:
+                          status = json.loads(f.read(struct.unpack(">I", f.read(4))[0]))
+                  print(status["state"])
+                  sys.exit(status["state"] not in ("leader", "peon"))
+          {{- end }}
+          {{- if .Values.customStartupProbe }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customStartupProbe "context" .) | nindent 12 }}
+          {{- else if .Values.startupProbe.enabled }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.startupProbe "enabled") "context" .) | nindent 12 }}
             tcpSocket:
               port: tcp-msgr2
           {{- end }}
-          {{- if $.Values.customStartupProbe }}
-          startupProbe: {{- include "common.tplvalues.render" (dict "value" $.Values.customStartupProbe "context" $) | nindent 12 }}
-          {{- else if $.Values.startupProbe.enabled }}
-          startupProbe: {{- include "common.tplvalues.render" (dict "value" (omit $.Values.startupProbe "enabled") "context" $) | nindent 12 }}
-            tcpSocket:
-              port: tcp-msgr2
           {{- end }}
+          {{- if .Values.lifecycleHooks }}
+          lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.lifecycleHooks "context" .) | nindent 12 }}
           {{- end }}
-          {{- if $.Values.lifecycleHooks }}
-          lifecycle: {{- include "common.tplvalues.render" (dict "value" $.Values.lifecycleHooks "context" $) | nindent 12 }}
-          {{- end }}
-          {{- if $.Values.resources }}
-          resources: {{- toYaml $.Values.resources | nindent 12 }}
-          {{- else if ne $.Values.resourcesPreset "none" }}
-          resources: {{- include "common.resources.preset" (dict "type" $.Values.resourcesPreset) | nindent 12 }}
+          {{- if .Values.resources }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- else if ne .Values.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.resourcesPreset) | nindent 12 }}
           {{- end }}
           volumeMounts:
             - name: empty-dir
@@ -253,25 +271,24 @@ spec:
               mountPath: /etc/ceph/keyring-store
               readOnly: true
             - name: mon-data
-              mountPath: {{ $dataDir }}
-            {{- if $.Values.extraVolumeMounts }}
-            {{- include "common.tplvalues.render" (dict "value" $.Values.extraVolumeMounts "context" $) | nindent 12 }}
+              mountPath: /var/lib/ceph/mon
+            {{- if .Values.extraVolumeMounts }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" .) | nindent 12 }}
             {{- end }}
-        {{- if $.Values.sidecars }}
-        {{- include "common.tplvalues.render" (dict "value" $.Values.sidecars "context" $) | nindent 8 }}
+        {{- if .Values.sidecars }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.sidecars "context" .) | nindent 8 }}
         {{- end }}
       volumes:
         - name: empty-dir
           emptyDir: {}
         - name: keyring
           secret:
-            secretName: {{ include "common.tplvalues.render" (dict "value" $.Values.cluster.keyring.existingSecret "context" $) }}
+            secretName: {{ include "common.tplvalues.render" (dict "value" .Values.cluster.keyring.existingSecret "context" .) }}
             defaultMode: 0440
         - name: mon-data
           hostPath:
-            path: {{ printf "%s/%s" $.Values.persistence.hostPath $mon.name | quote }}
+            path: {{ .Values.persistence.hostPath | quote }}
             type: DirectoryOrCreate
-        {{- if $.Values.extraVolumes }}
-        {{- include "common.tplvalues.render" (dict "value" $.Values.extraVolumes "context" $) | nindent 8 }}
+        {{- if .Values.extraVolumes }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" .) | nindent 8 }}
         {{- end }}
-{{- end }}

@@ -27,8 +27,9 @@ mon_host = v2:192.0.2.21:3300,v2:192.0.2.22:3300
 
 | 资源 | 数量 | 作用 |
 | --- | --- | --- |
-| StatefulSet | 每个 Mon 一个，固定一个副本 | 运行 Mon，保证同一个 Mon 不会同时运行两份 |
+| StatefulSet | 一个，每个 Mon 一个 Pod | 运行 Mon，更新时逐个重启 |
 | Service | 每个 Mon 一个，类型为 LoadBalancer | 提供固定地址 |
+| Headless Service | 一个 | StatefulSet 需要，客户端不使用 |
 | PodDisruptionBudget | 一个 | 维护节点时，每次只允许停一个 Mon |
 
 不要给 Rook 自己的 Mon 加 LoadBalancer。msgr2 协议要求客户端使用 Mon 公布的地址，否则会拒绝连接。
@@ -109,6 +110,10 @@ affinity:
             app: rook-ceph-mon
 ```
 
+### Order of the monitors
+
+`mons` 的顺序决定 Mon 由哪个 Pod 运行：第一个是 `<fullname>-0`，第二个是 `<fullname>-1`，依此类推。**只能在列表末尾增加或移除**，否则同一个 Mon 可能同时运行两份。顺序不对时，`helm upgrade` 会报错；`helm template` 不连接集群，检查不出来。
+
 ### Load balancer addresses
 
 `loadBalancerIP` 必须事先确定，不支持自动分配。负载均衡器需要的标签和注解可以写在 `service` 下，对所有 Mon 生效，也可以写在单个 Mon 下：
@@ -124,7 +129,7 @@ mons:
 
 **Mon 加入 Ceph 集群后，修改 `loadBalancerIP` 不会改变它公布的地址。** 需要换地址时，先移除这个 Mon，再用新的地址重新添加。
 
-端口固定为 3300。
+端口固定为 3300。Mon 还没有加入仲裁时，Service 也会转发流量，因为其他 Mon 要先能访问它，它才能加入。
 
 ### Old clients
 
@@ -205,7 +210,7 @@ Mon 的数据在节点的 `<persistence.hostPath>/<name>` 目录里。Pod 换到
 一次移除一个，移除后确认其他 Mon 都在仲裁里：
 
 1. 从 CephCluster 的 `spec.mon.externalMonIDs` 里删除名字。Rook 会在几分钟内把它移出 Ceph 集群，用 `ceph mon stat` 确认。没有移除时，执行 `ceph mon rm NAME`。
-2. 从 `mons` 里删除它，再升级 chart。移除最后一个时，用 `helm uninstall` 卸载。
+2. 从 `mons` 里删除它，再升级 chart。只能移除列表里的最后一个，见 [Order of the monitors](#order-of-the-monitors)。全部移除时，用 `helm uninstall` 卸载。
 3. 删除节点上的 `<persistence.hostPath>/<name>` 目录。**不删除的话，以后用同样的名字添加的 Mon 会拒绝启动。**
 
 跨集群部署时，不再需要后还应删除 B 里的 `rook-ceph-mons-keyring`。
@@ -233,15 +238,12 @@ resources:
 
 ### Updating the monitors
 
-每个 Mon 是一个 StatefulSet，升级 chart 时互不等待。因此 `updateStrategy.type` 默认是 `OnDelete`：**升级后 Mon 不会自动重启，需要逐个删除 Pod**，并等它回到仲裁后再处理下一个：
+升级 chart 时会自动逐个重启 Mon，不需要人工操作。Pod 的就绪检查会确认 Mon 已经加入仲裁，持续 `minReadySeconds` 秒后才重启下一个。
 
-```console
-kubectl delete pod ceph-mon-ext1-0 --namespace rook-ceph
-kubectl exec --namespace rook-ceph deploy/rook-ceph-tools -- ceph mon stat
-```
-
-- `helm --wait` 不会等待 `OnDelete` 的 StatefulSet，安装和升级后都要自己确认 Mon 的状态。
-- 只有一个 Mon 时可以改成 `RollingUpdate`。
+- 新的配置有问题时，第一个重启的 Mon 不会就绪，**更新会停住，其他 Mon 继续运行**。改正后再次升级即可，不需要手动删除 Pod。
+- 使用 `helm --wait` 或 Flux 时，所有 Mon 都更新并加入仲裁后才会显示成功。
+- 一个 Mon 重启时，客户端会使用其他地址，但新建连接可能要等几秒。只有一个 Mon 时，这段时间无法用它的地址建立新连接。
+- 需要自己决定重启时间时，设置 `updateStrategy.type=OnDelete`，再逐个删除 Pod。
 
 升级 Ceph 时，先让 Rook 升级它管理的组件，再修改 `image.tag`。
 
@@ -305,6 +307,7 @@ Mon 无法启动时，设置 `diagnosticMode.enabled=true` 并删除 Pod。新�
 | `image.pullPolicy`                                  | Ceph image pull policy                                                                                                                                         | `IfNotPresent`            |
 | `image.pullSecrets`                                 | Ceph image pull secrets                                                                                                                                        | `[]`                      |
 | `mons`                                              | Monitors to deploy. Each one has a `name`, a `loadBalancerIP` and optionally `service.labels` and `service.annotations`                                        | `[]`                      |
+| `replicaCount`                                      | Number of monitors to run, starting with the first one in `mons`. All of them when empty                                                                       | `""`                      |
 | `msgr1.enabled`                                     | Accept connections with the old protocol, msgr1, on port 6789. Only for new monitors                                                                           | `false`                   |
 | `command`                                           | Override default container command (useful when using custom images)                                                                                           | `[]`                      |
 | `args`                                              | Override default container args (useful when using custom images)                                                                                              | `[]`                      |
@@ -330,7 +333,9 @@ Mon 无法启动时，设置 `diagnosticMode.enabled=true` 并删除 Pod。新�
 | `runtimeClassName`                                  | Name of the runtime class of the pods                                                                                                                          | `""`                      |
 | `schedulerName`                                     | Name of the k8s scheduler (other than default)                                                                                                                 | `""`                      |
 | `terminationGracePeriodSeconds`                     | Seconds the pod needs to terminate gracefully                                                                                                                  | `30`                      |
-| `updateStrategy.type`                               | Update strategy of the StatefulSets                                                                                                                            | `OnDelete`                |
+| `updateStrategy.type`                               | Update strategy of the StatefulSet                                                                                                                             | `RollingUpdate`           |
+| `podManagementPolicy`                               | Pod management policy of the StatefulSet. It cannot be changed later                                                                                           | `Parallel`                |
+| `minReadySeconds`                                   | Seconds a monitor has to be in the quorum before the update continues with the next one                                                                        | `10`                      |
 | `podSecurityContext.enabled`                        | Enable Security Context of the pods                                                                                                                            | `true`                    |
 | `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                             | `Always`                  |
 | `podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                 | `[]`                      |
@@ -389,6 +394,7 @@ Mon 无法启动时，设置 `diagnosticMode.enabled=true` 并删除 Pod。新�
 | `service.externalTrafficPolicy`         | External traffic policy of the services                                                                                                 | `Cluster` |
 | `service.ipFamilyPolicy`                | IP family policy of the services. The one of Kubernetes when empty                                                                      | `""`      |
 | `service.ipFamilies`                    | IP families of the services, e.g. `[IPv6]`. The ones of Kubernetes when empty                                                           | `[]`      |
+| `service.headless.annotations`          | Annotations for the headless service                                                                                                    | `{}`      |
 | `networkPolicy.enabled`                 | Enable creation of a NetworkPolicy for the monitors                                                                                     | `true`    |
 | `networkPolicy.allowExternal`           | The Policy model to apply                                                                                                               | `true`    |
 | `networkPolicy.allowExternalEgress`     | Allow the pods to access any range of port and all destinations. When set to false, only DNS and the ports of Ceph monitors are allowed | `true`    |
@@ -402,7 +408,7 @@ Mon 无法启动时，设置 `diagnosticMode.enabled=true` 并删除 Pod。新�
 | Name                                                                  | Description                                                                                                                                                                      | Value                         |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
 | `persistence.hostPath`                                                | Directory on the nodes. The data of a monitor is in `<hostPath>/<name>`                                                                                                          | `/var/lib/ceph-mon`           |
-| `volumePermissions.enabled`                                           | Enable the init container that changes the owner of the data directory. Kubernetes creates it for root                                                                           | `true`                        |
+| `volumePermissions.enabled`                                           | Enable the init container that creates the data directory for the user of the monitors. Without it, create `<hostPath>/<name>` on the nodes in advance                           | `true`                        |
 | `volumePermissions.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if volumePermissions.resources is set | `nano`                        |
 | `volumePermissions.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                | `{}`                          |
 | `volumePermissions.containerSecurityContext.enabled`                  | Enable Security Context of the init container                                                                                                                                    | `true`                        |
@@ -433,11 +439,49 @@ Mon 无法启动时，设置 `diagnosticMode.enabled=true` 并删除 Pod。新�
 | Service 没有地址 | 负载均衡器没有分配 `loadBalancerIP`，检查地址池和 Service 的标签 |
 | 客户端用 Pod 地址连接失败 | 只能使用 LoadBalancer 地址 |
 | 日志里有 `must have been removed`，Mon 反复重启 | 这个 Mon 已被移出 Ceph 集群。要重新添加时，先删除节点上的数据目录 |
+| Pod 在运行但一直没有就绪 | Mon 没有加入仲裁。检查它与其他 Mon 之间的网络，以及它的日志 |
 | Pod 一直是 `Pending` | 同一个 release 的 Mon 不能在同一个节点上，节点数不够 |
 
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 2.0.0
+
+所有 Mon 改由同一个 StatefulSet 运行，升级时自动逐个重启。Mon 的名字、地址和数据都不变，Pod 改名为 `<fullname>-<序号>`。
+
+**不能直接升级**，否则 Helm 会删除旧的 StatefulSet，所有 Mon 同时停止。下面以 `ext1` 和 `ext2` 为例，先迁移 `ext1`，这时 `ext2` 继续运行：
+
+1. 如果设置过 `updateStrategy`，从 values 里删除。
+
+2. 删除旧的 StatefulSet，但保留 Pod：
+
+    ```console
+    kubectl delete statefulset ceph-mon-ext1 ceph-mon-ext2 --namespace rook-ceph --cascade=orphan
+    ```
+
+3. 修改 `ext2` 旧 Pod 的标签，让新的 Service 能找到它。`ceph-mon-1` 是它迁移后的 Pod 名：
+
+    ```console
+    kubectl label pod ceph-mon-ext2-0 --namespace rook-ceph --overwrite statefulset.kubernetes.io/pod-name=ceph-mon-1
+    ```
+
+4. 停止 `ext1`，再升级 chart，只运行第一个 Mon：
+
+    ```console
+    kubectl delete pod ceph-mon-ext1-0 --namespace rook-ceph
+    helm upgrade ceph-mon oci://REGISTRY_NAME/REPOSITORY_NAME/ceph-mon --namespace rook-ceph --values values.yaml --set replicaCount=1 --wait
+    ```
+
+5. 确认所有 Mon 都在仲裁里，再停止 `ext2` 的旧 Pod，运行全部 Mon：
+
+    ```console
+    kubectl exec --namespace rook-ceph deploy/rook-ceph-tools -- ceph mon stat
+    kubectl delete pod ceph-mon-ext2-0 --namespace rook-ceph
+    helm upgrade ceph-mon oci://REGISTRY_NAME/REPOSITORY_NAME/ceph-mon --namespace rook-ceph --values values.yaml --wait
+    ```
+
+**同一个 Mon 的旧 Pod 停止之前，不要启动新的 Pod。** 从第 2 步到完成，旧 Pod 停止后不会自动恢复，请不要在这期间维护节点。Mon 更多时，每次把 `replicaCount` 加一。
 
 ### To 1.0.0
 
@@ -467,7 +511,7 @@ Find more information about how to deal with common errors related to Bitnami's 
 
 2. 升级 chart。
 
-3. [逐个重启 Mon](#updating-the-monitors)。
+3. 逐个删除 Mon 的 Pod，等它回到仲裁后再处理下一个。
 
 其他变化：
 

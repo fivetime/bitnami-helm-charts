@@ -22,6 +22,9 @@ spec:
   selector:
     matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" .) | nindent 6 }}
       app.kubernetes.io/component: gateway
+  {{- if .Values.minReadySeconds }}
+  minReadySeconds: {{ .Values.minReadySeconds }}
+  {{- end }}
   {{- if .Values.updateStrategy }}
   strategy: {{- toYaml .Values.updateStrategy | nindent 4 }}
   {{- end }}
@@ -29,17 +32,23 @@ spec:
     metadata:
       labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" .) | nindent 8 }}
         app.kubernetes.io/component: gateway
-      annotations:
-        {{- if (include "juicefs-s3-gateway.createSecret" .) }}
-        checksum/credentials-secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
-        {{- end }}
-        {{- if .Values.podAnnotations }}
-        {{- include "common.tplvalues.render" (dict "value" .Values.podAnnotations "context" .) | nindent 8 }}
-        {{- end }}
+      {{- $podAnnotations := include "common.tplvalues.merge" (dict "values" (list .Values.podAnnotations .Values.commonAnnotations) "context" .) | fromYaml }}
+      {{- if not .Values.auth.existingSecret }}
+      {{- $_ := set $podAnnotations "checksum/credentials-secret" (include (print $.Template.BasePath "/secret.yaml") . | sha256sum) }}
+      {{- end }}
+      {{- if and .Values.bucketAdmin.enabled (not .Values.bucketAdmin.existingSecret) }}
+      {{- $_ := set $podAnnotations "checksum/admin-secret" (include (print $.Template.BasePath "/admin-secret.yaml") . | sha256sum) }}
+      {{- end }}
+      {{- if $podAnnotations }}
+      annotations: {{- toYaml $podAnnotations | nindent 8 }}
+      {{- end }}
     spec:
       {{- include "juicefs-s3-gateway.imagePullSecrets" . | nindent 6 }}
       serviceAccountName: {{ include "juicefs-s3-gateway.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- if .Values.runtimeClassName }}
+      runtimeClassName: {{ .Values.runtimeClassName | quote }}
+      {{- end }}
       {{- if .Values.schedulerName }}
       schedulerName: {{ .Values.schedulerName | quote }}
       {{- end }}
@@ -72,8 +81,49 @@ spec:
       {{- if .Values.terminationGracePeriodSeconds }}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       {{- end }}
-      {{- if .Values.initContainers }}
-      initContainers: {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" .) | nindent 8 }}
+      {{- $wait := and .Values.provisioning.enabled (not .Values.diagnosticMode.enabled) }}
+      {{- if or $wait .Values.initContainers }}
+      initContainers:
+        {{- if $wait }}
+        # The gateway reads the tiers and the changelog setting only when it starts
+        - name: wait-for-provisioning
+          image: {{ include "juicefs-s3-gateway.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          {{- if .Values.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" .) | nindent 12 }}
+          {{- end }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              provisioned() {
+                juicefs status "$META_URL" > /tmp/status 2> /tmp/error || return 1
+                {{- range .Values.provisioning.tiers }}
+                grep -qF {{ include "juicefs-s3-gateway.shellQuote" (printf "\"%s\"" .storageClass) }} /tmp/status || return 1
+                {{- end }}
+                {{- if .Values.provisioning.changelog.enabled }}
+                grep -q '"ChangeLog": true' /tmp/status || return 1
+                {{- end }}
+              }
+              until provisioned; do
+                echo "Waiting for the provisioning job"
+                tail -n 1 /tmp/error | cut -c 1-300
+                sleep 5
+              done
+          env: {{- include "juicefs-s3-gateway.commonEnv" . | nindent 12 }}
+          {{- if or .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
+          envFrom: {{- include "juicefs-s3-gateway.envFrom" . | nindent 12 }}
+          {{- end }}
+          {{- if .Values.provisioning.resources }}
+          resources: {{- toYaml .Values.provisioning.resources | nindent 12 }}
+          {{- else if ne .Values.provisioning.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.provisioning.resourcesPreset) | nindent 12 }}
+          {{- end }}
+          volumeMounts: {{- include "juicefs-s3-gateway.commonVolumeMounts" . | nindent 12 }}
+        {{- end }}
+        {{- if .Values.initContainers }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" .) | nindent 8 }}
+        {{- end }}
       {{- end }}
       containers:
         - name: gateway
@@ -82,46 +132,21 @@ spec:
           {{- if .Values.containerSecurityContext.enabled }}
           securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" .) | nindent 12 }}
           {{- end }}
-          {{- if .Values.command }}
-          command: {{- include "common.tplvalues.render" (dict "value" .Values.command "context" .) | nindent 12 }}
+          {{- if .Values.diagnosticMode.enabled }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" .) | nindent 12 }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" .) | nindent 12 }}
           {{- else }}
           command:
-            - /bin/sh
-            - -c
-            - |
-              exec juicefs gateway "${META_URL}" "0.0.0.0:{{ .Values.containerPorts.api }}" \
-                --metrics "0.0.0.0:{{ .Values.containerPorts.metrics }}" \
-                --atime-mode {{ .Values.atimeMode }} \
-                {{- if .Values.multiBuckets }}
-                --multi-buckets \
-                {{- end }}
-                {{- if .Values.cache.enabled }}
-                --cache-dir {{ .Values.cache.dir }} \
-                --cache-size {{ .Values.cache.size }} \
-                {{- if .Values.cache.writeback }}
-                --writeback \
-                {{- end }}
-                {{- range .Values.cache.extraArgs }}
-                {{ . }} \
-                {{- end }}
-                {{- end }}
-                {{- if .Values.tierAging.enabled }}
-                --tier-demote-after {{ .Values.tierAging.demoteAfter }} \
-                --tier-scan-interval {{ .Values.tierAging.scanInterval }} \
-                --tier-cold {{ .Values.tierAging.coldTier }} \
-                --tier-scan-rate {{ .Values.tierAging.scanRate }} \
-                --tier-full-scan-interval {{ .Values.tierAging.fullScanInterval }} \
-                {{- if .Values.tierAging.promote }}
-                --tier-promote \
-                {{- end }}
-                {{- end }}
-                {{- if .Values.bucketAdmin.enabled }}
-                --bucket-admin-address "0.0.0.0:{{ .Values.containerPorts.admin }}" \
-                {{- end }}
-                {{- range .Values.extraArgs }}
-                {{ . }} \
-                {{- end }}
-                ;
+            {{- if .Values.command }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.command "context" .) | nindent 12 }}
+            {{- else }}
+            - juicefs
+            {{- end }}
+          {{- if .Values.args }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.args "context" .) | nindent 12 }}
+          {{- else if not .Values.command }}
+          args: {{- include "juicefs-s3-gateway.args" . | nindent 12 }}
+          {{- end }}
           {{- end }}
           env:
             - name: MINIO_ROOT_USER
@@ -134,11 +159,6 @@ spec:
                 secretKeyRef:
                   name: {{ include "juicefs-s3-gateway.secretName" . }}
                   key: {{ include "juicefs-s3-gateway.rootPasswordKey" . }}
-            - name: META_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "juicefs-s3-gateway.secretName" . }}
-                  key: {{ include "juicefs-s3-gateway.metaUrlKey" . }}
             {{- if .Values.bucketAdmin.enabled }}
             - name: JFS_GATEWAY_ADMIN_TOKEN
               valueFrom:
@@ -146,32 +166,25 @@ spec:
                   name: {{ include "juicefs-s3-gateway.admin.secretName" . }}
                   key: {{ .Values.bucketAdmin.tokenSecretKey }}
             {{- end }}
-            {{- if .Values.extraEnvVars }}
-            {{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" .) | nindent 12 }}
-            {{- end }}
+            {{- include "juicefs-s3-gateway.commonEnv" . | nindent 12 }}
           {{- if or .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
-          envFrom:
-            {{- if .Values.extraEnvVarsCM }}
-            - configMapRef:
-                name: {{ .Values.extraEnvVarsCM }}
-            {{- end }}
-            {{- if .Values.extraEnvVarsSecret }}
-            - secretRef:
-                name: {{ .Values.extraEnvVarsSecret }}
-            {{- end }}
+          envFrom: {{- include "juicefs-s3-gateway.envFrom" . | nindent 12 }}
           {{- end }}
           ports:
             - name: api
               containerPort: {{ .Values.containerPorts.api }}
               protocol: TCP
+            {{- if .Values.metrics.enabled }}
             - name: metrics
               containerPort: {{ .Values.containerPorts.metrics }}
               protocol: TCP
+            {{- end }}
             {{- if .Values.bucketAdmin.enabled }}
             - name: admin
               containerPort: {{ .Values.containerPorts.admin }}
               protocol: TCP
             {{- end }}
+          {{- if not .Values.diagnosticMode.enabled }}
           {{- if .Values.customLivenessProbe }}
           livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customLivenessProbe "context" .) | nindent 12 }}
           {{- else if .Values.livenessProbe.enabled }}
@@ -194,7 +207,8 @@ spec:
             tcpSocket:
               port: api
           {{- end }}
-          {{- if .Values.lifecycleHooks }}
+          {{- end }}
+          {{- if and .Values.lifecycleHooks (not .Values.diagnosticMode.enabled) }}
           lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.lifecycleHooks "context" .) | nindent 12 }}
           {{- end }}
           {{- if .Values.resources }}
@@ -203,23 +217,17 @@ spec:
           resources: {{- include "common.resources.preset" (dict "type" .Values.resourcesPreset) | nindent 12 }}
           {{- end }}
           volumeMounts:
-            {{- if .Values.ceph.enabled }}
-            - name: ceph-config
-              mountPath: {{ .Values.ceph.mountPath }}
-              readOnly: true
+            {{- if and .Values.cache.enabled .Values.cache.volume }}
+            - name: cache
+              mountPath: {{ .Values.cache.dir }}
             {{- end }}
-            {{- if .Values.extraVolumeMounts }}
-            {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" .) | nindent 12 }}
-            {{- end }}
+            {{- include "juicefs-s3-gateway.commonVolumeMounts" . | nindent 12 }}
         {{- if .Values.sidecars }}
         {{- include "common.tplvalues.render" (dict "value" .Values.sidecars "context" .) | nindent 8 }}
         {{- end }}
       volumes:
-        {{- if .Values.ceph.enabled }}
-        - name: ceph-config
-          secret:
-            secretName: {{ tpl .Values.ceph.existingSecret . }}
+        {{- if and .Values.cache.enabled .Values.cache.volume }}
+        - name: cache
+          {{- include "common.tplvalues.render" (dict "value" .Values.cache.volume "context" .) | nindent 10 }}
         {{- end }}
-        {{- if .Values.extraVolumes }}
-        {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" .) | nindent 8 }}
-        {{- end }}
+        {{- include "juicefs-s3-gateway.commonVolumes" . | nindent 8 }}

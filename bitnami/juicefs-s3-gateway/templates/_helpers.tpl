@@ -31,15 +31,6 @@ Return the credentials secret name (root S3 credentials + meta URL).
 {{- end -}}
 
 {{/*
-Return true if a credentials secret should be created.
-*/}}
-{{- define "juicefs-s3-gateway.createSecret" -}}
-{{- if not .Values.auth.existingSecret -}}
-    {{- true -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 Key inside the secret holding the S3 root access key.
 */}}
 {{- define "juicefs-s3-gateway.rootUserKey" -}}
@@ -73,28 +64,156 @@ Key inside the secret holding the metadata engine URL.
 {{- end -}}
 
 {{/*
-Return the bucket-admin API bearer token secret name.
+Return the name of the objects of the bucket administration API
+*/}}
+{{- define "juicefs-s3-gateway.admin.fullname" -}}
+{{- printf "%s-admin" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+Return the name of the Secret with the token of the bucket administration API
 */}}
 {{- define "juicefs-s3-gateway.admin.secretName" -}}
 {{- if .Values.bucketAdmin.existingSecret -}}
     {{- tpl .Values.bucketAdmin.existingSecret $ -}}
 {{- else -}}
-    {{- printf "%s-admin" (include "common.names.fullname" .) -}}
+    {{- include "juicefs-s3-gateway.admin.fullname" . -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Get the S3 root access key value (generate/manage when not using an existing secret).
+Return the name of the objects of the provisioning job
 */}}
-{{- define "juicefs-s3-gateway.rootUserValue" -}}
-{{- include "common.secrets.passwords.manage" (dict "secret" (include "common.names.fullname" .) "key" "root-user" "providedValues" (list "auth.rootUser") "context" $) -}}
+{{- define "juicefs-s3-gateway.provisioning.fullname" -}}
+{{- printf "%s-provisioning" (include "common.names.fullname" .) | trunc 54 | trimSuffix "-" -}}
 {{- end -}}
 
 {{/*
-Get the S3 root secret key value.
+Return the name of the Secret with the keys of the object storage
 */}}
-{{- define "juicefs-s3-gateway.rootPasswordValue" -}}
-{{- include "common.secrets.passwords.manage" (dict "secret" (include "common.names.fullname" .) "key" "root-password" "providedValues" (list "auth.rootPassword") "context" $) -}}
+{{- define "juicefs-s3-gateway.provisioning.secretName" -}}
+{{- if .Values.provisioning.format.existingSecret -}}
+    {{- tpl .Values.provisioning.format.existingSecret $ -}}
+{{- else -}}
+    {{- include "juicefs-s3-gateway.provisioning.fullname" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return the name the volume is formatted with
+*/}}
+{{- define "juicefs-s3-gateway.volumeName" -}}
+{{- default (include "common.names.fullname" .) .Values.provisioning.format.volumeName -}}
+{{- end -}}
+
+{{/*
+Quote a value for the shell
+{{ include "juicefs-s3-gateway.shellQuote" "value" }}
+*/}}
+{{- define "juicefs-s3-gateway.shellQuote" -}}
+{{- printf "'%s'" (toString . | replace "'" "'\\''") -}}
+{{- end -}}
+
+{{/*
+Environment that the gateway and the provisioning job have in common
+*/}}
+{{- define "juicefs-s3-gateway.commonEnv" -}}
+- name: HOME
+  value: /tmp
+- name: META_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "juicefs-s3-gateway.secretName" . }}
+      key: {{ include "juicefs-s3-gateway.metaUrlKey" . }}
+{{- if .Values.extraEnvVars }}
+{{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" $) }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Extra sources of environment variables
+*/}}
+{{- define "juicefs-s3-gateway.envFrom" -}}
+{{- if .Values.extraEnvVarsCM }}
+- configMapRef:
+    name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsCM "context" $) }}
+{{- end }}
+{{- if .Values.extraEnvVarsSecret }}
+- secretRef:
+    name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsSecret "context" $) }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Volumes and mounts that the gateway and the provisioning job have in common
+*/}}
+{{- define "juicefs-s3-gateway.commonVolumes" -}}
+- name: tmp
+  emptyDir: {}
+{{- if .Values.ceph.enabled }}
+- name: ceph-config
+  secret:
+    secretName: {{ tpl .Values.ceph.existingSecret $ }}
+{{- end }}
+{{- if .Values.extraVolumes }}
+{{ include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" $) }}
+{{- end }}
+{{- end -}}
+{{- define "juicefs-s3-gateway.commonVolumeMounts" -}}
+- name: tmp
+  mountPath: /tmp
+{{- if .Values.ceph.enabled }}
+- name: ceph-config
+  mountPath: {{ .Values.ceph.mountPath }}
+  readOnly: true
+{{- end }}
+{{- if .Values.extraVolumeMounts }}
+{{ include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Arguments of the gateway
+*/}}
+{{- define "juicefs-s3-gateway.args" -}}
+- gateway
+- $(META_URL)
+- {{ printf "0.0.0.0:%d" (int .Values.containerPorts.api) | quote }}
+- {{ printf "--atime-mode=%s" .Values.atimeMode | quote }}
+{{- if .Values.multiBuckets }}
+- --multi-buckets
+{{- end }}
+{{- if .Values.metrics.enabled }}
+- {{ printf "--metrics=0.0.0.0:%d" (int .Values.containerPorts.metrics) | quote }}
+{{- end }}
+{{- if .Values.cache.enabled }}
+- {{ printf "--cache-dir=%s" .Values.cache.dir | quote }}
+- {{ printf "--cache-size=%d" (int64 .Values.cache.size) | quote }}
+{{- if .Values.cache.writeback }}
+- --writeback
+{{- end }}
+{{- if .Values.cache.extraArgs }}
+{{ include "common.tplvalues.render" (dict "value" .Values.cache.extraArgs "context" $) }}
+{{- end }}
+{{- else }}
+- --cache-size=0
+{{- end }}
+{{- if .Values.tierAging.enabled }}
+- {{ printf "--tier-demote-after=%v" .Values.tierAging.demoteAfter | quote }}
+- {{ printf "--tier-scan-interval=%v" .Values.tierAging.scanInterval | quote }}
+- {{ printf "--tier-cold=%d" (int .Values.tierAging.coldTier) | quote }}
+- {{ printf "--tier-scan-rate=%d" (int64 .Values.tierAging.scanRate) | quote }}
+- {{ printf "--tier-full-scan-interval=%v" .Values.tierAging.fullScanInterval | quote }}
+{{- if .Values.tierAging.promote }}
+- --tier-promote
+{{- end }}
+{{- end }}
+{{- if .Values.bucketAdmin.enabled }}
+- {{ printf "--bucket-admin-address=0.0.0.0:%d" (int .Values.containerPorts.admin) | quote }}
+{{- end }}
+{{- if .Values.extraArgs }}
+{{ include "common.tplvalues.render" (dict "value" .Values.extraArgs "context" $) }}
+{{- end }}
 {{- end -}}
 
 {{/*
@@ -109,13 +228,15 @@ Return the service account name.
 {{- end -}}
 
 {{/*
-Compile all validation warnings into a single message and fail.
+Compile all warnings into a single message, and call fail.
 */}}
 {{- define "juicefs-s3-gateway.validateValues" -}}
 {{- $messages := list -}}
-{{- $messages := append $messages (include "juicefs-s3-gateway.validateValues.metaUrl" .) -}}
-{{- $messages := append $messages (include "juicefs-s3-gateway.validateValues.atime" .) -}}
-{{- $messages := append $messages (include "juicefs-s3-gateway.validateValues.adminToken" .) -}}
+{{- $messages := append $messages (include "juicefs-s3-gateway.validateValues.auth" .) -}}
+{{- $messages := append $messages (include "juicefs-s3-gateway.validateValues.atimeMode" .) -}}
+{{- $messages := append $messages (include "juicefs-s3-gateway.validateValues.cache" .) -}}
+{{- $messages := append $messages (include "juicefs-s3-gateway.validateValues.ceph" .) -}}
+{{- $messages := append $messages (include "juicefs-s3-gateway.validateValues.provisioning" .) -}}
 {{- $messages := without $messages "" -}}
 {{- $message := join "\n" $messages -}}
 {{- if $message -}}
@@ -123,37 +244,79 @@ Compile all validation warnings into a single message and fail.
 {{- end -}}
 {{- end -}}
 
-{{/*
-The metadata engine URL is mandatory (either inline or via an existing secret).
-*/}}
-{{- define "juicefs-s3-gateway.validateValues.metaUrl" -}}
-{{- if and (empty .Values.auth.metaUrl) (empty .Values.auth.existingSecret) -}}
+{{/* Validate the credentials and the URL of the metadata engine */}}
+{{- define "juicefs-s3-gateway.validateValues.auth" -}}
+{{- if not .Values.auth.existingSecret -}}
+{{- if not .Values.auth.metaUrl }}
 juicefs-s3-gateway: auth.metaUrl
-    A metadata engine URL is required. Set auth.metaUrl (e.g.
-    "tikv://pd-host:2379/myjfs") or provide auth.existingSecret.
+    The URL of the metadata engine is required. Set auth.metaUrl, e.g.
+    "tikv://pd:2379/myjfs", or auth.existingSecret.
+{{- end }}
+{{- if lt (len (toString .Values.auth.rootUser)) 3 }}
+juicefs-s3-gateway: auth.rootUser
+    The S3 root access key needs at least 3 characters.
+{{- end }}
+{{- if and .Values.auth.rootPassword (lt (len (toString .Values.auth.rootPassword)) 8) }}
+juicefs-s3-gateway: auth.rootPassword
+    The S3 root secret key needs at least 8 characters.
+{{- end }}
 {{- end -}}
 {{- end -}}
 
-{{/*
-Tier aging demotion needs atime tracking; warn against the noatime default.
-*/}}
-{{- define "juicefs-s3-gateway.validateValues.atime" -}}
-{{- if and .Values.tierAging.enabled (eq .Values.atimeMode "noatime") -}}
+{{/* Validate the access time mode */}}
+{{- define "juicefs-s3-gateway.validateValues.atimeMode" -}}
+{{- if not (has .Values.atimeMode (list "noatime" "relatime" "strictatime")) -}}
 juicefs-s3-gateway: atimeMode
-    tierAging.enabled is true but atimeMode is "noatime", so reads never
-    refresh atime and files are never considered idle for demotion. Use
-    "relatime" (recommended) or "strictatime".
+    Allowed values are "noatime", "relatime" and "strictatime".
+{{- else if and .Values.tierAging.enabled (eq .Values.atimeMode "noatime") -}}
+juicefs-s3-gateway: atimeMode
+    Tier aging needs the access time of the files. Use "relatime" or
+    "strictatime".
 {{- end -}}
 {{- end -}}
 
-{{/*
-If the bucket-admin API is exposed, it must have a token.
-*/}}
-{{- define "juicefs-s3-gateway.validateValues.adminToken" -}}
-{{- if and .Values.bucketAdmin.enabled (empty .Values.bucketAdmin.token) (empty .Values.bucketAdmin.existingSecret) -}}
-juicefs-s3-gateway: bucketAdmin.token
-    bucketAdmin.enabled is true but no token is set. Provide
-    bucketAdmin.token or bucketAdmin.existingSecret; an unauthenticated
-    bucket-provisioning endpoint must never be exposed.
+{{/* Validate the volume of the cache */}}
+{{- define "juicefs-s3-gateway.validateValues.cache" -}}
+{{- if .Values.cache.enabled -}}
+{{- if and .Values.cache.volume (contains ":" .Values.cache.dir) -}}
+juicefs-s3-gateway: cache.volume
+    It can only be mounted at a single directory. Mount several ones with
+    extraVolumes and extraVolumeMounts.
+{{- else if not (or .Values.cache.volume .Values.extraVolumeMounts) -}}
+juicefs-s3-gateway: cache.volume
+    The cache needs a volume. Set cache.volume, or mount cache.dir with
+    extraVolumes and extraVolumeMounts.
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate the Ceph client configuration */}}
+{{- define "juicefs-s3-gateway.validateValues.ceph" -}}
+{{- if and .Values.ceph.enabled (not .Values.ceph.existingSecret) -}}
+juicefs-s3-gateway: ceph.existingSecret
+    A Secret with ceph.conf and the keyring is required when ceph.enabled.
+{{- end -}}
+{{- end -}}
+
+{{/* Validate the provisioning of the volume */}}
+{{- define "juicefs-s3-gateway.validateValues.provisioning" -}}
+{{- if .Values.provisioning.enabled -}}
+{{- if .Values.provisioning.format.enabled }}
+{{- if not .Values.provisioning.format.bucket }}
+juicefs-s3-gateway: provisioning.format.bucket
+    The bucket is required to format the volume. If the volume exists already,
+    you can set provisioning.format.enabled=false instead.
+{{- end }}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$" (include "juicefs-s3-gateway.volumeName" .)) }}
+juicefs-s3-gateway: provisioning.format.volumeName
+    The name needs 3 to 63 lowercase letters, digits and hyphens.
+{{- end }}
+{{- end }}
+{{- range .Values.provisioning.tiers }}
+{{- if not (and (has (int .id) (list 0 1 2 3)) .storageClass) }}
+juicefs-s3-gateway: provisioning.tiers
+    Each tier needs an id from 0 to 3 and a storageClass.
+{{- end }}
+{{- end }}
 {{- end -}}
 {{- end -}}

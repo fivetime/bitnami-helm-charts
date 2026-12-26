@@ -26,8 +26,7 @@ spec:
     {{- if .Values.networkPolicy.allowExternalEgress }}
     - {}
     {{- else }}
-    # Allow DNS and let the gateway reach the metadata engine (TiKV) and object
-    # storage (Ceph); tighten these ranges to your cluster with extraEgress.
+    # Allow dns resolution. The metadata engine and the object storage are up to extraEgress
     - ports:
         - port: 53
           protocol: UDP
@@ -38,21 +37,47 @@ spec:
     {{- end }}
     {{- end }}
   ingress:
+    # Allow inbound connections to the S3 API and the metrics
     - ports:
         - port: {{ .Values.containerPorts.api }}
+        {{- if .Values.metrics.enabled }}
         - port: {{ .Values.containerPorts.metrics }}
-        {{- if .Values.bucketAdmin.enabled }}
-        - port: {{ .Values.containerPorts.admin }}
         {{- end }}
       {{- if not .Values.networkPolicy.allowExternal }}
       from:
         - podSelector:
             matchLabels:
               {{ include "common.names.fullname" . }}-client: "true"
-        - podSelector:
-            matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" .) | nindent 14 }}
-              app.kubernetes.io/component: gateway
+        {{- if .Values.networkPolicy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSMatchLabels "context" .) | nindent 14 }}
+          {{- if .Values.networkPolicy.ingressNSPodMatchLabels }}
+          podSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSPodMatchLabels "context" .) | nindent 14 }}
+          {{- end }}
+        {{- end }}
       {{- end }}
+    {{- if .Values.bucketAdmin.enabled }}
+    # Allow the control plane to reach the bucket administration API
+    - ports:
+        - port: {{ .Values.containerPorts.admin }}
+      {{- with .Values.bucketAdmin.networkPolicy }}
+      {{- if not .allowExternal }}
+      from:
+        - podSelector:
+            matchLabels:
+              {{ include "juicefs-s3-gateway.admin.fullname" $ }}-client: "true"
+        {{- if .ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .ingressNSMatchLabels "context" $) | nindent 14 }}
+          {{- if .ingressNSPodMatchLabels }}
+          podSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .ingressNSPodMatchLabels "context" $) | nindent 14 }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- end }}
+    {{- end }}
     {{- if .Values.networkPolicy.extraIngress }}
     {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.extraIngress "context" .) | nindent 4 }}
     {{- end }}

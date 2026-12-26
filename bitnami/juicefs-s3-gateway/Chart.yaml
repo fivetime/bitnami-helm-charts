@@ -2,30 +2,36 @@
 # SPDX-License-Identifier: APACHE-2.0
 
 annotations:
-  category: Storage
+  images: |
+    - name: juicefs
+      image: ghcr.io/fivetime/juicefs:main
   licenses: Apache-2.0
+  tanzuCategory: service
 apiVersion: v2
 appVersion: 1.5.0
 dependencies:
-  - name: common
-    repository: oci://registry-1.docker.io/bitnamicharts
-    tags:
-      - bitnami-common
-    version: 2.x.x
-description: JuiceFS S3 Gateway exposes a JuiceFS volume through an S3-compatible API. This chart deploys a highly available, stateless gateway backed by a TiKV metadata engine and Ceph RADOS object storage, with content deduplication and cost-tier storage.
+- name: common
+  repository: oci://registry-1.docker.io/bitnamicharts
+  tags:
+  - bitnami-common
+  version: 2.x.x
+description: JuiceFS S3 Gateway serves a JuiceFS volume through an S3-compatible API, with
+  deduplication and storage tiers. It keeps the metadata in TiKV and the data in Ceph RADOS.
 home: https://github.com/fivetime/juicefs
 icon: https://s.juicefs.com/static/jfs/logo.svg
 keywords:
-  - juicefs
-  - s3
-  - gateway
-  - object-storage
-  - tikv
-  - ceph
+- juicefs
+- s3
+- gateway
+- object-storage
+- tikv
+- ceph
 maintainers:
-  - name: fivetime
-    url: https://github.com/fivetime/juicefs
+- name: Broadcom, Inc. All Rights Reserved.
+  url: https://github.com/bitnami/charts
 name: juicefs-s3-gateway
 sources:
-  - https://github.com/fivetime/juicefs
-version: 1.0.0
+- https://github.com/fivetime/juicefs
+- https://github.com/bitnami/charts/tree/main/bitnami/juicefs-s3-gateway
+type: application
+version: 2.0.0

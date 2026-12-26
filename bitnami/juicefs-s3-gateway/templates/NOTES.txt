@@ -1,51 +1,62 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
 CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-{{ include "juicefs-s3-gateway.validateValues" . }}
+{{- $namespace := include "common.names.namespace" . }}
+{{- $fullname := include "common.names.fullname" . }}
 
-** The JuiceFS S3 Gateway is being deployed with {{ .Values.replicaCount }} replica(s). **
+{{- if .Values.diagnosticMode.enabled }}
 
-To access the S3 API from within the cluster:
+The chart has been deployed in diagnostic mode: the probes are off, the command is overridden and the volume is not provisioned. To open a shell:
 
-  {{ include "common.names.fullname" . }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.api }}
+    kubectl exec --namespace {{ $namespace }} -ti deploy/{{ $fullname }} -- sh
+{{- else }}
 
-Root credentials (S3 access key / secret key) are stored in secret:
+** Please be patient while the chart is being deployed **
+{{- if .Values.provisioning.enabled }}
 
-  {{ include "juicefs-s3-gateway.secretName" . }}
+The gateway starts once the volume is ready. To follow the provisioning job:
 
-  export ROOT_USER=$(kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "juicefs-s3-gateway.secretName" . }} -o jsonpath="{.data.{{ include "juicefs-s3-gateway.rootUserKey" . }}}" | base64 -d)
-  export ROOT_PASSWORD=$(kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "juicefs-s3-gateway.secretName" . }} -o jsonpath="{.data.{{ include "juicefs-s3-gateway.rootPasswordKey" . }}}" | base64 -d)
+    kubectl logs --namespace {{ $namespace }} -f --selector app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=provisioning
+{{- end }}
 
+Applications in the cluster reach the S3 API at:
+
+    http://{{ $fullname }}.{{ $namespace }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.api }}
+{{- if .Values.ingress.enabled }}
+
+From outside the cluster:
+
+    {{ ternary "https" "http" .Values.ingress.tls }}://{{ tpl .Values.ingress.hostname . }}{{ .Values.ingress.path }}
+{{- end }}
+
+To get the root credentials:
+
+    kubectl get secret --namespace {{ $namespace }} {{ include "juicefs-s3-gateway.secretName" . }} --output jsonpath='{.data.{{ include "juicefs-s3-gateway.rootUserKey" . | replace "." "\\." }}}' | base64 -d
+    kubectl get secret --namespace {{ $namespace }} {{ include "juicefs-s3-gateway.secretName" . }} --output jsonpath='{.data.{{ include "juicefs-s3-gateway.rootPasswordKey" . | replace "." "\\." }}}' | base64 -d
 {{- if .Values.bucketAdmin.enabled }}
 
-** Bucket-provisioning admin API (INTERNAL ONLY) **
+The control plane creates buckets at:
 
-  {{ printf "%s-admin" (include "common.names.fullname" .) }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }}:{{ .Values.bucketAdmin.service.port }}
+    http://{{ include "juicefs-s3-gateway.admin.fullname" . }}.{{ $namespace }}.svc.{{ .Values.clusterDomain }}:{{ .Values.bucketAdmin.service.ports.admin }}/buckets
+{{- if or (not .Values.networkPolicy.enabled) .Values.bucketAdmin.networkPolicy.allowExternal (ne .Values.bucketAdmin.service.type "ClusterIP") }}
 
-  Create a tenant bucket pre-assigned to a cost tier (call from the control plane / BSS only):
-
-    curl -X POST http://<admin-svc>:{{ .Values.bucketAdmin.service.port }}/buckets \
-      -H "Authorization: Bearer <token>" \
-      -d '{"name": "tenant-a-logs", "tier": 1}'
-
-  WARNING: never expose this endpoint to tenants or the public. Keep the
-  service ClusterIP and reachable only from trusted callers, and ensure
-  tenant IAM policies exclude s3:CreateBucket / s3:DeleteBucket.
+WARNING: The bucket administration API is not limited to the control plane by a NetworkPolicy, or its service is exposed. Tenants must not reach it.
+{{- end }}
+{{- end }}
 {{- end }}
 
-{{- if not .Values.tierAging.enabled }}
-
-NOTE: tier aging is disabled. Enable tierAging to auto-demote idle files to a
-cold tier and promote them back on access (requires atimeMode != noatime and
-tiers configured via provisioning.tiers).
+{{- include "common.warnings.rollingTag" .Values.image }}
+{{- $sections := list "" }}
+{{- if .Values.provisioning.enabled }}
+{{- $sections = append $sections "provisioning" }}
 {{- end }}
-
-{{- if and .Values.tierAging.enabled (gt (int .Values.replicaCount) 1) }}
-
-NOTE: with multiple replicas, every gateway runs the demotion scan and claims
-inode-hash shards via cross-instance locks (work-stealing). No extra config is
-needed; global metadata load is tierAging.scanRate x replicaCount.
-{{- end }}
-
-{{ include "common.warnings.rollingTag" .Values.image }}
+{{- include "common.warnings.resources" (dict "sections" $sections "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "juicefs-s3-gateway.validateValues" . }}

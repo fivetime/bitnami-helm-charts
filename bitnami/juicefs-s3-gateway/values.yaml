@@ -4,16 +4,15 @@
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
-## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
+##
 
 ## @param global.imageRegistry Global Docker image registry
 ## @param global.imagePullSecrets Global Docker registry secret names as an array
-## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
 ##
 global:
   imageRegistry: ""
   imagePullSecrets: []
-  defaultStorageClass: ""
   security:
     ## @param global.security.allowInsecureImages Allows skipping image verification
     allowInsecureImages: false
@@ -24,6 +23,7 @@ global:
       adaptSecurityContext: auto
 
 ## @section Common parameters
+##
 
 ## @param nameOverride String to partially override common.names.fullname template (will maintain the release name)
 ##
@@ -51,14 +51,16 @@ extraDeploy: []
 kubeVersion: ""
 
 ## @section JuiceFS S3 Gateway image parameters
+##
 
-## JuiceFS gateway image (the ceph + TiKV enabled build, see docker/Dockerfile in the fork)
-## @param image.registry [default: REGISTRY_NAME] JuiceFS gateway image registry
-## @param image.repository [default: REPOSITORY_NAME] JuiceFS gateway image repository
-## @param image.tag JuiceFS gateway image tag
-## @param image.digest JuiceFS gateway image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
-## @param image.pullPolicy Image pull policy
-## @param image.pullSecrets Specify docker-registry secret names as an array
+## JuiceFS image, built with support for Ceph and TiKV
+## ref: https://github.com/fivetime/juicefs/pkgs/container/juicefs
+## @param image.registry [default: ghcr.io] JuiceFS image registry
+## @param image.repository [default: fivetime/juicefs] JuiceFS image repository
+## @skip image.tag JuiceFS image tag (immutable tags are recommended)
+## @param image.digest JuiceFS image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param image.pullPolicy JuiceFS image pull policy
+## @param image.pullSecrets JuiceFS image pull secrets
 ##
 image:
   registry: ghcr.io
@@ -67,75 +69,93 @@ image:
   digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
+## Enable diagnostic mode in the deployment
+##
+diagnosticMode:
+  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
+  ##
+  enabled: false
+  ## @param diagnosticMode.command Command to override all containers in the deployment
+  ##
+  command:
+    - sleep
+  ## @param diagnosticMode.args Args to override all containers in the deployment
+  ##
+  args:
+    - infinity
 
 ## @section Authentication and volume parameters
+##
 
 auth:
-  ## @param auth.rootUser S3 root access key (MINIO_ROOT_USER). Auto-generated when empty and no existingSecret is set
+  ## @param auth.rootUser S3 root access key, at least 3 characters
   ##
   rootUser: admin
-  ## @param auth.rootPassword S3 root secret key (MINIO_ROOT_PASSWORD), at least 8 characters. Auto-generated when empty
+  ## @param auth.rootPassword S3 root secret key, at least 8 characters. A random one is generated when empty
   ##
   rootPassword: ""
-  ## @param auth.metaUrl Metadata engine URL, e.g. "tikv://pd-host:2379/myjfs". Required unless auth.existingSecret is set
+  ## @param auth.metaUrl URL of the metadata engine, e.g. `tikv://pd-0:2379,pd-1:2379/myjfs`. Required unless `auth.existingSecret` is set
   ##
   metaUrl: ""
-  ## @param auth.existingSecret Existing secret holding credentials and meta URL (keys: root-user, root-password, meta-url; overridable below)
+  ## @param auth.existingSecret Name of an existing Secret with the credentials and the URL of the metadata engine. `auth.rootUser`, `auth.rootPassword` and `auth.metaUrl` are ignored when it is set
   ##
   existingSecret: ""
-  ## @param auth.rootUserSecretKey Key in auth.existingSecret holding the S3 root access key
+  ## @param auth.rootUserSecretKey Key of the existing Secret with the S3 root access key. Defaults to `root-user`
   ##
   rootUserSecretKey: ""
-  ## @param auth.rootPasswordSecretKey Key in auth.existingSecret holding the S3 root secret key
+  ## @param auth.rootPasswordSecretKey Key of the existing Secret with the S3 root secret key. Defaults to `root-password`
   ##
   rootPasswordSecretKey: ""
-  ## @param auth.metaUrlSecretKey Key in auth.existingSecret holding the metadata engine URL
+  ## @param auth.metaUrlSecretKey Key of the existing Secret with the URL of the metadata engine. Defaults to `meta-url`
   ##
   metaUrlSecretKey: ""
 
 ## @section Gateway deployment parameters
+##
 
-## @param replicaCount Number of gateway replicas. For production, run at least 3 behind a consistent-hash load balancer
+## @param replicaCount Number of gateway replicas. Ignored when `autoscaling.enabled`
 ##
 replicaCount: 3
-## @param volumeName JuiceFS volume name to serve. Defaults to the volume's own name when empty
-##
-volumeName: ""
-## @param multiBuckets Expose top-level directories as separate S3 buckets (multi-tenant layout)
+## @param multiBuckets Serve the top-level directories of the volume as separate buckets. When disabled, the whole volume is one bucket
 ##
 multiBuckets: true
-## @param atimeMode When to update atime: noatime, relatime (recommended for tier aging), strictatime
+## @param atimeMode When to update the access time of the files. Allowed values: `noatime`, `relatime`, `strictatime`. Tier aging does not work with `noatime`
 ##
 atimeMode: relatime
-## @param extraArgs Additional raw arguments appended to the `juicefs gateway` command
+## @param extraArgs Additional arguments for `juicefs gateway`, one per item, e.g. `--umask=007`. Evaluated as a template
 ##
 extraArgs: []
-## @param command Override the container command (advanced; bypasses the generated startup script)
+## @param command Override default container command (useful when using custom images)
 ##
 command: []
+## @param args Override default container args (useful when using custom images)
+##
+args: []
 ## @param containerPorts.api S3 API container port
 ## @param containerPorts.metrics Prometheus metrics container port
-## @param containerPorts.admin Bucket-provisioning admin API container port
+## @param containerPorts.admin Bucket administration API container port
 ##
 containerPorts:
   api: 9000
   metrics: 9567
   admin: 9568
 
-## @param extraEnvVars Array of extra environment variables for the gateway container
+## @param extraEnvVars Array of extra environment variables for the gateway and the provisioning job
 ##
 extraEnvVars: []
-## @param extraEnvVarsCM Name of a ConfigMap with extra environment variables
+## @param extraEnvVarsCM Name of an existing ConfigMap with extra environment variables for the gateway and the provisioning job
 ##
 extraEnvVarsCM: ""
-## @param extraEnvVarsSecret Name of a Secret with extra environment variables
+## @param extraEnvVarsSecret Name of an existing Secret with extra environment variables for the gateway and the provisioning job
 ##
 extraEnvVarsSecret: ""
 
-## @param command Custom command override
-## @param lifecycleHooks lifecycleHooks for the gateway container to automate configuration before or after startup
+## @param lifecycleHooks [object] lifecycleHooks for the gateway container. By default it keeps serving for 5 seconds after it was told to stop, until the load balancers have removed it
 ##
-lifecycleHooks: {}
+lifecycleHooks:
+  preStop:
+    exec:
+      command: ["sleep", "5"]
 ## @param automountServiceAccountToken Mount Service Account token in pod
 ##
 automountServiceAccountToken: false
@@ -178,9 +198,15 @@ topologySpreadConstraints: []
 ## @param priorityClassName Gateway pods priority class name
 ##
 priorityClassName: ""
+## @param runtimeClassName Name of the runtime class of the gateway pods
+##
+runtimeClassName: ""
 ## @param schedulerName Name of the k8s scheduler (other than default)
 ##
 schedulerName: ""
+## @param minReadySeconds Seconds a new pod has to be ready before it counts as available
+##
+minReadySeconds: 0
 ## @param terminationGracePeriodSeconds Seconds the pod needs to terminate gracefully
 ##
 terminationGracePeriodSeconds: ""
@@ -190,31 +216,42 @@ terminationGracePeriodSeconds: ""
 updateStrategy:
   type: RollingUpdate
   rollingUpdate: {}
-## @param podSecurityContext.enabled Enable pod Security Context
-## @param podSecurityContext.fsGroup Group ID for the pod
+## @param podSecurityContext.enabled Enable Security Context of the gateway pods
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
+## @param podSecurityContext.fsGroup Set the pod's Security Context fsGroup
 ##
 podSecurityContext:
   enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
   fsGroup: 1001
-## @param containerSecurityContext.enabled Enable container Security Context
-## @param containerSecurityContext.runAsUser User ID for the container
-## @param containerSecurityContext.runAsNonRoot Force the container to run as a non root user
-## @param containerSecurityContext.readOnlyRootFilesystem Mount the container root filesystem as read only
-## @param containerSecurityContext.privileged Run the container as privileged
-## @param containerSecurityContext.allowPrivilegeEscalation Allow privilege escalation
-## @param containerSecurityContext.capabilities.add Linux capabilities to add (SYS_ADMIN required if FUSE mountpoint symlink following is used)
-## @param containerSecurityContext.capabilities.drop Linux capabilities to drop
+## @param containerSecurityContext.enabled Enable Security Context of the gateway container
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the container
+## @param containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+## @param containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+## @param containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+## @param containerSecurityContext.privileged Set the container's Security Context privileged
+## @param containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+## @param containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
+## @param containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
 ##
 containerSecurityContext:
   enabled: true
+  seLinuxOptions: {}
   runAsUser: 1001
+  runAsGroup: 1001
   runAsNonRoot: true
-  readOnlyRootFilesystem: false
   privileged: false
+  readOnlyRootFilesystem: true
   allowPrivilegeEscalation: false
   capabilities:
-    add: []
     drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
 ## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if resources is set
 ##
 resourcesPreset: large
@@ -272,10 +309,10 @@ customReadinessProbe: {}
 ## @param customStartupProbe Custom startupProbe that overrides the default one
 ##
 customStartupProbe: {}
-## @param extraVolumes Optionally specify extra list of additional volumes for the gateway pod (e.g. NVMe hostPath cache, ceph config)
+## @param extraVolumes Optionally specify extra list of additional volumes for the gateway pods and the provisioning job
 ##
 extraVolumes: []
-## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the gateway container
+## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the gateway container and the provisioning job
 ##
 extraVolumeMounts: []
 ## @param initContainers Add additional init containers to the gateway pod
@@ -285,181 +322,277 @@ initContainers: []
 ##
 sidecars: []
 
-## @section Local cache parameters
+## Pod Disruption Budget configuration
+## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb
+## @param pdb.create Enable/disable a Pod Disruption Budget creation
+## @param pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
+## @param pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty.
+##
+pdb:
+  create: true
+  minAvailable: ""
+  maxUnavailable: ""
+## Autoscaling configuration
+## ref: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+## @param autoscaling.enabled Enable autoscaling of the gateway
+## @param autoscaling.minReplicas Minimum number of gateway replicas
+## @param autoscaling.maxReplicas Maximum number of gateway replicas
+## @param autoscaling.targetCPU Target CPU utilization percentage
+## @param autoscaling.targetMemory Target Memory utilization percentage
+##
+autoscaling:
+  enabled: false
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPU: 70
+  targetMemory: ""
 
-## JuiceFS local read/write cache. Point cache.dir at fast local storage (NVMe) via extraVolumes for best results.
-## ref: https://juicefs.com/docs/community/cache
+## @section Local cache parameters
+##
+
+## Cache of the blocks read from the object storage. When disabled, each gateway keeps up to 100 MiB of them in memory
+## ref: https://juicefs.com/docs/community/guide/cache
+##
 cache:
-  ## @param cache.enabled Enable local cache flags (--cache-dir/--cache-size). Provide the actual storage via extraVolumes/extraVolumeMounts
+  ## @param cache.enabled Keep a cache on a local disk
   ##
   enabled: false
-  ## @param cache.dir Local cache directory (colon-separated for multiple paths). Should map to an NVMe-backed volume mount
+  ## @param cache.dir Directory of the cache. Several ones are separated by colons
   ##
   dir: /var/jfsCache
-  ## @param cache.size Read cache size limit in MiB
+  ## @param cache.volume Source of the volume mounted at `cache.dir`, writable by the user of the container. Required unless the directories are mounted with `extraVolumes` and `extraVolumeMounts`. Evaluated as a template
+  ## e.g:
+  ## volume:
+  ##   ephemeral:
+  ##     volumeClaimTemplate:
+  ##       spec:
+  ##         storageClassName: local-nvme
+  ##         accessModes: ["ReadWriteOnce"]
+  ##         resources: {requests: {storage: 120Gi}}
+  ##
+  volume: {}
+  ## @param cache.size Size of the cache, in MiB
   ##
   size: 102400
-  ## @param cache.writeback Enable write-back cache (stage writes locally, upload asynchronously). No RGW equivalent
+  ## @param cache.writeback Acknowledge writes once they are on the local disk, and upload them in the background. What was not uploaded yet is lost together with the disk
   ##
   writeback: false
-  ## @param cache.extraArgs Extra cache-related raw arguments (e.g. --upload-delay, --free-space-ratio)
+  ## @param cache.extraArgs Additional arguments for the cache, one per item, e.g. `--free-space-ratio=0.2`
   ##
   extraArgs: []
 
-## @section Ceph RADOS parameters
+## @section Ceph parameters
+##
 
-## Mount ceph client config (ceph.conf + keyring) so the ceph storage backend can reach the cluster.
 ceph:
-  ## @param ceph.enabled Mount a Ceph client config secret at /etc/ceph
+  ## @param ceph.enabled Mount the configuration of the Ceph client
   ##
   enabled: false
-  ## @param ceph.existingSecret Name of an existing secret containing ceph.conf and the cephx keyring
+  ## @param ceph.existingSecret Name of an existing Secret with `ceph.conf` and the keyring of the Ceph user. Required when `ceph.enabled`
   ##
   existingSecret: ""
-  ## @param ceph.mountPath Path where the ceph config secret is mounted
+  ## @param ceph.mountPath Directory the Secret is mounted at
   ##
   mountPath: /etc/ceph
 
 ## @section Tier aging parameters
+##
 
-## Access-driven automatic tiering (demote idle files to a cold tier, promote on read).
-## Requires the volume to have tiers configured (see the provisioning job) and a non-noatime atimeMode.
+## Move the files nobody reads to a cheaper tier, and back when they are read again
+##
 tierAging:
-  ## @param tierAging.enabled Enable tier aging (demotion scan + read-triggered promotion)
+  ## @param tierAging.enabled Enable tier aging
   ##
   enabled: false
-  ## @param tierAging.demoteAfter Demote files not accessed for this duration (e.g. 720h). 0 disables demotion
+  ## @param tierAging.demoteAfter Move files to the cold tier when they were not accessed for this long. `0` disables it
   ##
   demoteAfter: 720h
-  ## @param tierAging.scanInterval How often the incremental demotion scan runs
+  ## @param tierAging.scanInterval How often to look for files to move
   ##
   scanInterval: 1h
-  ## @param tierAging.coldTier Tier id files are demoted to (must be configured with a storage class)
+  ## @param tierAging.coldTier Number of the cold tier. It has to be configured in the volume, see `provisioning.tiers`
   ##
   coldTier: 3
-  ## @param tierAging.promote Promote a demoted file back to its bucket tier on S3 read access
+  ## @param tierAging.promote Move a file back to the tier of its bucket when it is read
   ##
   promote: true
-  ## @param tierAging.scanRate Per-instance ceiling on scan metadata lookups per second (global load = this x scanning replicas)
+  ## @param tierAging.scanRate Maximum number of metadata lookups per second and replica while scanning. `0` removes the limit
   ##
   scanRate: 3000
-  ## @param tierAging.fullScanInterval Interval of the full tree-walk audit behind the incremental mode. 0 disables it
+  ## @param tierAging.fullScanInterval How often to scan the whole volume in addition to the changelog. `0` disables it
   ##
   fullScanInterval: 168h
 
-## @section Bucket-provisioning admin API parameters
+## @section Bucket administration parameters
+##
 
-## HTTP admin API for creating buckets pre-assigned to a cost tier. Must stay internal (BSS/control plane only), never exposed to tenants.
+## HTTP API that creates buckets in a given tier, for the control plane. Tenants must not reach it
+##
 bucketAdmin:
-  ## @param bucketAdmin.enabled Expose the bucket-provisioning admin API on containerPorts.admin
+  ## @param bucketAdmin.enabled Enable the bucket administration API
   ##
   enabled: false
-  ## @param bucketAdmin.token Bearer token required to call the admin API. Auto-nothing: required when enabled
+  ## @param bucketAdmin.token Bearer token of the API. A random one is generated when empty
   ##
   token: ""
-  ## @param bucketAdmin.existingSecret Existing secret holding the admin token (key: admin-token, overridable)
+  ## @param bucketAdmin.existingSecret Name of an existing Secret with the token. `bucketAdmin.token` is ignored when it is set
+  ## @param bucketAdmin.tokenSecretKey Key of the Secret with the token
   ##
   existingSecret: ""
-  ## @param bucketAdmin.tokenSecretKey Key in bucketAdmin.existingSecret holding the token
-  ##
-  tokenSecretKey: "admin-token"
-  ## @param bucketAdmin.service.type Kubernetes service type for the admin API (keep ClusterIP; do not expose externally)
-  ## @param bucketAdmin.service.port Admin API service port
+  tokenSecretKey: admin-token
+  ## @param bucketAdmin.service.type Service type of the API
+  ## @param bucketAdmin.service.ports.admin Service port of the API
+  ## @param bucketAdmin.service.annotations Annotations for the service of the API
   ##
   service:
     type: ClusterIP
-    port: 9568
+    ports:
+      admin: 9568
+    annotations: {}
+  ## Which sources the NetworkPolicy lets through to the API
+  ## @param bucketAdmin.networkPolicy.allowExternal Allow any source. When set to false, only pods with the label `<fullname>-admin-client: "true"` and the ones selected below can reach the API
+  ## @param bucketAdmin.networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
+  ## @param bucketAdmin.networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
+  ##
+  networkPolicy:
+    allowExternal: false
+    ingressNSMatchLabels: {}
+    ingressNSPodMatchLabels: {}
 
 ## @section Volume provisioning parameters
+##
 
-## Post-install/upgrade Helm hook Job that formats the volume (if needed) and applies volume-level configuration
-## (tiers, changelog). This is metadata-engine state, kept independent from the gateway Deployment lifecycle.
+## Job that formats the volume, unless it exists already, and configures its tiers and changelog. It runs on every
+## install and upgrade, and the gateway does not start before it is done
+##
 provisioning:
-  ## @param provisioning.enabled Run the provisioning Job on install/upgrade
+  ## @param provisioning.enabled Enable the provisioning job
   ##
   enabled: false
-  ## @param provisioning.format.enabled Run `juicefs format` (skipped automatically if the volume already exists)
-  ##
   format:
-    ## @param provisioning.format.enabled Attempt to format the volume when it does not exist yet
+    ## @param provisioning.format.enabled Format the volume when it does not exist. An existing volume is left as it is
+    ##
     enabled: true
-    ## @param provisioning.format.storage Object storage backend (e.g. ceph)
+    ## @param provisioning.format.volumeName Name of the volume, 3 to 63 lowercase letters, digits and hyphens. It cannot be changed later. Defaults to the full name of the release
+    ##
+    volumeName: ""
+    ## @param provisioning.format.storage Type of the object storage
+    ##
     storage: ceph
-    ## @param provisioning.format.bucket Default tier (tier 0) bucket/pool, e.g. ceph://juicefs-nvme
+    ## @param provisioning.format.bucket Bucket or pool of tier 0, e.g. `ceph://juicefs-hdd`. Required when `provisioning.format.enabled`
+    ##
     bucket: ""
-    ## @param provisioning.format.accessKey Object storage access key (for ceph: the cephx user name, e.g. ceph)
+    ## @param provisioning.format.accessKey Access key of the object storage. For Ceph, the name of the cluster, usually `ceph`
+    ## @param provisioning.format.secretKey Secret key of the object storage. For Ceph, the name of the user, e.g. `client.juicefs`
+    ##
     accessKey: ""
-    ## @param provisioning.format.secretKey Object storage secret key (for ceph: the cephx client id, e.g. client.juicefs)
     secretKey: ""
-    ## @param provisioning.format.dedupTiKV PD addresses for the deduplication index (immutable once set). Empty disables dedup
+    ## @param provisioning.format.existingSecret Name of an existing Secret with both keys. `provisioning.format.accessKey` and `provisioning.format.secretKey` are ignored when it is set
+    ## @param provisioning.format.accessKeySecretKey Key of the Secret with the access key
+    ## @param provisioning.format.secretKeySecretKey Key of the Secret with the secret key
+    ##
+    existingSecret: ""
+    accessKeySecretKey: access-key
+    secretKeySecretKey: secret-key
+    ## @param provisioning.format.dedupTiKV Addresses of the PD servers of the TiKV cluster that holds the deduplication index, separated by commas. Deduplication is off when empty, and cannot be turned off once it is on
+    ##
     dedupTiKV: ""
-    ## @param provisioning.format.extraArgs Extra raw arguments for `juicefs format`
+    ## @param provisioning.format.extraArgs Additional arguments for `juicefs format`, one per item, e.g. `--trash-days=7`
+    ##
     extraArgs: []
-  ## @param provisioning.tiers Tier-to-storage-class mappings applied via `juicefs config --tier`. Safe to re-run and to change over time
-  ## e.g.
+  ## @param provisioning.tiers Storage class, that is the pool in Ceph, of the tiers 1 to 3
+  ## e.g:
   ## tiers:
   ##   - id: 1
   ##     storageClass: juicefs-nvme
   ##   - id: 2
   ##     storageClass: juicefs-ssd
-  ##   - id: 3
-  ##     storageClass: juicefs-hdd
   ##
   tiers: []
-  ## @param provisioning.changelog.enabled Enable the metadata changelog (required for incremental tier aging)
-  ## @param provisioning.changelog.maxAge Changelog retention window
+  ## @param provisioning.changelog.enabled Enable the changelog of the metadata. Tier aging uses it to avoid scanning the whole volume
+  ## @param provisioning.changelog.maxAge How long to keep the entries of the changelog
   ##
   changelog:
     enabled: false
     maxAge: 2h
-  ## @param provisioning.extraCommands Extra `juicefs` commands (one per array item) run after format/config
+  ## @param provisioning.extraCommands Additional shell commands to run at the end, one per item. The URL of the metadata engine is in `$META_URL`
   ##
   extraCommands: []
-  ## @param provisioning.resourcesPreset Provisioning job resources preset
+  ## @param provisioning.backoffLimit How often to retry the job
+  ##
+  backoffLimit: 10
+  ## @param provisioning.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if provisioning.resources is set (provisioning.resources is recommended for production).
   ##
   resourcesPreset: small
-  ## @param provisioning.resources Explicit provisioning job resources (overrides preset)
+  ## @param provisioning.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
   ##
   resources: {}
-  ## @param provisioning.podSecurityContext.enabled Enable provisioning pod Security Context
-  ## @param provisioning.podSecurityContext.fsGroup Provisioning pod fsGroup
+  ## @param provisioning.podSecurityContext.enabled Enable Security Context of the provisioning pods
+  ## @param provisioning.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+  ## @param provisioning.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+  ## @param provisioning.podSecurityContext.supplementalGroups Set filesystem extra groups
+  ## @param provisioning.podSecurityContext.fsGroup Set the pod's Security Context fsGroup
   ##
   podSecurityContext:
     enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
     fsGroup: 1001
-  ## @param provisioning.containerSecurityContext.enabled Enable provisioning container Security Context
-  ## @param provisioning.containerSecurityContext.runAsUser Provisioning container user ID
-  ## @param provisioning.containerSecurityContext.runAsNonRoot Provisioning container run as non root
+  ## @param provisioning.containerSecurityContext.enabled Enable Security Context of the provisioning container
+  ## @param provisioning.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the container
+  ## @param provisioning.containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+  ## @param provisioning.containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+  ## @param provisioning.containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+  ## @param provisioning.containerSecurityContext.privileged Set the container's Security Context privileged
+  ## @param provisioning.containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+  ## @param provisioning.containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+  ## @param provisioning.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param provisioning.containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
   ##
   containerSecurityContext:
     enabled: true
+    seLinuxOptions: {}
     runAsUser: 1001
+    runAsGroup: 1001
     runAsNonRoot: true
-  ## @param provisioning.nodeSelector Node selector for the provisioning job
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  ## @param provisioning.podLabels Extra labels for the provisioning pod
+  ##
+  podLabels: {}
+  ## @param provisioning.podAnnotations Annotations for the provisioning pod
+  ##
+  podAnnotations: {}
+  ## @param provisioning.nodeSelector Node labels for the provisioning pod assignment
   ##
   nodeSelector: {}
-  ## @param provisioning.tolerations Tolerations for the provisioning job
+  ## @param provisioning.tolerations Tolerations for the provisioning pod assignment
   ##
   tolerations: []
-  ## @param provisioning.cleanupAfterFinished.enabled Clean up the provisioning Job after it finishes
-  ## @param provisioning.cleanupAfterFinished.seconds TTL seconds after the Job finishes
+  ## @param provisioning.cleanupAfterFinished.enabled Delete the job some time after it finished
+  ## @param provisioning.cleanupAfterFinished.seconds Seconds to keep the finished job
   ##
   cleanupAfterFinished:
     enabled: false
     seconds: 600
 
 ## @section Traffic exposure parameters
+##
 
 service:
   ## @param service.type S3 API Kubernetes service type
   ##
   type: ClusterIP
   ## @param service.ports.api S3 API service port
-  ## @param service.ports.metrics Metrics service port
   ##
   ports:
     api: 9000
-    metrics: 9567
   ## @param service.nodePorts.api Node port for the S3 API (when type is NodePort/LoadBalancer)
   ##
   nodePorts:
@@ -473,6 +606,9 @@ service:
   ## @param service.loadBalancerSourceRanges S3 API service Load Balancer sources
   ##
   loadBalancerSourceRanges: []
+  ## @param service.loadBalancerClass S3 API service Load Balancer class
+  ##
+  loadBalancerClass: ""
   ## @param service.externalTrafficPolicy S3 API service external traffic policy
   ##
   externalTrafficPolicy: Cluster
@@ -485,12 +621,9 @@ service:
   ## @param service.sessionAffinity Session Affinity for Kubernetes service, can be "None" or "ClientIP"
   ##
   sessionAffinity: None
-
-## Headless service used when a per-pod stable identity is needed (e.g. external consistent-hash LB targeting pods)
-headless:
-  ## @param headless.annotations Annotations for the headless service
+  ## @param service.sessionAffinityConfig Additional settings for the sessionAffinity
   ##
-  annotations: {}
+  sessionAffinityConfig: {}
 
 ingress:
   ## @param ingress.enabled Enable ingress record generation for the S3 API
@@ -508,52 +641,72 @@ ingress:
   ## @param ingress.path Default path for the ingress record
   ##
   path: /
-  ## @param ingress.annotations Additional annotations for the Ingress resource. For per-object-key consistent-hash routing with the NGINX Ingress Controller, set nginx.ingress.kubernetes.io/upstream-hash-by: "$request_uri"
+  ## @param ingress.annotations Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.
   ##
   annotations: {}
   ## @param ingress.tls Enable TLS configuration for the host defined at ingress.hostname
+  ## The certificate is read from a Secret with the name `<ingress.hostname>-tls`
   ##
   tls: false
   ## @param ingress.selfSigned Create a TLS secret for this ingress record using self-signed certificates generated by Helm
   ##
   selfSigned: false
   ## @param ingress.extraHosts An array with additional hostname(s) to be covered with the ingress record
+  ## e.g:
+  ## extraHosts:
+  ##   - name: s3.local
+  ##     path: /
   ##
   extraHosts: []
+  ## @param ingress.extraPaths An array with additional arbitrary paths that may need to be added to the ingress under the main host
+  ##
+  extraPaths: []
   ## @param ingress.extraTls The tls configuration for additional hostnames to be covered with this ingress record
   ##
   extraTls: []
   ## @param ingress.secrets Custom TLS certificates as secrets
+  ## e.g:
+  ## secrets:
+  ##   - name: s3.local-tls
+  ##     key: |-
+  ##       REDACTED
+  ##     certificate: |-
+  ##       -----BEGIN CERTIFICATE-----
   ##
   secrets: []
   ## @param ingress.extraRules Additional rules to be covered with this ingress record
   ##
   extraRules: []
 
+## Network Policy configuration
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Enable creation of NetworkPolicy resources
+  ##
+  enabled: true
+  ## @param networkPolicy.allowExternal The Policy model to apply
+  ## When set to false, only pods with the label `<fullname>-client: "true"` can reach the S3 API and the metrics. The bucket administration API has its own
+  ## parameters, see `bucketAdmin.networkPolicy`.
+  ##
+  allowExternal: true
+  ## @param networkPolicy.allowExternalEgress Allow the pods to access any range of port and all destinations. When set to false, `networkPolicy.extraEgress` has to allow the metadata engine and the object storage
+  ##
+  allowExternalEgress: true
+  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+  ##
+  extraIngress: []
+  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy
+  ##
+  extraEgress: []
+  ## @param networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
+  ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
+  ##
+  ingressNSMatchLabels: {}
+  ingressNSPodMatchLabels: {}
+
 ## @section Other parameters
-
-## @param pdb.create Enable a Pod Disruption Budget so rolling upgrades keep the gateway available
-## @param pdb.minAvailable Minimum number/percentage of pods that must be available
-## @param pdb.maxUnavailable Maximum number/percentage of pods that may be unavailable (defaults to 1 when minAvailable is unset)
 ##
-pdb:
-  create: true
-  minAvailable: ""
-  maxUnavailable: ""
-
-## Horizontal Pod Autoscaler
-## @param autoscaling.enabled Enable Horizontal POD autoscaling for the gateway
-## @param autoscaling.minReplicas Minimum number of gateway replicas
-## @param autoscaling.maxReplicas Maximum number of gateway replicas
-## @param autoscaling.targetCPU Target CPU utilization percentage
-## @param autoscaling.targetMemory Target Memory utilization percentage
-##
-autoscaling:
-  enabled: false
-  minReplicas: 3
-  maxReplicas: 10
-  targetCPU: 70
-  targetMemory: ""
 
 serviceAccount:
   ## @param serviceAccount.create Enable creation of a ServiceAccount for the gateway pods
@@ -569,42 +722,53 @@ serviceAccount:
   ##
   automountServiceAccountToken: false
 
-networkPolicy:
-  ## @param networkPolicy.enabled Enable creation of NetworkPolicy resources
-  ##
-  enabled: true
-  ## @param networkPolicy.allowExternal The Policy model to apply. When false, only pods with the correct client label can reach the S3 port
-  ##
-  allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow the pods to access any range of ports and hosts for egress
-  ##
-  allowExternalEgress: true
-  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
-  ##
-  extraIngress: []
-  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy
-  ##
-  extraEgress: []
-
 ## @section Metrics parameters
+##
 
 metrics:
+  ## @param metrics.enabled Expose the Prometheus metrics of the gateway
+  ##
+  enabled: false
+  ## @param metrics.service.ports.metrics Metrics service port
+  ## @param metrics.service.annotations [object] Annotations for the metrics service
+  ##
+  service:
+    ports:
+      metrics: 9567
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/path: /metrics
+      prometheus.io/port: "{{ .Values.metrics.service.ports.metrics }}"
+  ## Prometheus Operator ServiceMonitor configuration
+  ##
   serviceMonitor:
-    ## @param metrics.serviceMonitor.enabled Create a Prometheus Operator ServiceMonitor for the gateway metrics endpoint
+    ## @param metrics.serviceMonitor.enabled Create ServiceMonitor Resource for scraping metrics using Prometheus Operator
     ##
     enabled: false
-    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor (defaults to the release namespace)
+    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor Resource (defaults to the Release Namespace)
     ##
     namespace: ""
-    ## @param metrics.serviceMonitor.interval Scrape interval
+    ## @param metrics.serviceMonitor.interval Interval at which metrics should be scraped.
     ##
     interval: ""
-    ## @param metrics.serviceMonitor.scrapeTimeout Scrape timeout
+    ## @param metrics.serviceMonitor.scrapeTimeout Timeout after which the scrape is ended
     ##
     scrapeTimeout: ""
-    ## @param metrics.serviceMonitor.labels Extra labels for the ServiceMonitor
+    ## @param metrics.serviceMonitor.labels Additional labels that can be used so ServiceMonitor will be discovered by Prometheus
     ##
     labels: {}
+    ## @param metrics.serviceMonitor.annotations Annotations for the ServiceMonitor
+    ##
+    annotations: {}
+    ## @param metrics.serviceMonitor.selector Prometheus instance selector labels
+    ##
+    selector: {}
+    ## @param metrics.serviceMonitor.jobLabel The name of the label on the target service to use as the job name in prometheus.
+    ##
+    jobLabel: ""
+    ## @param metrics.serviceMonitor.honorLabels honorLabels chooses the metric's labels on collisions with target labels
+    ##
+    honorLabels: false
     ## @param metrics.serviceMonitor.relabelings RelabelConfigs to apply to samples before scraping
     ##
     relabelings: []

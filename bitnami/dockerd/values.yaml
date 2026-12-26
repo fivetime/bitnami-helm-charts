@@ -4,7 +4,7 @@
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
-## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
 ##
 
 ## @param global.imageRegistry Global Docker image registry
@@ -17,6 +17,12 @@ global:
   ##   - myRegistryKeySecretName
   ##
   imagePullSecrets: []
+  ## Security parameters
+  ##
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    ##
+    allowInsecureImages: false
   ## Compatibility adaptations for Kubernetes platforms
   ##
   compatibility:
@@ -77,7 +83,7 @@ diagnosticMode:
 ## Label the nodes you want and select on that label, e.g.
 ##
 ##   kubectl label node worker-1 docker.io/daemon=true
-##   --set nodeSelector."docker\.io/daemon"=true
+##   --set-string nodeSelector."docker\.io/daemon"=true
 ##
 ## @param nodeSelector Node labels for pod assignment. Empty targets every schedulable node
 ##
@@ -85,12 +91,15 @@ nodeSelector: {}
 ## @param tolerations Tolerations for pod assignment
 ##
 tolerations: []
-## @param affinity Affinity for pod assignment. Overrides nodeSelector when both are set
+## @param affinity Affinity for pod assignment. When nodeSelector is set too, a node has to satisfy both
 ##
 affinity: {}
 ## @param priorityClassName Priority class name. `system-node-critical` is defensible here: workloads on the node may depend on this socket existing
 ##
 priorityClassName: ""
+## @param schedulerName Name of the k8s scheduler (other than default)
+##
+schedulerName: ""
 
 ## @section Docker daemon parameters
 ##
@@ -156,9 +165,9 @@ containerd:
 ## two disagree about that path, containerd cannot find the rootfs and every `docker run`
 ## fails with an error that says nothing about mount paths.
 ##
-## @param dataRoot Node directory for Docker's data (images, layers, volumes, build cache)
+## @param hostDataDir Node directory for Docker's data (images, layers, volumes, build cache)
 ##
-dataRoot: /var/lib/docker
+hostDataDir: /var/lib/docker
 ## Where the API socket is published on the node.
 ##
 ## It must live under `hostRunDir`, because that mount is how the socket reaches the node at
@@ -169,9 +178,9 @@ dataRoot: /var/lib/docker
 ## *inside the container image*: if it does not, the daemon creates its socket in the
 ## container's own /var/run, nothing appears on the node, and the pod still reports Ready.
 ##
-## @param dockerSocket Node path for the Docker API socket. Must be under `hostRunDir`
+## @param hostDockerSocket Node path for the Docker API socket. Must be under `hostRunDir`
 ##
-dockerSocket: /run/docker.sock
+hostDockerSocket: /run/docker.sock
 ## Group that owns the API socket on the node.
 ##
 ## Leave it empty and the socket is root-owned, mode 0660 - only root on the node can use
@@ -208,8 +217,8 @@ hostRunDir: /run
 ## on any distribution whatever its libc. They are refreshed on every pod start, which is what
 ## keeps the client in step with the daemon across chart upgrades.
 ##
-## This is the one thing the chart leaves on the node: `helm uninstall` removes the DaemonSet
-## and the socket, but not the copied binaries. Remove them by hand if that matters.
+## `helm uninstall` removes the DaemonSet and the socket, but not the copied binaries. Remove
+## them by hand if that matters.
 ##
 ## @param hostCli.enabled Copy the Docker client out of the daemon image onto the node
 ## @param hostCli.binDir Node directory to place the `docker` binary in. It must be on the node's PATH; use /opt/bin on Flatcar and other images whose /usr is read-only
@@ -236,7 +245,7 @@ hostCli:
     compose: false
     dir: /usr/local/libexec/docker/cli-plugins
 
-## @section Init binary on the node
+## Installing docker-init on the node.
 ##
 ## `docker run --init` has the runtime mount `docker-init` into the container from the path
 ## the daemon resolves it to - inside this image, /usr/local/bin/docker-init. The daemon
@@ -253,6 +262,25 @@ hostCli:
 ##
 hostInit:
   enabled: false
+## Settings shared by the init containers of the chart: the ones that copy the binaries above to
+## the node, and the one that issues the certificate of the remote API. They run as root because
+## they write to directories of the node.
+##
+## @param defaultInitContainers.resourcesPreset Set init containers' resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if defaultInitContainers.resources is set
+## @param defaultInitContainers.resources Set init containers' requests and limits for different resources like CPU or memory
+## @param defaultInitContainers.containerSecurityContext.enabled Enabled init containers' Security Context
+## @param defaultInitContainers.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in init containers
+## @param defaultInitContainers.containerSecurityContext.runAsUser Set init containers' Security Context runAsUser
+## @param defaultInitContainers.containerSecurityContext.runAsNonRoot Set init containers' Security Context runAsNonRoot
+##
+defaultInitContainers:
+  resourcesPreset: "nano"
+  resources: {}
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 0
+    runAsNonRoot: false
 ## Host networking, on by default and load-bearing.
 ##
 ## dockerd programs iptables/NAT, creates the docker0 bridge and publishes container ports. In
@@ -276,6 +304,15 @@ hostInit:
 hostNetwork: true
 hostPID: true
 dnsPolicy: ClusterFirstWithHostNet
+## Ports of the daemon. With `hostNetwork` they are ports of every targeted node, and each is
+## only opened when its feature is enabled.
+##
+## @param containerPorts.api Port for the Docker API over TCP, when `tcp.enabled` is true. 2376 is Docker's conventional TLS port, 2375 its plaintext one
+## @param containerPorts.metrics Port for the metrics endpoint, when `metrics.enabled` is true
+##
+containerPorts:
+  api: 2376
+  metrics: 9323
 ## Node directories where legacy plugins are registered.
 ##
 ## Docker discovers libnetwork and volume plugins by reading /etc/docker/plugins and
@@ -360,12 +397,12 @@ daemonConfig:
   ## with it off.
   ##
   userland-proxy: false
-  ## Leave the graph on Docker's own overlay2 driver under `dataRoot`.
+  ## Leave the graph on Docker's own overlay2 driver under `hostDataDir`.
   ##
   ## Turning it on would move images into containerd's snapshotter and content store - still
   ## in the `moby` namespace, so the kubelet still would not see them - and would move where
-  ## layers physically live from `dataRoot` to containerd's root. Read the storage notes in
-  ## the README before changing it: `dataRoot` would stop being where the data is.
+  ## layers physically live from `hostDataDir` to containerd's root. Read the storage notes in
+  ## the README before changing it: `hostDataDir` would stop being where the data is.
   ##
   features:
     containerd-snapshotter: false
@@ -391,10 +428,10 @@ daemonConfig:
 ## @param existingConfigmap Name of an existing ConfigMap holding daemon.json. Mutually exclusive with `daemonConfig`
 ##
 existingConfigmap: ""
-## @param extraArgs Extra flags appended to the `dockerd` command line
+## @param extraArgs Extra flags appended to the `dockerd` command line. A setting must not be here and in `daemonConfig` at the same time
 ## E.g.
 ## extraArgs:
-##   - --live-restore
+##   - --log-level=warn
 ##
 extraArgs: []
 ## @param command Override default container command. Skips the image entrypoint, and with it the iptables detection and docker-init injection it performs
@@ -432,12 +469,10 @@ extraEnvVarsSecret: ""
 ## a future release.
 ##
 ## @param tcp.enabled Open a TCP listener for the Docker API on each node
-## @param tcp.port Port for the listener. 2376 is Docker's conventional TLS port, 2375 its plaintext one
 ## @param tcp.bindAddress Address to bind. Empty binds the node's own IP (status.hostIP)
 ##
 tcp:
   enabled: false
-  port: 2376
   bindAddress: ""
   ## Mutual TLS for the listener: clients must present a certificate signed by the same CA.
   ##
@@ -481,28 +516,29 @@ tcp:
 ## and containers.
 ##
 ## @param metrics.enabled Serve Prometheus metrics from the daemon
-## @param metrics.port Port for the metrics endpoint. Occupies this port on the node
 ## @param metrics.bindAddress Address the metrics endpoint binds to. 127.0.0.1 keeps it node-local, and unreachable by a Prometheus running elsewhere
 ##
 metrics:
   enabled: false
-  port: 9323
   bindAddress: 0.0.0.0
-  ## Headless service fronting the metrics port.
+  ## Headless service fronting the metrics port. It is always headless: every endpoint is a node
+  ## address, and a cluster IP would balance the scrapes across nodes.
   ##
   ## @param metrics.service.enabled Create a headless Service for the metrics endpoint
-  ## @param metrics.service.type Metrics service type
+  ## @param metrics.service.ports.metrics Metrics service port. Clients of a headless service connect to the pods, so keep it equal to `containerPorts.metrics` unless they resolve the port by its name
   ## @param metrics.service.annotations Additional custom annotations for the metrics service
   ##
   service:
     enabled: true
-    type: ClusterIP
+    ports:
+      metrics: 9323
     annotations: {}
   ## Prometheus Operator ServiceMonitor.
   ##
   ## @param metrics.serviceMonitor.enabled Create a ServiceMonitor for the Prometheus Operator
   ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor. Defaults to the release namespace
   ## @param metrics.serviceMonitor.labels Extra labels for the ServiceMonitor, usually what your Prometheus selects on
+  ## @param metrics.serviceMonitor.selector Prometheus instance selector labels, added to the labels that select the metrics service
   ## @param metrics.serviceMonitor.jobLabel Service label to use as the job name
   ## @param metrics.serviceMonitor.honorLabels Keep the target's labels when they collide with the server's
   ## @param metrics.serviceMonitor.interval Scrape interval. Prometheus' own default when empty
@@ -514,19 +550,33 @@ metrics:
     enabled: false
     namespace: ""
     labels: {}
+    selector: {}
     jobLabel: ""
     honorLabels: false
     interval: ""
     scrapeTimeout: ""
     relabelings: []
     metricRelabelings: []
+
 ## @section Garbage collector parameters
 ##
 
-## `drone-gc` runs alongside the daemon and, every `gc.interval`, sweeps the resources a build
-## leaves behind - exited containers, dangling images, unused volumes and networks. It then
-## evicts images until the cache is back under `gc.cache`, choosing what to drop by an LRFU
-## policy, so the base images your builds actually reuse are the last to go.
+## `drone-gc` runs alongside the daemon and, every `gc.interval`, removes the dangling images. It
+## then evicts unused images until the cache is back under `gc.cache`, choosing what to drop by
+## an LRFU policy, so the base images your builds actually reuse are the last to go. Images
+## created less than an hour ago are kept.
+##
+## Containers, networks and volumes are only removed when they carry the label
+## `io.drone.expires` with a Unix time in the past, which Drone sets on its own; a container is
+## then killed even if it is running. Everything else, exited containers included, is left alone.
+##
+## "Dangling" means untagged, and that includes images pulled by digest: they have no tag, so
+## every sweep removes the unused ones and they are pulled again on the next use. Disable the
+## collector where that is how images are used, e.g. on OpenStack Zun nodes, which reclaim
+## unused images themselves.
+##
+## The collector speaks Docker API 1.40 and does not negotiate. A daemon whose minimum API
+## version is newer rejects all its requests; `docker version` on the node tells.
 ##
 ## It matters more here than in a self-contained dind: the cache now lives on the node's own
 ## disk, next to the kubelet's, and a full disk there evicts pods that have nothing to do with
@@ -648,10 +698,16 @@ automountServiceAccountToken: false
 terminationGracePeriodSeconds: 120
 ## Pod-level security context
 ## @param podSecurityContext.enabled Enable pod security context
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
 ## @param podSecurityContext.fsGroup Group ID for the pod's volumes
 ##
 podSecurityContext:
   enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
   fsGroup: 0
 ## The daemon needs real privilege and there is no useful way around it: it programs iptables,
 ## mounts overlay filesystems and prepares the rootfs that the node's containerd then runs.
@@ -753,6 +809,8 @@ extraPodSpec: {}
 
 ## Vertical autoscaling. Horizontal makes no sense for a DaemonSet - the replica count is the
 ## number of matching nodes - but right-sizing the daemon from observed usage does.
+## Only the daemon is resized, not the garbage collector nor the sidecars.
+##
 ## @param autoscaling.vpa.enabled Enable VPA
 ## @param autoscaling.vpa.annotations Annotations for VPA resource
 ## @param autoscaling.vpa.controlledResources VPA List of resources that the vertical pod autoscaler can control. Defaults to cpu and memory
@@ -770,8 +828,8 @@ autoscaling:
       ## @param autoscaling.vpa.updatePolicy.updateMode Autoscaling update policy Specifies whether recommended updates are applied when a Pod is started and whether recommended updates are applied during the life of a Pod
       ## Possible values are "Off", "Initial", "Recreate", and "Auto".
       ##
-      ## `Auto` evicts the pod to resize it, which here means the node loses its Docker socket
-      ## and every container the daemon is running. `Off` or `Initial` is the safer choice.
+      ## `Auto` evicts the pod to resize it: the node has no Docker socket until the new pod is
+      ## ready, and running builds are cancelled. `Off` or `Initial` is the safer choice.
       ##
       updateMode: Auto
 ## Service Account

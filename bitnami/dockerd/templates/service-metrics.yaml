@@ -3,6 +3,8 @@ Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
+{{- /* Rendered before the DaemonSet, so the values are checked here too. */}}
+{{- include "dockerd.validateValues" . }}
 {{- if and .Values.metrics.enabled .Values.metrics.service.enabled }}
 apiVersion: v1
 kind: Service
@@ -12,16 +14,11 @@ metadata:
   labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
     app.kubernetes.io/component: metrics
   {{- if or .Values.metrics.service.annotations .Values.commonAnnotations }}
-  annotations:
-    {{- if .Values.metrics.service.annotations }}
-    {{- include "common.tplvalues.render" ( dict "value" .Values.metrics.service.annotations "context" $ ) | nindent 4 }}
-    {{- end }}
-    {{- if .Values.commonAnnotations }}
-    {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
-    {{- end }}
+  {{- $annotations := include "common.tplvalues.merge" ( dict "values" ( list .Values.metrics.service.annotations .Values.commonAnnotations ) "context" . ) }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" $annotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
-  type: {{ .Values.metrics.service.type }}
+  type: ClusterIP
   # Headless on purpose. The daemons run on the node's network, so every endpoint is a node
   # address; a cluster IP would load-balance scrapes across nodes and report one node's
   # numbers under all of their names.
@@ -30,7 +27,7 @@ spec:
   selector: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 4 }}
   ports:
     - name: metrics
-      port: {{ .Values.metrics.port }}
+      port: {{ .Values.metrics.service.ports.metrics }}
       targetPort: metrics
       protocol: TCP
 {{- end }}

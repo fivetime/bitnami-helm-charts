@@ -18,10 +18,12 @@ spec:
   resourcePolicy:
     containerPolicies:
     {{- /*
-    Only the daemon is under a policy. The collector is a fixed-cost poller whose usage says
-    nothing about the builds running next to it, so leaving it out keeps the recommender from
-    resizing the pod on its account.
+    Only the daemon is resized. The collector is a fixed-cost poller whose usage says nothing
+    about the builds running next to it. It has to be excluded explicitly: the autoscaler
+    applies its defaults to the containers that have no policy.
     */}}
+    - containerName: "*"
+      mode: "Off"
     - containerName: dockerd
       {{- with .Values.autoscaling.vpa.controlledResources }}
       controlledResources:
@@ -42,7 +44,7 @@ spec:
   {{- if .Values.autoscaling.vpa.updatePolicy }}
   updatePolicy:
     {{- with .Values.autoscaling.vpa.updatePolicy.updateMode }}
-    updateMode: {{ . }}
+    updateMode: {{ . | quote }}
     {{- end }}
   {{- end }}
 {{- end }}

@@ -7,16 +7,16 @@ A Docker daemon is now running on {{ if .Values.nodeSelector }}every node matchi
 It is a control plane only: it builds images and serves the Docker API, while the containerd
 already on the node starts the processes.
 
-    API socket on the node : {{ .Values.dockerSocket }}
+    API socket on the node : {{ .Values.hostDockerSocket }}
     containerd it drives   : {{ .Values.containerd.socket }} (namespace {{ .Values.containerd.namespace }})
-    data on the node       : {{ .Values.dataRoot }}
+    data on the node       : {{ .Values.hostDataDir }}
 
 ## Use it from the node
 
 {{- if .Values.hostCli.enabled }}
 
 The client was copied out of the daemon image onto the node, so there is nothing to install
-and nothing to configure - {{ .Values.dockerSocket }} is where every Docker client looks by
+and nothing to configure - {{ .Values.hostDockerSocket }} is where every Docker client looks by
 default. On the node:
 
     docker info
@@ -74,7 +74,7 @@ built locally will still try to pull it. Push it to a registry, or import it:
 
 ## Nothing is reclaiming disk
 
-The garbage collector is disabled and {{ .Values.dataRoot }} only grows. It sits on the node's
+The garbage collector is disabled and {{ .Values.hostDataDir }} only grows. It sits on the node's
 own disk, next to the kubelet's, so when it fills up the eviction manager starts killing pods
 that have nothing to do with Docker.
 {{- end }}
@@ -82,3 +82,5 @@ that have nothing to do with Docker.
 {{- include "common.warnings.rollingTag" .Values.image }}
 {{- include "common.warnings.rollingTag" .Values.gc.image }}
 {{- include "common.warnings.resources" (dict "sections" (list "" "gc") "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" (list .Values.image .Values.gc.image) "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" (list .Values.image .Values.gc.image) "context" $) }}

@@ -73,23 +73,23 @@ getting the second one, which is the part worth keeping.
 */}}
 {{- define "dockerd.args" -}}
 {{- if .Values.args -}}
-{{- toYaml .Values.args -}}
+{{- include "common.tplvalues.render" (dict "value" .Values.args "context" $) -}}
 {{- else -}}
 {{- $args := list "dockerd" -}}
-{{- $args = append $args (printf "--host=unix://%s" .Values.dockerSocket) -}}
+{{- $args = append $args (printf "--host=unix://%s" .Values.hostDockerSocket) -}}
 {{- $args = append $args (printf "--containerd=%s" .Values.containerd.socket) -}}
 {{- $args = append $args (printf "--containerd-namespace=%s" .Values.containerd.namespace) -}}
 {{- $args = append $args (printf "--containerd-plugins-namespace=%s" .Values.containerd.pluginNamespace) -}}
-{{- $args = append $args (printf "--data-root=%s" .Values.dataRoot) -}}
+{{- $args = append $args (printf "--data-root=%s" .Values.hostDataDir) -}}
 {{- /* Always passed, even when empty: the daemon's own default resolves `docker` inside the
      container image, where that group is GID 2375 and unrelated to the node's. */ -}}
 {{- $args = append $args (printf "--group=%v" .Values.dockerSocketGroup) -}}
 {{- if .Values.metrics.enabled -}}
-{{- $args = append $args (printf "--metrics-addr=%v:%v" .Values.metrics.bindAddress .Values.metrics.port) -}}
+{{- $args = append $args (printf "--metrics-addr=%v:%v" .Values.metrics.bindAddress .Values.containerPorts.metrics) -}}
 {{- end -}}
 {{- if .Values.tcp.enabled -}}
 {{- $bind := .Values.tcp.bindAddress | default "$(NODE_IP)" -}}
-{{- $args = append $args (printf "--host=tcp://%s:%v" $bind .Values.tcp.port) -}}
+{{- $args = append $args (printf "--host=tcp://%s:%v" $bind .Values.containerPorts.api) -}}
 {{- if .Values.tcp.tls.enabled -}}
 {{- $args = append $args "--tlsverify" -}}
 {{- $args = append $args "--tlscacert=/etc/docker/tls/ca.crt" -}}
@@ -111,18 +111,11 @@ getting the second one, which is the part worth keeping.
 {{- end -}}
 
 {{/*
-Directory part of the published socket path, so it can be created on the node.
-*/}}
-{{- define "dockerd.socketDir" -}}
-{{- .Values.dockerSocket | dir -}}
-{{- end -}}
-
-{{/*
 Environment shared by the daemon and anything that talks to it
 */}}
 {{- define "dockerd.clientEnv" -}}
 - name: DOCKER_HOST
-  value: {{ printf "unix://%s" .Values.dockerSocket | quote }}
+  value: {{ printf "unix://%s" .Values.hostDockerSocket | quote }}
 {{- end -}}
 
 {{- define "dockerd.envFrom" -}}
@@ -140,12 +133,34 @@ envFrom:
 {{- end -}}
 
 {{/*
+Security context and resources of the init containers of the chart
+*/}}
+{{- define "dockerd.initContainerSettings" -}}
+{{- with .Values.defaultInitContainers -}}
+{{- if .containerSecurityContext.enabled }}
+securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .containerSecurityContext "context" $) | nindent 2 }}
+{{- end }}
+{{- if .resources }}
+resources: {{- toYaml .resources | nindent 2 }}
+{{- else if ne .resourcesPreset "none" }}
+resources: {{- include "common.resources.preset" (dict "type" .resourcesPreset) | nindent 2 }}
+{{- end }}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Validate the values that cannot be defaulted or recovered from
 */}}
 {{- define "dockerd.validateValues" -}}
+{{- /* On its own and first: with the values of 1.x the other checks have parameters missing. */ -}}
+{{- $renamed := include "dockerd.validateValues.renamed" . -}}
+{{- if $renamed -}}
+{{- printf "\nVALUES VALIDATION:\n%s" $renamed | fail -}}
+{{- end -}}
 {{- $messages := list -}}
 {{- $messages = append $messages (include "dockerd.validateValues.containerdSocket" .) -}}
 {{- $messages = append $messages (include "dockerd.validateValues.daemonConfig" .) -}}
+{{- $messages = append $messages (include "dockerd.validateValues.extraArgs" .) -}}
 {{- $messages = append $messages (include "dockerd.validateValues.paths" .) -}}
 {{- $messages = append $messages (include "dockerd.validateValues.image" .) -}}
 {{- $messages = append $messages (include "dockerd.validateValues.tcp" .) -}}
@@ -153,6 +168,48 @@ Validate the values that cannot be defaulted or recovered from
 {{- $message := join "\n" $messages -}}
 {{- if $message -}}
 {{- printf "\nVALUES VALIDATION:\n%s" $message | fail -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Values renamed in 2.0.0. Ignoring them would be worse than failing: without dataRoot, for one,
+the daemon would start on the default directory, with none of the node's images or containers.
+*/}}
+{{- define "dockerd.validateValues.renamed" -}}
+{{- $renamed := list -}}
+{{- if hasKey .Values "dataRoot" -}}{{- $renamed = append $renamed "dataRoot -> hostDataDir" -}}{{- end -}}
+{{- if hasKey .Values "dockerSocket" -}}{{- $renamed = append $renamed "dockerSocket -> hostDockerSocket" -}}{{- end -}}
+{{- if hasKey .Values.tcp "port" -}}{{- $renamed = append $renamed "tcp.port -> containerPorts.api" -}}{{- end -}}
+{{- if hasKey .Values.metrics "port" -}}{{- $renamed = append $renamed "metrics.port -> containerPorts.metrics" -}}{{- end -}}
+{{- if $renamed -}}
+dockerd: these values were renamed in chart 2.0.0:
+
+      {{ join "\n      " $renamed }}
+
+    Move your settings to the new names. If you did not set them, `--reuse-values` brought in
+    the defaults of the previous version: pass your own values with `-f` instead.
+{{- end -}}
+{{- end -}}
+
+{{/*
+dockerd refuses to start when a setting is both a flag and a key of daemon.json. List settings
+have a singular flag and a plural key (--registry-mirror, registry-mirrors).
+*/}}
+{{- define "dockerd.validateValues.extraArgs" -}}
+{{- if and .Values.extraArgs (not .Values.args) (not .Values.existingConfigmap) (kindIs "map" .Values.daemonConfig) -}}
+{{- $found := list -}}
+{{- range .Values.extraArgs -}}
+{{- $flag := tpl (toString .) $ | trimPrefix "--" | splitList "=" | first | splitList " " | first -}}
+{{- if or (hasKey $.Values.daemonConfig $flag) (hasKey $.Values.daemonConfig (printf "%ss" $flag)) -}}
+{{- $found = append $found (printf "--%s" $flag) -}}
+{{- end -}}
+{{- end -}}
+{{- if $found -}}
+dockerd: extraArgs repeats settings of daemonConfig: {{ join ", " $found }}.
+
+    dockerd refuses to start when a setting is given both ways. Change it in daemonConfig, or
+    remove it from there with `null` (e.g. daemonConfig.live-restore: null).
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
@@ -202,7 +259,7 @@ dockerd: daemonConfig sets keys this chart already passes as flags: {{ join ", "
     anything more useful.
 
     Set these through their own values (containerd.socket, containerd.namespace,
-    containerd.pluginNamespace, dataRoot, dockerSocket) and keep daemonConfig for the rest.
+    containerd.pluginNamespace, hostDataDir, hostDockerSocket) and keep daemonConfig for the rest.
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -257,17 +314,18 @@ or the user's server certificate Secret mounted directly.
 {{- define "dockerd.checkTCP" -}}
 {{- if and .Values.tcp.enabled (not .Values.tcp.tls.enabled) }}
 
-⚠ WARNING: the Docker API is listening on TCP port {{ .Values.tcp.port }} without TLS.
+⚠ WARNING: the Docker API is listening on TCP port {{ .Values.containerPorts.api }} without TLS.
 
-    Anyone who can reach {{ .Values.tcp.bindAddress | default "the node's IP" }}:{{ .Values.tcp.port }} can start a privileged container,
+    Anyone who can reach {{ .Values.tcp.bindAddress | default "the node's IP" }}:{{ .Values.containerPorts.api }} can start a privileged container,
     which is root on every node this chart runs on - unauthenticated. Restrict the port to
     trusted hosts with a firewall, or turn on tcp.tls.enabled.
 {{- end -}}
 {{- end -}}
 
 {{- define "dockerd.validateValues.paths" -}}
-{{- if not (hasPrefix .Values.hostRunDir .Values.dockerSocket) -}}
-dockerd: dockerSocket ({{ .Values.dockerSocket }}) is not under hostRunDir ({{ .Values.hostRunDir }}).
+{{- $runDir := printf "%s/" (trimSuffix "/" .Values.hostRunDir) -}}
+{{- if not (hasPrefix $runDir .Values.hostDockerSocket) -}}
+dockerd: hostDockerSocket ({{ .Values.hostDockerSocket }}) is not under hostRunDir ({{ .Values.hostRunDir }}).
 
     The socket only reaches the node through that mount. Anywhere else and the daemon
     creates it inside the container, where nothing on the node can see it - and because the
@@ -276,7 +334,7 @@ dockerd: dockerSocket ({{ .Values.dockerSocket }}) is not under hostRunDir ({{ .
 
     Note that `/var/run/...` counts as outside `/run` here even though the node treats them
     as the same directory, because the path is resolved inside the container first.
-{{- else if not (hasPrefix .Values.hostRunDir .Values.containerd.socket) -}}
+{{- else if not (hasPrefix $runDir .Values.containerd.socket) -}}
 dockerd: containerd.socket ({{ .Values.containerd.socket }}) is not under hostRunDir ({{ .Values.hostRunDir }}).
 
     The containerd socket reaches the pod through the hostRunDir mount. If it lives
@@ -360,7 +418,7 @@ Warnings that do not justify refusing to render
     copies every layer in full instead of sharing them. Builds still work, then take
     minutes instead of seconds and fill the disk.
 
-    Either build an image that includes the tools, or put {{ .Values.dataRoot }} on a
+    Either build an image that includes the tools, or put {{ .Values.hostDataDir }} on a
     filesystem overlay2 supports - a zvol formatted xfs/ext4 gives you ZFS underneath while
     keeping overlay2 on top.
 {{- end -}}

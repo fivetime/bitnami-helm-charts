@@ -2,31 +2,35 @@
 
 # Docker daemon packaged by Broadcom
 
-Delivers the Docker daemon to selected nodes as a DaemonSet, instead of installing it on each of them.
+用 DaemonSet 向选定的节点提供 Docker 守护进程，不需要在每个节点上安装 Docker。
 
-The daemon is a **control plane only**: it builds images, manages the graph and serves the Docker API, while the containerd the kubelet already runs actually starts the processes. Its socket is published at the usual host path, so anything on the node that expects Docker finds it there.
+这里的 dockerd **只做控制面**：构建镜像、管理镜像层、提供 Docker API；真正启动容器的，是节点上 kubelet 已经在用的 containerd。它的 socket 发布在节点的常规路径上，节点上依赖 Docker 的程序可以直接使用。
+
+[Overview of Docker](https://hub.docker.com/_/docker)
 
 ## TL;DR
 
 ```console
 kubectl label node worker-1 docker.io/daemon=true
 helm install my-release oci://REGISTRY_NAME/REPOSITORY_NAME/dockerd \
-  --set nodeSelector."docker\.io/daemon"=true
+  --set-string nodeSelector."docker\.io/daemon"=true
 ```
 
-Then, on that node:
+然后在该节点上：
 
 ```console
 docker build -t myimage .
 ```
 
+> 注意：把 `REGISTRY_NAME` 和 `REPOSITORY_NAME` 换成 chart 所在仓库的地址和名字。
+
 ## Introduction
 
-Nodes run containerd; Docker is not installed and, since the dockershim was removed in Kubernetes 1.24, has no reason to be. But plenty of things still want the Docker API — CI jobs, `docker compose`, Testcontainers, tooling nobody is going to port. The usual answer is to install Docker on those nodes with a package manager and a systemd unit, which means configuration management, drift between nodes, and a second container runtime with its own containerd competing with the kubelet's.
+Kubernetes 1.24 移除 dockershim 之后，节点只运行 containerd，不再需要 Docker。但仍有不少东西依赖 Docker API：CI 任务、`docker compose`、Testcontainers 等。常见做法是用软件包和 systemd 在这些节点上安装 Docker，代价是要做配置管理、节点之间会产生差异，还多出一套自带 containerd 的容器运行时。
 
-This chart delivers the same thing as a DaemonSet and drops the second runtime:
+这个 chart 用 DaemonSet 提供同样的功能，并去掉第二套运行时：
 
-```
+```text
               ┌──────────────── node ────────────────┐
   kubelet ──► │  containerd (k8s.io ns) ──┐          │
               │                           ├─► runc   │
@@ -35,211 +39,220 @@ This chart delivers the same thing as a DaemonSet and drops the second runtime:
               └──────────────────────────────────────┘
 ```
 
-`dockerd --containerd=<addr>` is what makes it work, and it is Docker's own supported mode — moby's config field is documented as *"the address used to connect to containerd if we're not starting it ourselves"*. Docker's containers go into containerd's `moby` namespace and the kubelet's stay in `k8s.io`, so one containerd serves both without either seeing the other's containers.
+关键是 `dockerd --containerd=<addr>`，这是 Docker 官方支持的模式。Docker 的容器放在 containerd 的 `moby` 命名空间，kubelet 的放在 `k8s.io`，两者共用一个 containerd，但互相看不到对方的容器。
 
-What you get for that: one runtime per node instead of two, no Docker packages to install or upgrade, the version pinned in a values file rather than in a base image, and `helm upgrade` as the rollout mechanism.
+这样每个节点只有一套运行时，不用安装或升级 Docker 软件包，版本写在 values 里，用 `helm upgrade` 发布。
 
-### The client comes with it
+## Prerequisites
 
-Publishing the socket is only half of a node-level Docker install. A socket with no `docker` binary next to it is not usable from the node at all, and telling people to install docker-cli on every node would give back most of what the chart is for.
-
-So an init container copies the client out of the daemon image into `hostCli.binDir` on the node. It is the static build from Docker's own release tarball, so it runs on any distribution whatever its libc, and it is refreshed on every pod start, which keeps the client in step with the daemon across chart upgrades. It is the same move [multus-cni](https://github.com/bitnami/charts/tree/main/bitnami/multus-cni) makes to place its CNI binary.
-
-The `buildx` and `compose` plugins are available the same way but are **off by default**, one switch each — a node that hosts this daemon is generally somewhere builds are executed, not somewhere a person sits running `docker compose`. Turn on what you use:
-
-```console
---set hostCli.plugins.buildx=true --set hostCli.plugins.compose=true
-```
-
-Without buildx, `docker buildx ...` and multi-platform builds are unavailable; plain `docker build` still works through the client's own build path.
-
-Two things to know. `hostCli.binDir` defaults to `/usr/local/bin`, which is on the default PATH nearly everywhere but is read-only on Flatcar and similar images — use `/opt/bin` there. And this is the one thing the chart leaves on the node after `helm uninstall`; see [Uninstalling the Chart](#uninstalling-the-chart).
-
-Set `hostCli.enabled=false` if the nodes already have a client you would rather not overwrite.
-
-### `docker run --init`
-
-With `--init`, the daemon has the runtime mount `docker-init` into the container from the path it resolves the binary to — inside this image, `/usr/local/bin/docker-init`. But the daemon runs its containers through the node's containerd, so the runtime shim resolves that path on the node, where nothing is there: the container fails to start (`cannot stat /usr/local/bin/docker-init` with runc or crun, `Invalid path` with Kata, which shares the file into the guest from the node).
-
-`hostInit.enabled=true` adds an init container that copies the binary to the same path on the node. The path is fixed rather than configurable, because it has to be the one the daemon names; `hostCli.binDir` does not apply. It is Docker's static build of tini, refreshed on every pod start, and like the client it stays on the node after `helm uninstall`.
-
-### Plugins registered on the node
-
-Docker finds libnetwork and volume plugins by reading `/etc/docker/plugins` and `/usr/lib/docker/plugins` — on the machine the daemon runs on, which here is the container. Without help, anything registered on the node would be invisible: the daemon logs `Unable to locate plugin: <name>`, retries with backoff, and any network or volume using that driver fails.
-
-So `hostPluginDirs` mounts both of Docker's default spec directories by default, read-only, and a plugin registered the way it would be for a node-level Docker works with no configuration. This was found on an OpenStack Kuryr node, which registers under `/usr/lib/docker/plugins`. The directories are created on the node if they are missing, which keeps a node with no plugins from stalling the pod and lets a plugin installed later be found — discovery reads the directory when the plugin is first used. The plugins' sockets live under `/run/docker/plugins` and already reach the daemon through `hostRunDir`. Set `hostPluginDirs: []` to mount nothing, or add paths if a plugin registers somewhere non-standard.
-
-### Remote API over TCP
-
-Anything that reaches the daemon from off the node needs a TCP listener: a remote `docker -H`, CI runners, and OpenStack Zun, whose console, `attach`, `logs -f` and foreground `run` are relayed by zun-wsproxy dialing each compute node's Docker API directly. Without one those commands connect and then print nothing.
-
-`tcp.enabled` opens it on the node's own IP (never `0.0.0.0`, which on host network would also answer on docker0 and every other interface), with mutual TLS on by default: clients must present a certificate signed by the same CA. The certificate for each node comes from one of two places:
-
-- **`tcp.tls.existingCASecret`** — a Secret with `ca.crt` and `ca.key`. An init container issues the node its own server certificate at every pod start, with the node IP and node name as subject alternative names, so a node added later needs nothing reissued. The CA key is mounted only into that init container, never into the daemon.
-- **`tcp.tls.existingSecret`** — a Secret with `ca.crt`, `tls.crt` and `tls.key`, one certificate shared by all nodes. It must already list every targeted node's address as a SAN, because clients check it.
-
-```console
-kubectl create secret generic dockerd-tls-ca -n <namespace> --from-file=ca.crt --from-file=ca.key
-helm upgrade my-release oci://REGISTRY_NAME/REPOSITORY_NAME/dockerd \
-  --set tcp.enabled=true --set tcp.tls.existingCASecret=dockerd-tls-ca
-docker --tlsverify --tlscacert=ca.crt --tlscert=client.crt --tlskey=client.key -H tcp://<node-ip>:2376 info
-```
-
-Client certificates need `extendedKeyUsage=clientAuth` and must be signed by the same CA; issuing them is left to you. For Zun, set `[docker] ca_file`, `cert_file`, `key_file`, `api_insecure = false` and `docker_remote_api_port = 2376` for both zun-compute and zun-wsproxy: zun-compute then records `wss://` console URLs and zun-wsproxy connects with that client certificate.
-
-Plaintext is available with `tcp.tls.enabled=false` (the chart passes `--tls=false` and the install notes carry a warning), but think of the port as root on every node for anyone who can reach it. Docker treats it that way too: without `--tlsverify` or an explicit `--tls=false` it stalls startup for 15 seconds and announces this will become a hard failure.
-
-### Metrics
-
-`metrics.enabled` turns on the daemon's own Prometheus endpoint and creates a headless Service plus, optionally, a ServiceMonitor. What it reports is the engine's view — container and image counts, builder timings, health-check durations — and that is worth having here for a reason specific to this architecture: these containers live in containerd's `moby` namespace, so the kubelet and cAdvisor do not see them at all. Nothing else in the cluster is reporting on them.
-
-Every series carries a `node` label with the name of the node it came from — the label kube-state-metrics, the kubelet and cAdvisor use, so these metrics join theirs. The ServiceMonitor adds it itself; `metrics.serviceMonitor.relabelings` runs after it.
-
-The Service is headless on purpose. Every pod runs on the node's network, so each endpoint is a node address; a cluster IP would balance scrapes across nodes and file one node's numbers under all of their names.
-
-Note where the port lands. With `hostNetwork` there is no pod network to hide in, so `metrics.port` is a real port on every targeted node, unauthenticated, naming images and containers. `metrics.bindAddress` defaults to `0.0.0.0` because a Prometheus running elsewhere has to reach it; set it to `127.0.0.1` if you would rather scrape from something node-local.
-
-### Prerequisites
-
-- Kubernetes 1.23+ and Helm 3.8.0+
-- containerd on the target nodes, with its socket reachable at `containerd.socket`
-- Nodes labelled for the DaemonSet to select
-- A cluster that permits privileged containers
+- Kubernetes 1.23+
+- Helm 3.8.0+
+- 目标节点运行 containerd，socket 位于 `containerd.socket`
+- 集群允许运行特权容器
+- 使用 `metrics.serviceMonitor` 时需要 Prometheus Operator 的 CRD；使用 `autoscaling.vpa` 时需要 VPA 的 CRD
 
 ## Installing the Chart
 
 ```console
 helm install my-release oci://REGISTRY_NAME/REPOSITORY_NAME/dockerd \
-  --set nodeSelector."docker\.io/daemon"=true
+  --set-string nodeSelector."docker\.io/daemon"=true
 ```
-
-> Note: You need to substitute the placeholders `REGISTRY_NAME` and `REPOSITORY_NAME` with a reference to your Helm chart registry and repository.
 
 ## Uninstalling the Chart
 
 ```console
-helm delete my-release
+helm uninstall my-release
 ```
 
-The socket disappears from the node and anything using it breaks immediately. Some things are **not** removed, because they are outside Helm's knowledge: `dataRoot` on each node, so images and build cache survive an uninstall and a reinstall; the client binaries copied to `hostCli.binDir` and `hostCli.plugins.dir`, which are then a `docker` that points at a socket no longer there; and the plugin spec directories in `hostPluginDirs`, if the chart had to create them (they are left empty). Clean them up by hand if you mean to.
+节点上的 socket 会消失，使用它的程序立即不可用。下面这些**不会**被删除，需要时请手动清理：
+
+- `hostDataDir`：镜像和构建缓存会保留，重新安装后可以继续使用。
+- 复制到节点的程序：`hostCli.binDir` 下的 `docker`、`hostCli.plugins.dir` 下的插件，以及 `/usr/local/bin/docker-init`。
+- `hostPluginDirs` 中由 chart 创建的空目录。
 
 ## Configuration and installation details
 
-### Choose the nodes deliberately
+### Choosing the nodes
 
-An empty `nodeSelector` gives every schedulable node a privileged Docker daemon, and the chart says so at install time. A privileged container is root on the node it runs on, so this is a decision about which nodes you are willing to expose, not a convenience default. Label the ones that build images:
+`nodeSelector` 为空时，**每个可调度的节点**都会运行一个特权的 Docker 守护进程，安装时会有警告。特权容器等于节点的 root，请只给需要的节点打标签：
 
 ```console
 kubectl label node worker-1 worker-2 docker.io/daemon=true
 ```
 
-### The two paths that must line up
+同时设置 `nodeSelector` 和 `affinity` 时，节点必须两者都满足。
 
-Most of what can go wrong here is a path mismatch, and both failures are quiet.
+### Resource requests and limits
 
-**`dataRoot` must be the same absolute path inside the pod and on the node.** With an external containerd, dockerd prepares the container rootfs under this directory and hands containerd an absolute path to it. Containerd resolves that path in the *node's* filesystem. If the two disagree, `docker run` fails with an error that mentions neither mounts nor paths. The chart mounts it at the same path on both sides with `mountPropagation: Bidirectional`, so the overlay mounts dockerd makes are visible to containerd too; keep it that way.
+`resources` 限制的是 **dockerd 本身**，不包括它启动的容器：那些容器由节点的 containerd 启动，不计入这个 Pod。所以这里的限制拦不住构建任务耗尽节点资源。
 
-**`dockerSocket` must be under `hostRunDir`.** That mount is the only way the socket reaches the node. The default is `/run/docker.sock` rather than the more familiar `/var/run/docker.sock`, on purpose: on the node the two are the same file, because `/var/run` is a symlink to `/run`, so clients still find it where they expect — but writing it as `/var/run/...` in values would make the chart depend on that symlink existing *inside the container image*. If it does not, the daemon puts its socket in the container's own `/var/run`, nothing appears on the node, and the pod reports Ready the whole time. The chart refuses to render that configuration.
+默认使用 `resourcesPreset`，生产环境请设置 `resources`。chart 自带的初始化容器用 `defaultInitContainers` 统一设置。
 
-### Putting dataRoot on dedicated storage
+DaemonSet 的副本数等于匹配的节点数，所以不支持水平扩缩。`autoscaling.vpa` 只调整 dockerd 容器；`autoscaling.vpa.updatePolicy.updateMode` 默认是 `Auto`，会驱逐 Pod：期间节点上没有 Docker socket，正在进行的构建会被取消。建议改为 `Off` 或 `Initial`。
 
-The usual reason to move `dataRoot` is to keep image layers off the system disk. Do that by mounting the storage on the node at that path, not by handing the pod a PVC — see below for why a PVC cannot work here.
+### Docker client on the node
 
-ZFS is a good fit, with one trap. Put `dataRoot` on a ZFS **filesystem** and Docker's overlay2 driver fails its feature detection there; the daemon then walks its priority list (`overlay2, fuse-overlayfs, btrfs, zfs, vfs`), skips the `zfs` driver because the Alpine-based image ships no `zfs` command, and silently lands on `vfs` — which copies every layer in full instead of sharing them. Builds keep working and get dramatically slower and larger.
+只有 socket 没有客户端，节点上还是用不了 Docker。所以初始化容器会把镜像里的 `docker` 客户端复制到节点的 `hostCli.binDir`。它是官方的静态编译版本，不依赖节点的发行版；每次 Pod 启动都会更新，与 dockerd 版本保持一致。
 
-Use a **zvol** instead, so overlay2 sees xfs or ext4 while ZFS does the work underneath:
+- `hostCli.binDir` 默认是 `/usr/local/bin`。在 Flatcar 等系统上该目录只读，请改为 `/opt/bin`。
+- `buildx` 和 `compose` 插件默认不安装，按需打开：
+
+  ```console
+  --set hostCli.plugins.buildx=true --set hostCli.plugins.compose=true
+  ```
+
+  没有 buildx 时，`docker buildx` 和多平台构建不可用，普通的 `docker build` 不受影响。
+- 节点已有客户端、不想被覆盖时，设置 `hostCli.enabled=false`。
+
+### `docker run --init`
+
+使用 `--init` 时，运行时会到**节点**上找 `/usr/local/bin/docker-init`，而这个文件只存在于 dockerd 的镜像里，容器会启动失败：runc 和 crun 报 `/usr/local/bin/docker-init` 不存在，Kata 报 `Invalid path`。
+
+设置 `hostInit.enabled=true` 后，初始化容器会把它复制到节点的同一路径。这个路径由 dockerd 决定，不能修改，也不受 `hostCli.binDir` 影响。
+
+### Plugins registered on the node
+
+Docker 通过 `/etc/docker/plugins` 和 `/usr/lib/docker/plugins` 发现网络插件和卷插件。`hostPluginDirs` 默认把节点上的这两个目录只读挂载进容器，按常规方式在节点上注册的插件（例如 OpenStack Kuryr）不需要额外配置。
+
+目录不存在时会自动创建。插件注册在其他位置时，把路径加进列表；设为 `[]` 则不挂载。
+
+### Paths that must match
+
+下面两个路径出错时，现象都不明显：
+
+- **`hostDataDir` 在 Pod 内和节点上必须是同一个绝对路径。** dockerd 在这个目录下准备容器的根文件系统，再把绝对路径交给节点的 containerd，由后者在节点上解析。路径不一致时，`docker run` 会失败，而且报错不会提到挂载。chart 已按同一路径挂载，自定义时请保持。
+- **`hostDockerSocket` 必须在 `hostRunDir` 下面。** socket 只能通过这个挂载到达节点，否则 Pod 正常就绪，节点上却没有 socket。chart 会拒绝这种配置。默认值是 `/run/docker.sock`，在节点上与 `/var/run/docker.sock` 是同一个文件；不要写成 `/var/run/...`，因为镜像里不一定有这个软链接。
+
+### Dedicated storage for the data
+
+要把镜像层移出系统盘，请在节点上把存储挂载到 `hostDataDir`。
+
+使用 ZFS 时有一个陷阱：直接放在 ZFS 文件系统上，overlay2 无法使用，dockerd 会悄悄退回到 `vfs`，每一层都完整复制，又慢又占空间。请改用 **zvol**，在上面建 xfs 或 ext4：
 
 ```console
 zfs create -V 200G -o compression=lz4 -o volblocksize=16k tank/docker
 mkfs.xfs /dev/zvol/tank/docker
-# /etc/fstab, or a systemd mount unit
+# /etc/fstab
 /dev/zvol/tank/docker  /var/lib/docker  xfs  defaults,noatime  0 0
 ```
 
-You keep compression, quotas and `zfs snapshot tank/docker@before-upgrade`, and the chart needs no change at all.
+**不能使用 PVC**，与存储类型无关：
 
-### Why not a PersistentVolumeClaim
+- PVC 由 kubelet 挂载在 `/var/lib/kubelet/pods/...` 下，节点的 `hostDataDir` 里什么也没有，containerd 找不到根文件系统。
+- DaemonSet 没有 `volumeClaimTemplates`，一个 PVC 会被所有节点共用；多个 dockerd 写同一个目录会损坏数据。
 
-Two independent reasons, and neither depends on the storage backend — CSI, local-path, OpenEBS ZFS-LocalPV all fail the same way.
+### Images are not visible to the kubelet
 
-**The path would no longer resolve.** A PVC is staged by the kubelet under `/var/lib/kubelet/pods/<uid>/volumes/...` and bind-mounted into the container at `dataRoot`. The node keeps nothing at that path. Since dockerd hands the node's containerd an absolute rootfs path that containerd resolves in the *node's* mount namespace, every `docker run` fails. This is the same constraint as the section above, seen from the other side.
-
-**A DaemonSet cannot give each node its own claim.** There are no `volumeClaimTemplates` outside StatefulSets, so one PVC name in the pod template means one PVC for every node: `ReadWriteOnce` binds to a single node and leaves the rest Pending, and a `ReadWriteMany` volume would have several daemons writing one graph directory, which corrupts it. Generic ephemeral volumes do give a claim per pod, but they are deleted with the pod, which defeats the point of persisting a cache.
-
-A PVC therefore requires abandoning the external containerd — moving to a nested one, where every path resolves inside the pod, which is a different chart with a different purpose.
-
-### Images built here are not visible to the kubelet
-
-This is the flip side of the namespace separation that lets one containerd serve both. `docker build` writes into the `moby` namespace; Pods are started from images in `k8s.io`. A Pod referring to an image you just built on that node will still try to pull it, and fail if it exists nowhere else.
-
-Push to a registry, or move it across explicitly:
+`docker build` 的镜像在 `moby` 命名空间，Pod 使用的镜像在 `k8s.io`，所以 Pod 不能直接使用本地刚构建的镜像。请推送到镜像仓库，或者手动导入：
 
 ```console
 docker save myimage | ctr -n k8s.io images import -
 ```
 
-If your workflow is "build here, run as a Pod immediately", decide which of those two you are doing before you build a pipeline on top of it.
-
 ### daemon.json
 
-Anything that is not one of the flags this chart owns goes in `daemonConfig`, which is rendered into a ConfigMap and mounted at `/etc/docker/daemon.json`:
+chart 没有占用的 dockerd 设置都写在 `daemonConfig` 里，会渲染成 `/etc/docker/daemon.json`：
 
 ```yaml
 daemonConfig:
   insecure-registries:
-    - registry.internal:5000
+    - registry.example.com:5000
   registry-mirrors:
-    - https://mirror.internal
+    - https://mirror.example.com
   mtu: 1400
-  log-opts:
-    max-size: 100m
-    max-file: "3"
 ```
 
-dockerd refuses to start when a setting appears both as a flag and in that file, so the chart validates against the flags it passes (`containerd`, `containerd-namespace`, `containerd-plugins-namespace`, `data-root`, `group`, `hosts`) and tells you which key to move. Changing `daemonConfig` rolls the DaemonSet, because dockerd only reads the file at startup.
+- 同一个设置不能既是命令行参数又在这个文件里，否则 dockerd 拒绝启动。chart 会检查自己使用的参数（`containerd`、`containerd-namespace`、`containerd-plugins-namespace`、`data-root`、`group`、`hosts`，以及启用指标或 TCP 时的相关参数）和 `extraArgs`，有冲突时直接报错。
+- 修改 `daemonConfig` 会滚动重启 DaemonSet，因为 dockerd 只在启动时读取它。
+- 不要直接编辑 chart 创建的 ConfigMap：下一次 `helm upgrade` 会把它改回去，而且不会重启 dockerd，配置会在以后某次重启时悄悄变回原样。
 
-#### Managing daemon.json outside the release
+要在 release 之外管理这个文件，用 `existingConfigmap` 指定自己的 ConfigMap（需要有 `daemon.json` 键）。这时 `daemonConfig` 不再生效，chart 也不检查内容，每次修改后要自己重启：
 
-Editing the chart-owned ConfigMap by hand works exactly once. The next `helm upgrade` renders it back from `daemonConfig` without rolling anything — the `checksum/daemon-config` annotation is computed from the template, not from the live object, so it does not change — and the running daemons keep the edited config until something restarts them. They then revert silently, possibly weeks later.
+```console
+kubectl rollout restart daemonset/my-release-dockerd
+```
 
-If the file has to live outside the release, point `existingConfigmap` at a ConfigMap the chart does not own (it needs a `daemon.json` key). The chart then renders no ConfigMap of its own and mounts yours instead; `daemonConfig` is ignored. Two consequences, both called out in the install notes:
+### Host networking and PID namespace
 
-- **Nothing rolls automatically.** Helm cannot see inside a ConfigMap it does not render, so after each edit run `kubectl rollout restart daemonset/<release>-dockerd`.
-- **Nothing is validated.** The flag-collision check above only covers the rendered ConfigMap; with your own, a duplicated setting shows up as a daemon that refuses to start.
+`hostNetwork` 和 `hostPID` 默认开启，请不要关闭：
 
-### Host networking
+- 关闭 `hostNetwork` 后，`docker0`、NAT 和发布的端口都只存在于 Pod 内部，节点无法访问。
+- 关闭 `hostPID` 后，`docker build` 正常，但 `docker run` 全部失败，因为 dockerd 看不到由节点 containerd 启动的进程。
 
-On by default and load-bearing. dockerd creates `docker0`, programs NAT and publishes container ports; in a pod network namespace all of that happens inside the pod, so `docker run -p 80:80` binds a port nothing on the node can reach and containers are invisible to everything outside. The chart warns rather than refuses if you turn it off, because there are niche reasons to — but a daemon that starts and behaves nothing like the node-level Docker it replaces is worse than one that does not start.
+### Remote API over TCP
 
-### What sharing a containerd costs
+需要从节点外访问 Docker API 时（远程 `docker -H`、CI、OpenStack Zun），设置 `tcp.enabled=true`。监听地址默认是节点自己的 IP，端口是 `containerPorts.api`，并要求双向 TLS：客户端必须持有同一个 CA 签发的证书。
 
-Restarting containerd on a node now disrupts both the kubelet's pods and Docker's containers. `ctr -n moby` and `ctr -n k8s.io` are separate worlds for listing and debugging, but they are one process, one set of plugins, one config file, and one blast radius. `containerd.namespace` may not be set to `k8s.io`; the chart rejects it, because the two managers would then each garbage-collect containers the other believes it owns.
+服务端证书有两种来源，只能选一种：
+
+- **`tcp.tls.existingCASecret`**（推荐）：包含 `ca.crt` 和 `ca.key` 的 Secret。每次 Pod 启动时，初始化容器会为本节点签发证书，新增节点不需要重新签发。CA 私钥只挂载到这个初始化容器，dockerd 接触不到。
+- **`tcp.tls.existingSecret`**：包含 `ca.crt`、`tls.crt` 和 `tls.key` 的 Secret，所有节点共用一张证书，证书的 SAN 必须包含每个节点的地址。
+
+```console
+kubectl create secret generic dockerd-tls-ca --from-file=ca.crt --from-file=ca.key
+helm upgrade my-release oci://REGISTRY_NAME/REPOSITORY_NAME/dockerd -f my-values.yaml \
+  --set tcp.enabled=true --set tcp.tls.existingCASecret=dockerd-tls-ca
+docker --tlsverify --tlscacert=ca.crt --tlscert=client.crt --tlskey=client.key -H tcp://<node-ip>:2376 info
+```
+
+客户端证书需要自行签发，并带有 `extendedKeyUsage=clientAuth`。
+
+用于 Zun 时，zun-compute 和 zun-wsproxy 的 `[docker]` 段都要设置 `ca_file`、`cert_file`、`key_file`、`api_insecure = false` 和 `docker_remote_api_port = 2376`。
+
+`tcp.tls.enabled=false` 会使用明文。能连上这个端口的人就等于拥有所有节点的 root，请不要在不受信任的网络上使用。
+
+### Metrics
+
+`metrics.enabled=true` 会打开 dockerd 自带的 Prometheus 指标，并创建一个 headless Service；`metrics.serviceMonitor.enabled=true` 再创建 ServiceMonitor，并为每条指标加上 `node` 标签。
+
+这些指标反映 dockerd 自身的状态，例如容器和镜像数量、构建耗时，不包含每个容器的资源用量。
+
+使用主机网络时，`containerPorts.metrics` 会占用每个节点的端口，而且没有认证。不需要远程采集时，把 `metrics.bindAddress` 设为 `127.0.0.1`。
+
+### Garbage collector
+
+`gc` 默认开启，每隔 `gc.interval` 清理一次悬空镜像，再淘汰未使用的镜像，直到缓存小于 `gc.cache`。创建不到 1 小时的镜像会保留。请按节点的可用空间设置 `gc.cache`：磁盘写满时，kubelet 会驱逐与 Docker 无关的 Pod。
+
+使用前需要了解：
+
+- **按 digest 拉取的镜像没有标签，会被当作悬空镜像删除**，下次使用时要重新拉取。以这种方式使用镜像时（例如 OpenStack Zun），请设置 `gc.enabled=false`。
+- **退出的容器、未使用的网络和卷不会被清理**，请自己用 `docker container prune` 等命令处理。只有带 `io.drone.expires` 标签（Unix 时间，由 Drone 设置）并且已过期的才会删除，过期的容器即使还在运行也会被终止。
+- 它使用 Docker API 1.40，不会自动协商版本。dockerd 要求的最低 API 版本高于 1.40 时，它的所有请求都会被拒绝，缓存不再清理。默认的 Docker 29.8.2 最低版本正好是 1.40；更换 `image.tag` 后，请用 `docker version` 查看 "minimum version"。
+
+### Sharing containerd with the kubelet
+
+重启节点的 containerd，会同时影响 kubelet 的 Pod 和 Docker 的容器。`containerd.namespace` 不能设为 `k8s.io`，否则 kubelet 和 Docker 会互相清理对方的容器，chart 会拒绝这种配置。
 
 ### Security
 
-The daemon container is privileged, which is root on the node — and unlike the usual privileged pod, its API is deliberately reachable: anything on the node that can open `/run/docker.sock` can start a privileged container, and from there the node's block devices and a writable `/proc/sys` are one step away. That is the same exposure a node-level Docker install has; delivering it as a pod does not add to it, but it does not reduce it either.
+dockerd 是特权容器，等于节点的 root；能打开 `hostDockerSocket` 的用户也一样，因为可以通过它启动特权容器。这与直接在节点上安装 Docker 的风险相同。
 
-What that means in practice: the socket's file permissions are the access control. By default it is root-owned and mode 0660, so only root on the node can use `docker`. To admit a group, `dockerSocketGroup` must be that group's **numeric GID** — the daemon resolves a group *name* inside its own container, where the official `-dind` image has a `docker` group at GID 2375 that has nothing to do with the node's. Read the number off a node with `getent group docker`, and check the whole target set agrees on it, because Debian and Ubuntu assign these per machine. Whatever you admit, treat it the way you would treat membership of the `docker` group on that machine: the socket accepts requests to start privileged containers, so it is root on the node by another route. The pod itself has no Kubernetes API access — no RBAC objects, `automountServiceAccountToken: false` — so a compromised daemon does not become a cluster-wide problem on its own.
+- socket 默认只允许 root 使用。要开放给某个组，把 `dockerSocketGroup` 设为该组在节点上的**数字 GID**（用 `getent group docker` 查看）。不能写组名，因为 dockerd 会在自己的容器里解析它。各节点的 GID 可能不同，请先确认一致。
+- Pod 不访问 Kubernetes API，没有 RBAC 权限，也不挂载 ServiceAccount token。
+- 初始化容器会写入节点的 `hostCli.binDir` 和 `/usr/local/bin`。不需要时，关闭 `hostCli.enabled` 和 `hostInit.enabled`。
+- 集群限制特权容器时，请只为这个 chart 的 ServiceAccount 授权（OpenShift 上是 `privileged` SCC），不要放宽整个命名空间。
 
-The client install adds a second write path onto the node: `hostCli.binDir` is mounted read-write so the init container can place `docker` there, which means anything able to create pods with this chart's values can drop a binary into a directory on the node's PATH. It is not new exposure — the daemon container is already root on the node — but it is worth knowing about if `binDir` is somewhere shared. Set `hostCli.enabled=false` to remove that mount entirely.
+只需要构建镜像时，可以考虑不需要特权的 BuildKit rootless。
 
-If a privileged container is unacceptable on a node, that node should not get this chart. For image building specifically, BuildKit rootless needs no privilege at all.
+### Diagnostic mode
 
-### Resource requests and limits
+让 Pod 保持运行，但不启动 dockerd 和垃圾回收容器：
 
-The `resources` you set here bound the **daemon**, not the containers it starts — those are the node's containerd's children and are accounted outside this pod. So a limit here will not stop a build from eating the node; it only stops the daemon itself from misbehaving. Use `gc.cache` and node-level disk/eviction settings for the rest.
-
-`autoscaling.vpa` is available and horizontal autoscaling is not: for a DaemonSet the replica count is the number of matching nodes. Note that `updateMode: Auto` resizes by evicting the pod, which takes the node's Docker socket away with it — `Off` or `Initial` is the safer setting here.
+```console
+helm upgrade my-release oci://REGISTRY_NAME/REPOSITORY_NAME/dockerd -f my-values.yaml --set diagnosticMode.enabled=true
+kubectl exec -it ds/my-release-dockerd -c dockerd -- sh
+```
 
 ## Parameters
 
 ### Global parameters
 
-| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value  |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`   |
-| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`   |
-| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto` |
+| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`    |
+| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
+| `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
+| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
 
 ### Common parameters
 
@@ -262,53 +275,61 @@ The `resources` you set here bound the **daemon**, not the containers it starts 
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----- |
 | `nodeSelector`      | Node labels for pod assignment. Empty targets every schedulable node                                                     | `{}`  |
 | `tolerations`       | Tolerations for pod assignment                                                                                           | `[]`  |
-| `affinity`          | Affinity for pod assignment. Overrides nodeSelector when both are set                                                    | `{}`  |
+| `affinity`          | Affinity for pod assignment. When nodeSelector is set too, a node has to satisfy both                                    | `{}`  |
 | `priorityClassName` | Priority class name. `system-node-critical` is defensible here: workloads on the node may depend on this socket existing | `""`  |
+| `schedulerName`     | Name of the k8s scheduler (other than default)                                                                           | `""`  |
 
 ### Docker daemon parameters
 
-| Name                         | Description                                                                                                                                       | Value                                               |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `image.registry`             | Docker image registry                                                                                                                             | `REGISTRY_NAME`                                     |
-| `image.repository`           | Docker image repository                                                                                                                           | `REPOSITORY_NAME/docker`                            |
-| `image.tag`                  | Docker image tag. Any tag that ships dockerd; not `-cli` or `-dind-rootless`                                                                      | `29.8.2-dind`                                       |
-| `image.digest`               | Docker image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                            | `""`                                                |
-| `image.pullPolicy`           | Docker image pull policy                                                                                                                          | `IfNotPresent`                                      |
-| `image.pullSecrets`          | Docker image pull secrets                                                                                                                         | `[]`                                                |
-| `image.debug`                | Enable image debug mode. Passes `--debug` to dockerd                                                                                              | `false`                                             |
-| `containerd.socket`          | Path on the node to the containerd socket the daemon should drive                                                                                 | `/run/containerd/containerd.sock`                   |
-| `containerd.namespace`       | containerd namespace for Docker's containers. Keep it away from `k8s.io`, which is the kubelet's                                                  | `moby`                                              |
-| `containerd.pluginNamespace` | containerd namespace for Docker's plugins                                                                                                         | `plugins.moby`                                      |
-| `dataRoot`                   | Node directory for Docker's data (images, layers, volumes, build cache)                                                                           | `/var/lib/docker`                                   |
-| `dockerSocket`               | Node path for the Docker API socket. Must be under `hostRunDir`                                                                                   | `/run/docker.sock`                                  |
-| `dockerSocketGroup`          | Numeric GID to own the API socket. Empty leaves it root-only                                                                                      | `""`                                                |
-| `hostRunDir`                 | Node directory holding runtime sockets, mounted so that both the containerd socket above and the published Docker socket are shared with the node | `/run`                                              |
-| `hostCli.enabled`            | Copy the Docker client out of the daemon image onto the node                                                                                      | `true`                                              |
-| `hostCli.binDir`             | Node directory to place the `docker` binary in. It must be on the node's PATH; use /opt/bin on Flatcar and other images whose /usr is read-only   | `/usr/local/bin`                                    |
-| `hostCli.plugins.buildx`     | Install the buildx CLI plugin on the node                                                                                                         | `false`                                             |
-| `hostCli.plugins.compose`    | Install the compose CLI plugin on the node                                                                                                        | `false`                                             |
-| `hostCli.plugins.dir`        | Node directory for CLI plugins. The client searches this path regardless of where its own binary sits                                             | `/usr/local/libexec/docker/cli-plugins`             |
-| `hostInit.enabled`           | Copy docker-init out of the daemon image to the same path on the node, so that `docker run --init` works                                          | `false`                                             |
-| `hostNetwork`                | Run the daemon in the node's network namespace                                                                                                    | `true`                                              |
-| `hostPID`                    | Share the node's PID namespace. Required - the daemon resolves container PIDs that only exist there                                               | `true`                                              |
-| `dnsPolicy`                  | Pod DNS policy. ClusterFirstWithHostNet is required for name resolution to work on host network                                                   | `ClusterFirstWithHostNet`                           |
-| `hostPluginDirs`             | Node directories holding plugin specs, mounted read-only into the daemon. Defaults to Docker's own search paths                                   | `["/etc/docker/plugins","/usr/lib/docker/plugins"]` |
-| `daemonConfig`               | Contents of /etc/docker/daemon.json, as a map. The shipped default is in values.yaml, annotated setting by setting                                | `{...}`                                             |
-| `existingConfigmap`          | Name of an existing ConfigMap holding daemon.json. Mutually exclusive with `daemonConfig`                                                         | `""`                                                |
-| `extraArgs`                  | Extra flags appended to the `dockerd` command line                                                                                                | `[]`                                                |
-| `command`                    | Override default container command. Skips the image entrypoint, and with it the iptables detection and docker-init injection it performs          | `[]`                                                |
-| `args`                       | Override the whole dockerd argument list. Takes precedence over every flag this chart builds                                                      | `[]`                                                |
-| `lifecycleHooks`             | for the Docker container(s) to automate configuration before or after startup                                                                     | `{}`                                                |
-| `extraEnvVars`               | Array with extra environment variables to add to the Docker container                                                                             | `[]`                                                |
-| `extraEnvVarsCM`             | Name of existing ConfigMap containing extra env vars                                                                                              | `""`                                                |
-| `extraEnvVarsSecret`         | Name of existing Secret containing extra env vars                                                                                                 | `""`                                                |
+| Name                                                            | Description                                                                                                                                                                                         | Value                                               |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `image.registry`                                                | Docker image registry                                                                                                                                                                               | `REGISTRY_NAME`                                     |
+| `image.repository`                                              | Docker image repository                                                                                                                                                                             | `REPOSITORY_NAME/docker`                            |
+| `image.tag`                                                     | Docker image tag. Any tag that ships dockerd; not `-cli` or `-dind-rootless`                                                                                                                        | `29.8.2-dind`                                       |
+| `image.digest`                                                  | Docker image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                              | `""`                                                |
+| `image.pullPolicy`                                              | Docker image pull policy                                                                                                                                                                            | `IfNotPresent`                                      |
+| `image.pullSecrets`                                             | Docker image pull secrets                                                                                                                                                                           | `[]`                                                |
+| `image.debug`                                                   | Enable image debug mode. Passes `--debug` to dockerd                                                                                                                                                | `false`                                             |
+| `containerd.socket`                                             | Path on the node to the containerd socket the daemon should drive                                                                                                                                   | `/run/containerd/containerd.sock`                   |
+| `containerd.namespace`                                          | containerd namespace for Docker's containers. Keep it away from `k8s.io`, which is the kubelet's                                                                                                    | `moby`                                              |
+| `containerd.pluginNamespace`                                    | containerd namespace for Docker's plugins                                                                                                                                                           | `plugins.moby`                                      |
+| `hostDataDir`                                                   | Node directory for Docker's data (images, layers, volumes, build cache)                                                                                                                             | `/var/lib/docker`                                   |
+| `hostDockerSocket`                                              | Node path for the Docker API socket. Must be under `hostRunDir`                                                                                                                                     | `/run/docker.sock`                                  |
+| `dockerSocketGroup`                                             | Numeric GID to own the API socket. Empty leaves it root-only                                                                                                                                        | `""`                                                |
+| `hostRunDir`                                                    | Node directory holding runtime sockets, mounted so that both the containerd socket above and the published Docker socket are shared with the node                                                   | `/run`                                              |
+| `hostCli.enabled`                                               | Copy the Docker client out of the daemon image onto the node                                                                                                                                        | `true`                                              |
+| `hostCli.binDir`                                                | Node directory to place the `docker` binary in. It must be on the node's PATH; use /opt/bin on Flatcar and other images whose /usr is read-only                                                     | `/usr/local/bin`                                    |
+| `hostCli.plugins.buildx`                                        | Install the buildx CLI plugin on the node                                                                                                                                                           | `false`                                             |
+| `hostCli.plugins.compose`                                       | Install the compose CLI plugin on the node                                                                                                                                                          | `false`                                             |
+| `hostCli.plugins.dir`                                           | Node directory for CLI plugins. The client searches this path regardless of where its own binary sits                                                                                               | `/usr/local/libexec/docker/cli-plugins`             |
+| `hostInit.enabled`                                              | Copy docker-init out of the daemon image to the same path on the node, so that `docker run --init` works                                                                                            | `false`                                             |
+| `defaultInitContainers.resourcesPreset`                         | Set init containers' resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if defaultInitContainers.resources is set | `nano`                                              |
+| `defaultInitContainers.resources`                               | Set init containers' requests and limits for different resources like CPU or memory                                                                                                                 | `{}`                                                |
+| `defaultInitContainers.containerSecurityContext.enabled`        | Enabled init containers' Security Context                                                                                                                                                           | `true`                                              |
+| `defaultInitContainers.containerSecurityContext.seLinuxOptions` | Set SELinux options in init containers                                                                                                                                                              | `{}`                                                |
+| `defaultInitContainers.containerSecurityContext.runAsUser`      | Set init containers' Security Context runAsUser                                                                                                                                                     | `0`                                                 |
+| `defaultInitContainers.containerSecurityContext.runAsNonRoot`   | Set init containers' Security Context runAsNonRoot                                                                                                                                                  | `false`                                             |
+| `hostNetwork`                                                   | Run the daemon in the node's network namespace                                                                                                                                                      | `true`                                              |
+| `hostPID`                                                       | Share the node's PID namespace. Required - the daemon resolves container PIDs that only exist there                                                                                                 | `true`                                              |
+| `dnsPolicy`                                                     | Pod DNS policy. ClusterFirstWithHostNet is required for name resolution to work on host network                                                                                                     | `ClusterFirstWithHostNet`                           |
+| `containerPorts.api`                                            | Port for the Docker API over TCP, when `tcp.enabled` is true. 2376 is Docker's conventional TLS port, 2375 its plaintext one                                                                        | `2376`                                              |
+| `containerPorts.metrics`                                        | Port for the metrics endpoint, when `metrics.enabled` is true                                                                                                                                       | `9323`                                              |
+| `hostPluginDirs`                                                | Node directories holding plugin specs, mounted read-only into the daemon. Defaults to Docker's own search paths                                                                                     | `["/etc/docker/plugins","/usr/lib/docker/plugins"]` |
+| `daemonConfig`                                                  | Contents of /etc/docker/daemon.json, as a map. The shipped default is in values.yaml, annotated setting by setting                                                                                  | `{...}`                                             |
+| `existingConfigmap`                                             | Name of an existing ConfigMap holding daemon.json. Mutually exclusive with `daemonConfig`                                                                                                           | `""`                                                |
+| `extraArgs`                                                     | Extra flags appended to the `dockerd` command line. A setting must not be here and in `daemonConfig` at the same time                                                                               | `[]`                                                |
+| `command`                                                       | Override default container command. Skips the image entrypoint, and with it the iptables detection and docker-init injection it performs                                                            | `[]`                                                |
+| `args`                                                          | Override the whole dockerd argument list. Takes precedence over every flag this chart builds                                                                                                        | `[]`                                                |
+| `lifecycleHooks`                                                | for the Docker container(s) to automate configuration before or after startup                                                                                                                       | `{}`                                                |
+| `extraEnvVars`                                                  | Array with extra environment variables to add to the Docker container                                                                                                                               | `[]`                                                |
+| `extraEnvVarsCM`                                                | Name of existing ConfigMap containing extra env vars                                                                                                                                                | `""`                                                |
+| `extraEnvVarsSecret`                                            | Name of existing Secret containing extra env vars                                                                                                                                                   | `""`                                                |
 
 ### Remote API parameters
 
 | Name                       | Description                                                                                                                    | Value   |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------- |
 | `tcp.enabled`              | Open a TCP listener for the Docker API on each node                                                                            | `false` |
-| `tcp.port`                 | Port for the listener. 2376 is Docker's conventional TLS port, 2375 its plaintext one                                          | `2376`  |
 | `tcp.bindAddress`          | Address to bind. Empty binds the node's own IP (status.hostIP)                                                                 | `""`    |
 | `tcp.tls.enabled`          | Require mutual TLS on the listener                                                                                             | `true`  |
 | `tcp.tls.existingCASecret` | Secret with `ca.crt` and `ca.key`; each node's server certificate is issued from it at startup                                 | `""`    |
@@ -318,23 +339,23 @@ The `resources` you set here bound the **daemon**, not the containers it starts 
 
 ### Metrics parameters
 
-| Name                                       | Description                                                                                                             | Value       |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `metrics.enabled`                          | Serve Prometheus metrics from the daemon                                                                                | `false`     |
-| `metrics.port`                             | Port for the metrics endpoint. Occupies this port on the node                                                           | `9323`      |
-| `metrics.bindAddress`                      | Address the metrics endpoint binds to. 127.0.0.1 keeps it node-local, and unreachable by a Prometheus running elsewhere | `0.0.0.0`   |
-| `metrics.service.enabled`                  | Create a headless Service for the metrics endpoint                                                                      | `true`      |
-| `metrics.service.type`                     | Metrics service type                                                                                                    | `ClusterIP` |
-| `metrics.service.annotations`              | Additional custom annotations for the metrics service                                                                   | `{}`        |
-| `metrics.serviceMonitor.enabled`           | Create a ServiceMonitor for the Prometheus Operator                                                                     | `false`     |
-| `metrics.serviceMonitor.namespace`         | Namespace for the ServiceMonitor. Defaults to the release namespace                                                     | `""`        |
-| `metrics.serviceMonitor.labels`            | Extra labels for the ServiceMonitor, usually what your Prometheus selects on                                            | `{}`        |
-| `metrics.serviceMonitor.jobLabel`          | Service label to use as the job name                                                                                    | `""`        |
-| `metrics.serviceMonitor.honorLabels`       | Keep the target's labels when they collide with the server's                                                            | `false`     |
-| `metrics.serviceMonitor.interval`          | Scrape interval. Prometheus' own default when empty                                                                     | `""`        |
-| `metrics.serviceMonitor.scrapeTimeout`     | Scrape timeout. Prometheus' own default when empty                                                                      | `""`        |
-| `metrics.serviceMonitor.relabelings`       | RelabelConfigs applied before scraping, after the chart's own rule that adds a `node` label                             | `[]`        |
-| `metrics.serviceMonitor.metricRelabelings` | MetricRelabelConfigs applied before ingestion                                                                           | `[]`        |
+| Name                                       | Description                                                                                                                                                    | Value     |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `metrics.enabled`                          | Serve Prometheus metrics from the daemon                                                                                                                       | `false`   |
+| `metrics.bindAddress`                      | Address the metrics endpoint binds to. 127.0.0.1 keeps it node-local, and unreachable by a Prometheus running elsewhere                                        | `0.0.0.0` |
+| `metrics.service.enabled`                  | Create a headless Service for the metrics endpoint                                                                                                             | `true`    |
+| `metrics.service.ports.metrics`            | Metrics service port. Clients of a headless service connect to the pods, so keep it equal to `containerPorts.metrics` unless they resolve the port by its name | `9323`    |
+| `metrics.service.annotations`              | Additional custom annotations for the metrics service                                                                                                          | `{}`      |
+| `metrics.serviceMonitor.enabled`           | Create a ServiceMonitor for the Prometheus Operator                                                                                                            | `false`   |
+| `metrics.serviceMonitor.namespace`         | Namespace for the ServiceMonitor. Defaults to the release namespace                                                                                            | `""`      |
+| `metrics.serviceMonitor.labels`            | Extra labels for the ServiceMonitor, usually what your Prometheus selects on                                                                                   | `{}`      |
+| `metrics.serviceMonitor.selector`          | Prometheus instance selector labels, added to the labels that select the metrics service                                                                       | `{}`      |
+| `metrics.serviceMonitor.jobLabel`          | Service label to use as the job name                                                                                                                           | `""`      |
+| `metrics.serviceMonitor.honorLabels`       | Keep the target's labels when they collide with the server's                                                                                                   | `false`   |
+| `metrics.serviceMonitor.interval`          | Scrape interval. Prometheus' own default when empty                                                                                                            | `""`      |
+| `metrics.serviceMonitor.scrapeTimeout`     | Scrape timeout. Prometheus' own default when empty                                                                                                             | `""`      |
+| `metrics.serviceMonitor.relabelings`       | RelabelConfigs applied before scraping, after the chart's own rule that adds a `node` label                                                                    | `[]`      |
+| `metrics.serviceMonitor.metricRelabelings` | MetricRelabelConfigs applied before ingestion                                                                                                                  | `[]`      |
 
 ### Garbage collector parameters
 
@@ -381,6 +402,9 @@ The `resources` you set here bound the **daemon**, not the containers it starts 
 | `automountServiceAccountToken`                      | Mount Service Account token in pod. Nothing in this chart calls the Kubernetes API                                                                                                                                | `false`         |
 | `terminationGracePeriodSeconds`                     | Grace period on SIGTERM. The daemon does not wait for running work, so this only bounds a hung shutdown                                                                                                           | `120`           |
 | `podSecurityContext.enabled`                        | Enable pod security context                                                                                                                                                                                       | `true`          |
+| `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                | `Always`        |
+| `podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                    | `[]`            |
+| `podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                       | `[]`            |
 | `podSecurityContext.fsGroup`                        | Group ID for the pod's volumes                                                                                                                                                                                    | `0`             |
 | `containerSecurityContext.enabled`                  | Enable container security context                                                                                                                                                                                 | `true`          |
 | `containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                  | `{}`            |
@@ -433,16 +457,15 @@ The `resources` you set here bound the **daemon**, not the containers it starts 
 | `serviceAccount.annotations`                  | Additional custom annotations for the ServiceAccount                                                                                                                   | `{}`    |
 | `serviceAccount.automountServiceAccountToken` | Allows auto mount of ServiceAccountToken on the serviceAccount created                                                                                                 | `false` |
 
-Specify each parameter using the `--set key=value[,key=value]` argument to `helm install`. For example,
+用 `--set key=value[,key=value]` 指定参数。标签的值必须是字符串，所以 `nodeSelector` 要用 `--set-string`：
 
 ```console
-helm install my-release \
-  --set nodeSelector."docker\.io/daemon"=true \
-  --set gc.cache=20gb \
-  oci://REGISTRY_NAME/REPOSITORY_NAME/dockerd
+helm install my-release oci://REGISTRY_NAME/REPOSITORY_NAME/dockerd \
+  --set-string nodeSelector."docker\.io/daemon"=true \
+  --set gc.cache=20gb
 ```
 
-Alternatively, a YAML file that specifies the values for the parameters can be provided while installing the chart. For example,
+也可以用 YAML 文件：
 
 ```console
 helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/dockerd
@@ -450,39 +473,57 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/docke
 
 ## Troubleshooting
 
-**Nodes that ran chart 1.4.2 or earlier have a `/sys/fs/cgroup/init` cgroup holding kernel threads.** The image's `dind` wrapper, which its entrypoint runs before the daemon, has a "cgroup v2: enable nesting" step that moves every process out of the root cgroup into a new `init` cgroup. It assumes `/sys/fs/cgroup` is the container's own; here the daemon shares the node's cgroup namespace, so the step rewrote the node's root cgroup instead (and filled the daemon log with `echo: write error: Invalid argument` for the threads it could not move). From 1.4.3 the chart replaces the wrapper with a copy that omits that step. Nothing depends on the leftover cgroup, but to remove it after upgrading, on each affected node:
+**`docker run` 全部失败，报 `bind-mount /proc/<pid>/ns/net -> /var/run/docker/netns/...: no such file or directory`**：`hostPID` 被关闭，请恢复为 `true`。
+
+**Pod 已就绪，但节点上的 `docker` 报 "cannot connect to the Docker daemon"**：socket 没有出现在节点上。检查 `hostRunDir` 是否是节点真正的运行时目录。
+
+**`docker run` 报根文件系统或路径错误**：`hostDataDir` 在 Pod 内和节点上的路径不一致。
+
+**dockerd 反复重启，报 "directives are specified both as a flag and in the configuration file"**：同一个设置既在命令行又在 `daemon.json` 里。使用 `existingConfigmap` 时，chart 不检查这种冲突。
+
+**`docker` 看不到 kubelet 拉取的镜像，或者反过来**：正常现象，两者使用不同的 containerd 命名空间。
+
+**启动日志里有 `Failed to find nft tool`**：`docker info` 显示 `firewall=iptables`（默认）时可以忽略。
+
+**升级时已发布的端口中断约 25 秒**：`userland-proxy` 被打开了。docker-proxy 随 Pod 退出，要等新 Pod 启动后才恢复。默认值 `false` 时，中断约 1 秒。
+
+**升级时构建被中断**：dockerd 退出时会取消正在进行的构建，延长 `terminationGracePeriodSeconds` 没有用。正在运行的容器不受影响，因为默认开启了 `live-restore`。请选择合适的时间升级，并让 `maxUnavailable` 保持为 1。
+
+**用过 1.4.2 或更早版本的节点上有 `/sys/fs/cgroup/init`**：旧版本镜像自带的 `dind` 脚本改动了节点的根 cgroup，1.4.3 起已修复。遗留的 cgroup 没有影响，要清理时在节点上执行：
 
 ```console
 for p in $(cat /sys/fs/cgroup/init/cgroup.procs); do echo "$p" > /sys/fs/cgroup/cgroup.procs; done
 rmdir /sys/fs/cgroup/init
 ```
 
-**`docker build` works but every `docker run` fails with `bind-mount /proc/<pid>/ns/net -> /var/run/docker/netns/...: no such file or directory`.** `hostPID` is off. The container's process was created by the node's containerd and lives in the node's PID namespace; the daemon cannot see that PID from a private one, and networking setup is where it notices. Set `hostPID=true` — it is required by this architecture, not a debugging aid.
+## Upgrading
 
-**The daemon logs `Failed to find nft tool` at startup.** Harmless when `docker info` reports `firewall=iptables`, which is the default: the message comes from the daemon clearing rules belonging to the *nftables* firewall backend it is not using, and the `-dind` image ships only `iptables`. If you deliberately run the nftables backend, that image is not enough.
+### To 2.0.0
 
-**Pods are Ready but `docker` on the node says "cannot connect to the Docker daemon".** The socket was created inside the container instead of on the node. Check that `dockerSocket` is under `hostRunDir` and that `hostRunDir` really is the node's runtime directory.
+以下参数改名，命名与其他 Bitnami chart 一致：
 
-**`docker run` fails with an error about the rootfs or an unknown path.** `dataRoot` is not mounted at the same absolute path on both sides, so containerd cannot resolve the rootfs dockerd prepared. It must be the same path in the pod as on the node.
+| 旧名字 | 新名字 |
+| --- | --- |
+| `dataRoot` | `hostDataDir` |
+| `dockerSocket` | `hostDockerSocket` |
+| `tcp.port` | `containerPorts.api` |
+| `metrics.port` | `containerPorts.metrics`，Service 端口是 `metrics.service.ports.metrics` |
 
-**The daemon crash-loops immediately with "directives are specified both as a flag and in the configuration file".** A key in `daemonConfig` collides with a flag. The chart validates the five it passes, so this means a key it does not know about — remove it from `daemonConfig` or from `extraArgs`.
+设置了旧名字时，升级会报错并列出对应的新名字，不会默默忽略。默认值都没有变。
 
-**`docker` cannot see images the kubelet pulled, or vice versa.** Working as intended: different containerd namespaces. See the section above.
+从 1.x 升级时不要使用 `--reuse-values`：它会带入旧版本的默认值，同样会报错。请用 `-f` 传入自己的 values 文件。
 
-**Published ports stop answering for ~25 seconds during a rollout.** `docker-proxy` is a child of the daemon, so here it lives in the pod and dies with it, while the DNAT rules it complements live in the node's network namespace and survive. The gap is the new pod starting and re-spawning the proxy. `daemonConfig.userland-proxy` is `false` by default for this reason, which takes the same measurement from 24.5s to 1s; if you turn it back on, expect the gap. The containers themselves keep running either way — that is `live-restore`.
+其他变化：
 
-**Builds are killed during an upgrade.** They will be: the daemon cancels in-flight builds on SIGTERM and a longer `terminationGracePeriodSeconds` does not change that — it only bounds how long a *hung* shutdown is tolerated. Containers that are already running do survive, because `live-restore` is on by default. If builds must not be interrupted, gate when the rollout happens rather than how long it waits, and keep `updateStrategy.rollingUpdate.maxUnavailable` at 1 so only one node is affected at a time.
+- 删除 `metrics.service.type`：这个 Service 一直是 headless，设为其他类型只会得到无效配置。
+- 修复只启用 `hostInit`、不启用 `hostCli` 时无法部署的问题。
+- VPA 不再调整垃圾回收和 sidecar 容器；`updateMode` 设为 `Off` 时不再被 API 拒绝。
+- `extraArgs` 与 `daemonConfig` 冲突，或者 `hostDockerSocket`、`containerd.socket` 不在 `hostRunDir` 下时，会直接报错。
+- 同一个注解或标签在通用设置和单独设置里都出现时，以单独设置为准。
+- 修复诊断模式下垃圾回收容器反复崩溃的问题。
+- 新增 `schedulerName`、`defaultInitContainers`、`metrics.serviceMonitor.selector`、`global.security.allowInsecureImages` 和更多 `podSecurityContext` 参数。
 
-**The pod will not start on a privileged-restricted cluster.** Bind its ServiceAccount to a policy that permits privileged containers (on OpenShift, the `privileged` SCC). Do not relax the namespace default instead.
-
-### Diagnostic mode
-
-To keep the pod running with the daemon stopped:
-
-```console
-helm upgrade my-release --set diagnosticMode.enabled=true oci://REGISTRY_NAME/REPOSITORY_NAME/dockerd
-kubectl exec -it ds/my-release-dockerd -c dockerd -- sh
-```
+升级会滚动重启 dockerd。正在运行的容器不受影响（`live-restore`），正在进行的构建会被取消。
 
 ## License
 

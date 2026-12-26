@@ -4262,6 +4262,45 @@ entries:
     version: 1.0.0
   juicefs-s3-gateway:
   - annotations:
+      images: |
+        - name: juicefs
+          image: ghcr.io/fivetime/juicefs:main
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 1.5.0
+    created: "2026-12-26T10:42:28.682271127Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: JuiceFS S3 Gateway serves a JuiceFS volume through an S3-compatible
+      API, with deduplication and storage tiers. It keeps the metadata in TiKV and
+      the data in Ceph RADOS.
+    digest: c8a124b72290b509fba309ce6dbf886147d5b36f9369f913b9ff020ee8ca0002
+    home: https://github.com/fivetime/juicefs
+    icon: https://s.juicefs.com/static/jfs/logo.svg
+    keywords:
+    - juicefs
+    - s3
+    - gateway
+    - object-storage
+    - tikv
+    - ceph
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: juicefs-s3-gateway
+    sources:
+    - https://github.com/fivetime/juicefs
+    - https://github.com/bitnami/charts/tree/main/bitnami/juicefs-s3-gateway
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/juicefs-s3-gateway-2.0.0/juicefs-s3-gateway-2.0.0.tgz
+    version: 2.0.0
+  - annotations:
       category: Storage
       licenses: Apache-2.0
     apiVersion: v2
@@ -9754,4 +9793,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-26T09:55:01.601843415Z"
+generated: "2026-12-26T10:42:28.68246138Z"

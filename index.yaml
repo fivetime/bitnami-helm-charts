@@ -697,6 +697,44 @@ entries:
     version: 12.3.13
   ceph-consumer:
   - annotations:
+      images: |
+        - name: ceph-consumer
+          image: ghcr.io/fivetime/ceph-consumer:alpine-latest
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 1.0.0
+    created: "2026-12-26T17:59:58.556697232Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Connects a Kubernetes cluster to the Ceph cluster that Rook manages
+      in another Kubernetes cluster, and keeps the monitor addresses, the CSI credentials
+      and the StorageClasses synchronized.
+    digest: dc2e9810fa035bb74f263fbe1b780e043ce55f8c5b0f9d7d7145e1f85bb4987a
+    home: https://rook.io
+    icon: https://rook.io/images/rook-logo.svg
+    keywords:
+    - ceph
+    - csi
+    - rook
+    - storage
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ceph-consumer
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/ceph-consumer
+    - https://github.com/rook/rook
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ceph-consumer-1.0.0/ceph-consumer-1.0.0.tgz
+    version: 1.0.0
+  - annotations:
       category: Storage
       licenses: Apache-2.0
     apiVersion: v2
@@ -9958,4 +9996,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-26T16:07:31.979478383Z"
+generated: "2026-12-26T17:59:58.556890352Z"

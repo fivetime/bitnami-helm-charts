@@ -1,51 +1,45 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
 CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-{{ include "juicefs-csi.validateValues" . }}
+{{- $namespace := include "common.names.namespace" . }}
 
-** The JuiceFS CSI Driver is installed (mountMode: {{ .Values.mountMode }}). **
+** Please be patient while the chart is being deployed **
 
-Driver name (referenced by StorageClasses / PVs): {{ include "juicefs-csi.driverName" . }}
+Watch the controller and the node plugins using the command:
 
-{{- if not .Values.defaultMountImage.ce }}
+    kubectl get statefulset,daemonset --namespace {{ $namespace }} --selector app.kubernetes.io/name={{ include "common.names.name" . }},app.kubernetes.io/instance={{ .Release.Name }}
+{{- if .Values.storageClasses }}
 
-NOTE: defaultMountImage.ce is empty, so mount pods use the driver's built-in
-default image. To use this fork's ceph + TiKV client for mounts, set:
-
-  defaultMountImage:
-    ce: ghcr.io/fivetime/juicefs:main
+StorageClasses that use the driver:
+{{ range .Values.storageClasses }}
+{{- if ne (toString .enabled) "false" }}
+    {{ .name }}
+{{- end }}
+{{- end }}
 {{- else }}
 
-Mount pods use image: {{ .Values.defaultMountImage.ce }}
+No StorageClass was created. Add one with `storageClasses`, or create it with the provisioner {{ .Values.driverName }}.
 {{- end }}
+{{- if eq .Values.mountMode "mountpod" }}
 
-{{- if not .Values.storageClasses }}
-
-No StorageClasses were created. Add entries under `storageClasses` with a
-ceph + TiKV backend, for example:
-
-  storageClasses:
-    - name: juicefs-sc
-      enabled: true
-      backend:
-        name: myjfs
-        metaurl: tikv://pd:2379/myjfs
-        storage: ceph
-        bucket: ceph://juicefs-nvme
-        accessKey: ceph
-        secretKey: client.juicefs
+The volumes are mounted by pods in the namespace {{ $namespace }}. Do not delete it, nor uninstall the chart, while volumes are in use.
 {{- else }}
 
-StorageClasses created:
-{{- range .Values.storageClasses }}
-{{- if .enabled }}
-  - {{ .name }} (backend storage: {{ .backend.storage | default "n/a" }})
+WARNING: The JuiceFS clients run inside the node plugin. The volumes of a node stop working whenever its node plugin restarts.
 {{- end }}
+{{- $images := list .Values.image .Values.csiProvisioner.image .Values.csiResizer.image .Values.csiSnapshotter.image .Values.nodeDriverRegistrar.image .Values.csiLivenessProbe.image }}
+{{- range $images }}
+{{- include "common.warnings.rollingTag" . }}
 {{- end }}
-{{- end }}
-
-IMPORTANT: This chart configures the CSI control plane (controller + node).
-Provisioning correctness (privileged host mounts, kubelet registration,
-mount propagation) can only be fully verified on a live cluster with the
-driver registered. Validate with a test PVC before production use.
+{{- include "common.warnings.rollingTag" .Values.mountPod.image }}
+{{- include "common.warnings.resources" (dict "sections" (list "controller" "node" "csiProvisioner" "csiResizer" "csiSnapshotter" "nodeDriverRegistrar" "csiLivenessProbe") "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" $images "context" $) }}
+{{- /* The images of the mount pods are not verified, they are meant to be customized */}}
+{{- include "common.errors.insecureImages" (dict "images" $images "context" $) }}
+{{- include "juicefs-csi-driver.validateValues" . }}

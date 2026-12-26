@@ -1,0 +1,66 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.controller.enabled .Values.controller.networkPolicy.enabled }}
+apiVersion: {{ include "common.capabilities.networkPolicy.apiVersion" . }}
+kind: NetworkPolicy
+metadata:
+  name: {{ include "juicefs-csi-driver.component.fullname" (dict "component" "controller" "context" .) }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: controller
+  {{- include "juicefs-csi-driver.annotations" (dict "annotations" dict "context" .) | nindent 2 }}
+spec:
+  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.controller.podLabels .Values.commonLabels) "context" .) }}
+  podSelector:
+    matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" .) | nindent 6 }}
+      app.kubernetes.io/component: controller
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    {{- if .Values.controller.networkPolicy.allowExternalEgress }}
+    - {}
+    {{- else }}
+    # Allow dns resolution
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Allow connections to the API server
+    - ports:
+        {{- range .Values.controller.networkPolicy.kubeAPIServerPorts }}
+        - port: {{ . }}
+        {{- end }}
+    {{- if .Values.controller.networkPolicy.extraEgress }}
+    {{- include "common.tplvalues.render" (dict "value" .Values.controller.networkPolicy.extraEgress "context" .) | nindent 4 }}
+    {{- end }}
+    {{- end }}
+  ingress:
+    # Allow inbound connections to the services of the controller
+    - ports:
+        - port: {{ .Values.controller.containerPorts.health }}
+        {{- if .Values.metrics.enabled }}
+        - port: {{ .Values.controller.containerPorts.metrics }}
+        {{- end }}
+      {{- if not .Values.controller.networkPolicy.allowExternal }}
+      from:
+        - podSelector:
+            matchLabels:
+              {{ include "common.names.fullname" . }}-client: "true"
+        {{- if .Values.controller.networkPolicy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.controller.networkPolicy.ingressNSMatchLabels "context" .) | nindent 14 }}
+          {{- if .Values.controller.networkPolicy.ingressNSPodMatchLabels }}
+          podSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.controller.networkPolicy.ingressNSPodMatchLabels "context" .) | nindent 14 }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- if .Values.controller.networkPolicy.extraIngress }}
+    {{- include "common.tplvalues.render" (dict "value" .Values.controller.networkPolicy.extraIngress "context" .) | nindent 4 }}
+    {{- end }}
+{{- end }}

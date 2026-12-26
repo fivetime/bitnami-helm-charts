@@ -3,20 +3,16 @@ Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- if .Values.globalConfig.enabled }}
-{{- if or .Values.globalConfig.manageByHelm .Release.IsInstall }}
+{{- if and .Values.globalConfig.enabled (or .Values.globalConfig.manageByHelm .Release.IsInstall) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ printf "%s-config" (include "common.names.fullname" .) }}
+  name: {{ include "juicefs-csi-driver.configMapName" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
     app.kubernetes.io/component: config
-  annotations:
-    helm.sh/resource-policy: keep
+  {{- include "juicefs-csi-driver.annotations" (dict "annotations" (dict "helm.sh/resource-policy" "keep") "context" .) | nindent 2 }}
 data:
   config.yaml: |-
-    {{- $val := omit .Values.globalConfig "enabled" "manageByHelm" }}
-    {{- toYaml $val | nindent 4 }}
-{{- end }}
+    {{- omit .Values.globalConfig "enabled" "manageByHelm" | toYaml | nindent 4 }}
 {{- end }}

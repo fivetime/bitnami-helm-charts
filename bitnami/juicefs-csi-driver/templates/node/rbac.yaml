@@ -1,0 +1,68 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.node.enabled .Values.node.rbac.create }}
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: ClusterRole
+metadata:
+  name: {{ include "common.names.fullname.namespace" . }}-node
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: node
+  {{- include "juicefs-csi-driver.annotations" (dict "annotations" dict "context" .) | nindent 2 }}
+# Mirrors deploy/k8s.yaml of the driver
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, create, update, delete, patch, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: ["*"]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, update, patch, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, create, update, delete, patch]
+  - apiGroups: [""]
+    resources: [persistentvolumes, persistentvolumeclaims]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, get]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, watch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list]
+  {{- if .Values.node.rbac.rules }}
+  {{- include "common.tplvalues.render" (dict "value" .Values.node.rbac.rules "context" .) | nindent 2 }}
+  {{- end }}
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "common.names.fullname.namespace" . }}-node
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: node
+  {{- include "juicefs-csi-driver.annotations" (dict "annotations" dict "context" .) | nindent 2 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "common.names.fullname.namespace" . }}-node
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "juicefs-csi-driver.node.serviceAccountName" . }}
+    namespace: {{ include "common.names.namespace" . | quote }}
+{{- end }}

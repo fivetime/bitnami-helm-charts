@@ -3,81 +3,56 @@ Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- $driverName := include "juicefs-csi.driverName" . }}
+{{- $keys := dict "name" "name" "metaurl" "metaurl" "storage" "storage" "bucket" "bucket" "accessKey" "access-key" "secretKey" "secret-key" "token" "token" "envs" "envs" "configs" "configs" "trashDays" "trash-days" "formatOptions" "format-options" }}
 {{- $namespace := include "common.names.namespace" . }}
 {{- range $sc := .Values.storageClasses }}
-{{- if $sc.enabled }}
-{{- if not $sc.existingSecret }}
+{{- if ne (toString $sc.enabled) "false" }}
+{{- $secretName := printf "%s-secret" $sc.name }}
+{{- if $sc.existingSecret }}
+{{- $secretName = tpl $sc.existingSecret $ }}
+{{- else }}
+---
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ $sc.name }}-secret
+  name: {{ $secretName }}
   namespace: {{ $namespace | quote }}
   labels: {{- include "common.labels.standard" (dict "customLabels" $.Values.commonLabels "context" $) | nindent 4 }}
+  {{- include "juicefs-csi-driver.annotations" (dict "annotations" dict "context" $) | nindent 2 }}
 type: Opaque
 data:
-  {{- with $sc.backend }}
-  name: {{ .name | b64enc | quote }}
-  {{- if .metaurl }}
-  metaurl: {{ .metaurl | b64enc | quote }}
-  {{- end }}
-  {{- if .storage }}
-  storage: {{ .storage | b64enc | quote }}
-  {{- end }}
-  {{- if .bucket }}
-  bucket: {{ .bucket | b64enc | quote }}
-  {{- end }}
-  {{- if .accessKey }}
-  access-key: {{ .accessKey | b64enc | quote }}
-  {{- end }}
-  {{- if .secretKey }}
-  secret-key: {{ .secretKey | b64enc | quote }}
-  {{- end }}
-  {{- if .token }}
-  token: {{ .token | b64enc | quote }}
-  {{- end }}
-  {{- if .envs }}
-  envs: {{ .envs | b64enc | quote }}
-  {{- end }}
-  {{- if .configs }}
-  configs: {{ .configs | b64enc | quote }}
-  {{- end }}
-  {{- if .trashDays }}
-  trash-days: {{ .trashDays | b64enc | quote }}
-  {{- end }}
-  {{- if .formatOptions }}
-  format-options: {{ .formatOptions | b64enc | quote }}
+  {{- range $key, $value := $sc.backend }}
+  {{- /* Numbers and 0 are valid values, and the maps are stored as JSON */}}
+  {{- if not (or (kindIs "invalid" $value) (has (toString $value) (list "" "map[]"))) }}
+  {{ required (printf "storageClasses: unknown option of the backend: %s" $key) (get $keys $key) }}: {{ ternary (toJson $value) (toString $value) (kindIs "map" $value) | b64enc | quote }}
   {{- end }}
   {{- end }}
----
 {{- end }}
-{{- $secretName := ternary (tpl ($sc.existingSecret | default "") $) (printf "%s-secret" $sc.name) (not (empty $sc.existingSecret)) }}
+---
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: {{ $sc.name }}
-  labels: {{- include "common.labels.standard" (dict "customLabels" $.Values.commonLabels "context" $) | nindent 4 }}
-  {{- if $sc.annotations }}
-  annotations: {{- include "common.tplvalues.render" (dict "value" $sc.annotations "context" $) | nindent 4 }}
-  {{- end }}
-provisioner: {{ $driverName }}
-reclaimPolicy: {{ $sc.reclaimPolicy | default "Delete" }}
-allowVolumeExpansion: {{ $sc.allowVolumeExpansion | default true }}
-volumeBindingMode: {{ $sc.volumeBindingMode | default "Immediate" }}
+  {{- $labels := include "common.tplvalues.merge" (dict "values" (list (default dict $sc.labels) $.Values.commonLabels) "context" $) }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" $labels "context" $) | nindent 4 }}
+  {{- include "juicefs-csi-driver.annotations" (dict "annotations" $sc.annotations "context" $) | nindent 2 }}
+provisioner: {{ $.Values.driverName }}
+reclaimPolicy: {{ default "Delete" $sc.reclaimPolicy }}
+volumeBindingMode: {{ default "Immediate" $sc.volumeBindingMode }}
+allowVolumeExpansion: {{ ne (toString $sc.allowVolumeExpansion) "false" }}
+{{- if $sc.mountOptions }}
+mountOptions: {{- include "common.tplvalues.render" (dict "value" $sc.mountOptions "context" $) | nindent 2 }}
+{{- end }}
 parameters:
-  csi.storage.k8s.io/provisioner-secret-name: {{ $secretName }}
-  csi.storage.k8s.io/provisioner-secret-namespace: {{ $namespace }}
-  csi.storage.k8s.io/node-publish-secret-name: {{ $secretName }}
-  csi.storage.k8s.io/node-publish-secret-namespace: {{ $namespace }}
+  {{- range $kind := list "provisioner" "controller-expand" "node-publish" }}
+  csi.storage.k8s.io/{{ $kind }}-secret-name: {{ $secretName | quote }}
+  csi.storage.k8s.io/{{ $kind }}-secret-namespace: {{ $namespace | quote }}
+  {{- end }}
   {{- if $sc.pathPattern }}
   pathPattern: {{ $sc.pathPattern | quote }}
   {{- end }}
-  {{- with $sc.parameters }}
-  {{- toYaml . | nindent 2 }}
+  {{- range $key, $value := $sc.parameters }}
+  {{ $key }}: {{ tpl (toString $value) $ | quote }}
   {{- end }}
-{{- if $sc.mountOptions }}
-mountOptions: {{- toYaml $sc.mountOptions | nindent 2 }}
-{{- end }}
----
 {{- end }}
 {{- end }}

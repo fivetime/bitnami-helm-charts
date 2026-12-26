@@ -1,0 +1,18 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.node.enabled (eq .Values.mountMode "mountpod") .Values.mountPod.priorityClass.create }}
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ include "juicefs-csi-driver.mountPod.priorityClassName" . }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: mount
+  {{- include "juicefs-csi-driver.annotations" (dict "annotations" dict "context" .) | nindent 2 }}
+value: {{ int .Values.mountPod.priorityClass.value }}
+preemptionPolicy: {{ .Values.mountPod.priorityClass.preemptionPolicy }}
+globalDefault: false
+description: Mount pods of the JuiceFS CSI driver
+{{- end }}

@@ -3,20 +3,18 @@ Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-apiVersion: {{ ternary "storage.k8s.io/v1" "storage.k8s.io/v1beta1" (semverCompare ">=1.18.0-0" (include "common.capabilities.kubeVersion" .)) }}
+apiVersion: storage.k8s.io/v1
 kind: CSIDriver
 metadata:
-  name: {{ include "juicefs-csi.driverName" . }}
+  name: {{ .Values.driverName }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
-  annotations:
-    {{- if not .Values.csidriver.disableHooks }}
-    helm.sh/hook: pre-install,pre-upgrade
-    helm.sh/hook-delete-policy: before-hook-creation
-    {{- end }}
-    helm.sh/resource-policy: keep
-    {{- if .Values.csidriver.annotations }}
-    {{- include "common.tplvalues.render" (dict "value" .Values.csidriver.annotations "context" .) | nindent 4 }}
-    {{- end }}
+  {{- /* Pods cannot use their volumes without this object, so that uninstalling the chart keeps it */}}
+  {{- $annotations := dict "helm.sh/resource-policy" "keep" }}
+  {{- if not .Values.csidriver.disableHooks }}
+  {{- $_ := set $annotations "helm.sh/hook" "pre-install,pre-upgrade" }}
+  {{- $_ := set $annotations "helm.sh/hook-delete-policy" "before-hook-creation" }}
+  {{- end }}
+  {{- include "juicefs-csi-driver.annotations" (dict "annotations" (merge $annotations .Values.csidriver.annotations) "context" .) | nindent 2 }}
 spec:
   attachRequired: false
   podInfoOnMount: true

@@ -1,0 +1,221 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.controller.enabled }}
+apiVersion: {{ include "common.capabilities.statefulset.apiVersion" . }}
+kind: StatefulSet
+metadata:
+  name: {{ include "juicefs-csi-driver.controller.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" .) | nindent 4 }}
+    app.kubernetes.io/component: controller
+  {{- include "juicefs-csi-driver.annotations" (dict "annotations" dict "context" .) | nindent 2 }}
+spec:
+  replicas: {{ .Values.controller.replicaCount }}
+  serviceName: {{ include "juicefs-csi-driver.component.fullname" (dict "component" "controller" "context" .) }}
+  podManagementPolicy: {{ .Values.controller.podManagementPolicy | quote }}
+  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.controller.podLabels .Values.commonLabels) "context" .) }}
+  selector:
+    matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" .) | nindent 6 }}
+      app.kubernetes.io/component: controller
+  {{- if .Values.controller.updateStrategy }}
+  updateStrategy: {{- toYaml .Values.controller.updateStrategy | nindent 4 }}
+  {{- end }}
+  template:
+    metadata:
+      labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" .) | nindent 8 }}
+        app.kubernetes.io/component: controller
+      {{- include "juicefs-csi-driver.annotations" (dict "annotations" .Values.controller.podAnnotations "context" .) | nindent 6 }}
+    spec:
+      {{- include "juicefs-csi-driver.controller.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "juicefs-csi-driver.controller.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.controller.automountServiceAccountToken }}
+      {{- if .Values.controller.dnsPolicy }}
+      dnsPolicy: {{ .Values.controller.dnsPolicy | quote }}
+      {{- end }}
+      {{- if .Values.controller.dnsConfig }}
+      dnsConfig: {{- include "common.tplvalues.render" (dict "value" .Values.controller.dnsConfig "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.hostAliases }}
+      hostAliases: {{- include "common.tplvalues.render" (dict "value" .Values.controller.hostAliases "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.runtimeClassName }}
+      runtimeClassName: {{ .Values.controller.runtimeClassName | quote }}
+      {{- end }}
+      {{- if .Values.controller.schedulerName }}
+      schedulerName: {{ .Values.controller.schedulerName | quote }}
+      {{- end }}
+      {{- if .Values.controller.affinity }}
+      affinity: {{- include "common.tplvalues.render" (dict "value" .Values.controller.affinity "context" .) | nindent 8 }}
+      {{- else }}
+      affinity:
+        podAffinity: {{- include "common.affinities.pods" (dict "type" .Values.controller.podAffinityPreset "component" "controller" "customLabels" $podLabels "context" .) | nindent 10 }}
+        podAntiAffinity: {{- include "common.affinities.pods" (dict "type" .Values.controller.podAntiAffinityPreset "component" "controller" "customLabels" $podLabels "context" .) | nindent 10 }}
+        nodeAffinity: {{- include "common.affinities.nodes" (dict "type" .Values.controller.nodeAffinityPreset.type "key" .Values.controller.nodeAffinityPreset.key "values" .Values.controller.nodeAffinityPreset.values) | nindent 10 }}
+      {{- end }}
+      {{- if .Values.controller.nodeSelector }}
+      nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.controller.nodeSelector "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.tolerations }}
+      tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.controller.tolerations "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.topologySpreadConstraints }}
+      topologySpreadConstraints: {{- include "common.tplvalues.render" (dict "value" .Values.controller.topologySpreadConstraints "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.priorityClassName }}
+      priorityClassName: {{ .Values.controller.priorityClassName | quote }}
+      {{- end }}
+      {{- if .Values.controller.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.controller.podSecurityContext "context" .) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ .Values.controller.terminationGracePeriodSeconds }}
+      {{- end }}
+      {{- if .Values.controller.initContainers }}
+      initContainers: {{- include "common.tplvalues.render" (dict "value" .Values.controller.initContainers "context" .) | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: juicefs-plugin
+          image: {{ include "juicefs-csi-driver.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          {{- if .Values.controller.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.controller.containerSecurityContext "context" .) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.controller.command }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.controller.command "context" .) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.controller.args }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.controller.args "context" .) | nindent 12 }}
+          {{- else if not .Values.controller.command }}
+          args:
+            {{- include "juicefs-csi-driver.commonArgs" . | nindent 12 }}
+            {{- if .Values.controller.debug }}
+            - --v=1
+            {{- end }}
+            {{- include "juicefs-csi-driver.controller.leaderElectionArgs" . | nindent 12 }}
+            {{- if and .Values.controller.provisioner (eq .Values.mountMode "mountpod") }}
+            - --provisioner=true
+            {{- end }}
+            - {{ printf "--cache-client-conf=%t" .Values.controller.cacheClientConf | quote }}
+            {{- if .Values.controller.extraArgs }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.controller.extraArgs "context" .) | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          env:
+            - name: CSI_ENDPOINT
+              value: unix:///csi/csi.sock
+            {{- include "juicefs-csi-driver.commonEnvVars" . | nindent 12 }}
+            - name: JUICEFS_CSI_WEB_PORT
+              value: {{ .Values.controller.containerPorts.metrics | quote }}
+            - name: PROVISION_WORKER_THREADS
+              value: {{ .Values.controller.provisionWorkerThreads | quote }}
+            # Used to get the settings of the node plugin while none of its pods exists
+            - name: JUICEFS_CSI_NODE_DS_NAME
+              value: {{ include "juicefs-csi-driver.node.fullname" . | quote }}
+            {{- if .Values.controller.extraEnvVars }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.controller.extraEnvVars "context" .) | nindent 12 }}
+            {{- end }}
+          {{- if or .Values.controller.extraEnvVarsCM .Values.controller.extraEnvVarsSecret }}
+          envFrom:
+            {{- if .Values.controller.extraEnvVarsCM }}
+            - configMapRef:
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.controller.extraEnvVarsCM "context" .) }}
+            {{- end }}
+            {{- if .Values.controller.extraEnvVarsSecret }}
+            - secretRef:
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.controller.extraEnvVarsSecret "context" .) }}
+            {{- end }}
+          {{- end }}
+          ports:
+            # Served by the container liveness-probe
+            - name: health
+              containerPort: {{ .Values.controller.containerPorts.health }}
+              protocol: TCP
+            - name: metrics
+              containerPort: {{ .Values.controller.containerPorts.metrics }}
+              protocol: TCP
+          {{- include "juicefs-csi-driver.probes" (dict "values" .Values.controller "context" $) | nindent 10 }}
+          {{- if .Values.controller.lifecycleHooks }}
+          lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.controller.lifecycleHooks "context" .) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.controller.resources }}
+          resources: {{- toYaml .Values.controller.resources | nindent 12 }}
+          {{- else if ne .Values.controller.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.controller.resourcesPreset) | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: plugin-dir
+              mountPath: /csi
+            {{- if eq .Values.mountMode "mountpod" }}
+            - name: jfs-dir
+              mountPath: /jfs
+              mountPropagation: Bidirectional
+            - name: jfs-root-dir
+              mountPath: /root/.juicefs
+              mountPropagation: Bidirectional
+            {{- end }}
+            {{- if .Values.globalConfig.enabled }}
+            - name: juicefs-config
+              mountPath: /etc/config
+            {{- end }}
+            {{- if .Values.controller.extraVolumeMounts }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.controller.extraVolumeMounts "context" .) | nindent 12 }}
+            {{- end }}
+        {{- if or (not .Values.controller.provisioner) (eq .Values.mountMode "process") }}
+        - name: csi-provisioner
+          {{- include "juicefs-csi-driver.sidecar" (dict "values" .Values.csiProvisioner "context" $) | nindent 10 }}
+          args:
+            - --csi-address=/csi/csi.sock
+            - --timeout=60s
+            {{- include "juicefs-csi-driver.controller.leaderElectionArgs" . | nindent 12 }}
+            {{- include "juicefs-csi-driver.sidecar.args" (dict "values" .Values.csiProvisioner "context" $) | nindent 12 }}
+        {{- end }}
+        - name: csi-resizer
+          {{- include "juicefs-csi-driver.sidecar" (dict "values" .Values.csiResizer "context" $) | nindent 10 }}
+          args:
+            - --csi-address=/csi/csi.sock
+            - --timeout=20s
+            {{- include "juicefs-csi-driver.controller.leaderElectionArgs" . | nindent 12 }}
+            {{- include "juicefs-csi-driver.sidecar.args" (dict "values" .Values.csiResizer "context" $) | nindent 12 }}
+        {{- if .Values.snapshot.enabled }}
+        - name: csi-snapshotter
+          {{- include "juicefs-csi-driver.sidecar" (dict "values" .Values.csiSnapshotter "context" $) | nindent 10 }}
+          args:
+            - --csi-address=/csi/csi.sock
+            - --timeout=60s
+            {{- include "juicefs-csi-driver.controller.leaderElectionArgs" . | nindent 12 }}
+            {{- include "juicefs-csi-driver.sidecar.args" (dict "values" .Values.csiSnapshotter "context" $) | nindent 12 }}
+        {{- end }}
+        - name: liveness-probe
+          {{- include "juicefs-csi-driver.sidecar" (dict "values" .Values.csiLivenessProbe "context" $) | nindent 10 }}
+          args:
+            - --csi-address=/csi/csi.sock
+            - {{ printf "--health-port=%d" (int .Values.controller.containerPorts.health) | quote }}
+            {{- include "juicefs-csi-driver.sidecar.args" (dict "values" .Values.csiLivenessProbe "context" $) | nindent 12 }}
+        {{- if .Values.controller.sidecars }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.controller.sidecars "context" .) | nindent 8 }}
+        {{- end }}
+      volumes:
+        - name: plugin-dir
+          emptyDir: {}
+        {{- if eq .Values.mountMode "mountpod" }}
+        - name: jfs-dir
+          hostPath:
+            path: {{ .Values.jfsMountDir }}
+            type: DirectoryOrCreate
+        - name: jfs-root-dir
+          hostPath:
+            path: {{ .Values.jfsConfigDir }}
+            type: DirectoryOrCreate
+        {{- end }}
+        {{- if .Values.globalConfig.enabled }}
+        - name: juicefs-config
+          configMap:
+            name: {{ include "juicefs-csi-driver.configMapName" . }}
+        {{- end }}
+        {{- if .Values.controller.extraVolumes }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.controller.extraVolumes "context" .) | nindent 8 }}
+        {{- end }}
+{{- end }}

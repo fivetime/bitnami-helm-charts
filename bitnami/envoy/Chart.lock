@@ -1,6 +1,6 @@
 dependencies:
 - name: common
-  repository: file://../common
-  version: 2.31.10
-digest: sha256:871e79183baeb836586402eb45b66d5667678f2e8bf2447854b98a75d9295b60
-generated: "2026-12-09T15:02:25.868166678Z"
+  repository: oci://registry-1.docker.io/bitnamicharts
+  version: 2.41.0
+digest: sha256:e2da801954977a9e55551b4a13fa5b67a95011e753cb6fb48ba3f8843ae18b91
+generated: "2026-12-27T00:02:55.063276166Z"

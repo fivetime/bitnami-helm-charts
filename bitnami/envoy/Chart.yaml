@@ -1,30 +1,38 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
 annotations:
-  category: Infrastructure
   images: |
     - name: envoy
-      image: docker.io/envoyproxy/envoy:distroless-v1.38.9
+      image: docker.io/envoyproxy/envoy:distroless-v1.40.2
   licenses: Apache-2.0
+  tanzuCategory: clusterUtility
 apiVersion: v2
-appVersion: 1.38.9
+appVersion: 1.40.2
 dependencies:
-  - name: common
-    repository: file://../common
-    version: 2.x.x
-description: Envoy is a high-performance L7 proxy and communication bus. This chart deploys a bare Envoy data plane whose dynamic configuration (LDS/CDS/RDS/EDS/SDS) is served by an external xDS control plane over gRPC ADS, e.g. a java-control-plane based control plane.
+- name: common
+  repository: oci://registry-1.docker.io/bitnamicharts
+  tags:
+  - bitnami-common
+  version: 2.x.x
+description: Envoy is a high-performance L4 and L7 proxy. This chart deploys only the data
+  plane. The listeners, routes, clusters and certificates come from an external xDS control
+  plane.
 home: https://www.envoyproxy.io
 icon: https://raw.githubusercontent.com/cncf/artwork/master/projects/envoy/icon/color/envoy-icon-color.svg
 keywords:
-  - envoy
-  - proxy
-  - xds
-  - ads
-  - data-plane
-  - cdn
-  - ingress
+- envoy
+- proxy
+- xds
+- ads
+- load-balancer
+kubeVersion: ">=1.25.0-0"
 maintainers:
-  - name: envoy-xds4j
+- name: Broadcom, Inc. All Rights Reserved.
+  url: https://github.com/bitnami/charts
 name: envoy
 sources:
-  - https://github.com/envoyproxy/envoy
-  - https://www.envoyproxy.io/docs/envoy/latest/configuration/overview/xds_api
-version: 1.1.0
+- https://github.com/bitnami/charts/tree/main/bitnami/envoy
+- https://github.com/envoyproxy/envoy
+type: application
+version: 2.0.0

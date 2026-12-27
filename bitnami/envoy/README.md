@@ -1,149 +1,226 @@
 <!--- app-name: Envoy -->
 
-# Envoy (data plane) Helm chart
+# Envoy packaged by Broadcom
 
-Envoy is a high-performance L7 proxy and communication bus. This chart deploys a **bare Envoy data plane** whose dynamic configuration (LDS/CDS/RDS/EDS/SDS) is served by an **external xDS control plane** over gRPC ADS — for example a [`java-control-plane`](https://github.com/envoyproxy/java-control-plane) based control plane. It is built on the Bitnami `common` library following Bitnami chart conventions, but uses the **official upstream `envoyproxy/envoy`** image.
+Envoy 是高性能的四层和七层代理。这个 chart 只部署 Envoy 数据面，监听器、路由、集群和证书都由外部的 xDS 控制面下发。
 
 [Overview of Envoy](https://www.envoyproxy.io)
-
-> **This is not Envoy Gateway.** There is no bundled control plane and no Kubernetes Gateway API. Envoy connects out to the control plane you point it at and applies whatever xDS that control plane pushes.
-
-Trademarks: This software listing was originally packaged by Bitnami. The respective trademarks mentioned in the offering are owned by the respective companies, and use of them does not imply any affiliation or endorsement.
 
 ## TL;DR
 
 ```console
-helm dependency build ./bitnami/envoy
-helm install my-envoy ./bitnami/envoy \
-  --set controlPlane.host=xds-control-plane.my-ns.svc.cluster.local \
-  --set controlPlane.port=18000
+helm install envoy oci://REGISTRY_NAME/REPOSITORY_NAME/envoy --set controlPlane.host=CONTROL_PLANE_HOST
 ```
+
+> 注意：把 `REGISTRY_NAME` 和 `REPOSITORY_NAME` 换成 chart 所在仓库的地址和名字，大写的值换成自己的。
 
 ## Introduction
 
-This chart bootstraps an [Envoy](https://www.envoyproxy.io) data-plane deployment on a [Kubernetes](https://kubernetes.io) cluster using the [Helm](https://helm.sh) package manager. The Envoy pods start from a generated **bootstrap** config and then receive all listeners, routes, clusters and secrets dynamically from your external xDS control plane.
+Envoy 启动后，用 gRPC ADS 连接 `controlPlane.host`，之后的配置变更随时生效，不需要重启。
+
+**这不是 Envoy Gateway**：不包含控制面，也不支持 Kubernetes Gateway API。
+
+镜像使用 Envoy 官方的 distroless 版本。
 
 ## Prerequisites
 
-- Kubernetes 1.23+
+- Kubernetes 1.25+，建议 1.30+（见 [Rolling updates](#rolling-updates)）
 - Helm 3.8.0+
-- An external xDS control plane reachable over gRPC ADS (this chart does **not** ship one)
+- 支持 ADS 和 v3 API 的 xDS 控制面，例如用 [go-control-plane](https://github.com/envoyproxy/go-control-plane) 或 [java-control-plane](https://github.com/envoyproxy/java-control-plane) 开发的程序
 
 ## Installing the Chart
 
-To install the chart with the release name `my-envoy`:
-
 ```console
-helm dependency build ./bitnami/envoy
-helm install my-envoy ./bitnami/envoy \
-  --set controlPlane.host=xds-control-plane.my-ns.svc.cluster.local \
-  --set controlPlane.port=18000
+helm install envoy oci://REGISTRY_NAME/REPOSITORY_NAME/envoy --set controlPlane.host=xds.example.com --set controlPlane.port=18000
 ```
 
-The command deploys Envoy on the Kubernetes cluster in the default configuration. The [Parameters](#parameters) section lists the parameters that can be configured during installation.
+控制面需要下发一个监听 `0.0.0.0:10000` 的监听器。Pod 收到配置后才会就绪：
 
-> **Tip**: List all releases using `helm list`
+```console
+kubectl get pods --selector app.kubernetes.io/instance=envoy
+```
 
-## How it works
+## Uninstalling the Chart
 
-The chart renders an Envoy **bootstrap** (a ConfigMap, key `envoy.yaml`) containing:
-
-- `admin` (bound to `0.0.0.0` inside the pod so kubelet probes can reach it; it is only published on the Service when `exposeAdmin=true` or `metrics.enabled=true`);
-- `node` (`cluster` defaults to the release name; `id` defaults to each pod's name via `--service-node $(POD_NAME)`, or is the fixed `node.id` for every replica when set);
-- `dynamic_resources.ads_config` → gRPC ADS to a static `xds_cluster` (HTTP/2), plus `cds_config`/`lds_config` via ADS;
-- `static_resources.clusters[xds_cluster]` → `controlPlane.host:controlPlane.port`;
-- `overload_manager` with a global downstream connection limit (`overloadManager.*`, enabled by default).
-
-Everything else (listeners, routes, clusters, secrets) comes from your control plane at runtime.
+```console
+helm uninstall envoy
+```
 
 ## Configuration and installation details
 
 ### Ports
 
-Because listeners are delivered dynamically via LDS, the container/Service ports must match the ports your control plane's listeners bind. The default exposes one listener on `containerPorts.http` (10000) mapped to `service.ports.http` (80). For an HTTPS listener add an entry to `extraContainerPorts` and `service.extraPorts`.
-
-To bind privileged ports (80/443) directly inside the pod, add the capability:
+监听器由控制面决定，chart 里的端口必须和它一致。默认只有一个 `containerPorts.http`（10000），对应 Service 的 80 端口。增加 HTTPS 和 HTTP/3：
 
 ```yaml
-containerSecurityContext:
-  capabilities:
-    add: ["NET_BIND_SERVICE"]
+extraContainerPorts:
+  - name: https
+    containerPort: 10443
+  - name: http3
+    containerPort: 10443
+    protocol: UDP
+service:
+  extraPorts:
+    - name: https
+      port: 443
+      targetPort: https
+    - name: http3
+      port: 443
+      targetPort: http3
+      protocol: UDP
 ```
 
-### Custom bootstrap
+9901 和 9902 已被管理接口和探针占用，控制面不要使用。
 
-The generated bootstrap covers the common ADS case. Two escape hatches are provided:
+### Control plane outages
 
-- `overrideConfiguration` — an object that is **deep-merged on top of** the generated bootstrap (add static listeners, tracing, stats sinks, …).
-- `existingConfigMap` — point at your own full bootstrap (key `envoy.yaml`) to bypass the generated one entirely.
+- **正在运行的 Pod** 继续使用最后收到的配置。
+- **新启动的 Pod** 保持未就绪，一直等到控制面恢复，不会反复重启。滚动更新也会停在这里，旧的 Pod 继续服务。
 
-### Graceful shutdown
+`controlPlane.initialFetchTimeout` 改成其他值（例如 `15s`）时，新 Pod 等待超时后，**没有配置也会就绪**，并开始接收流量。
 
-Envoy exits promptly on `SIGTERM`; `drainTimeSeconds` (`--drain-time-s`) only governs listener draining on LDS changes and hot restart. To avoid dropping requests during rollouts, the chart adds a `preStop` hook that sleeps `preStopSleepSeconds` (default `15`) before `SIGTERM`, giving kube-proxy, ingress controllers and cloud load balancers time to remove the pod from their endpoints. It uses the native `sleep` lifecycle action, so it is rendered only on Kubernetes 1.30+, and it is replaced entirely by `lifecycleHooks` when that is set. Keep `preStopSleepSeconds` below `terminationGracePeriodSeconds`.
+### TLS to the control plane
 
-### Health probes
+控制面会下发证书私钥时，请使用 TLS：
 
-Readiness (and the optional startup probe) use the admin `/ready` endpoint, which returns 200 only once Envoy has received its initial xDS configuration. Liveness only checks that the admin port accepts TCP connections, so an unreachable control plane keeps pods `NotReady` rather than restarting them in a loop.
+```console
+kubectl create secret generic envoy-xds --from-file=ca.crt --from-file=tls.crt --from-file=tls.key
+```
+
+```yaml
+controlPlane:
+  host: xds.example.com
+  tls:
+    enabled: true
+    existingSecret: envoy-xds
+    # Only for mutual TLS
+    certFilename: tls.crt
+    certKeyFilename: tls.key
+```
+
+- 控制面的证书必须包含 `controlPlane.host`，也可以用 `controlPlane.tls.serverName` 指定另一个名字或 IP。
+- Secret 更新后，Envoy 会自动加载新证书，下次连接时使用，不需要重启。
+
+### Node identity
+
+控制面可以按 `node.id` 和 `node.cluster` 下发不同的配置。默认的 ID 是 Pod 名，cluster 是 release 的完整名字。设置 `node.id` 后，所有副本使用同一个 ID。
+
+### Custom configuration
+
+除了控制面下发的配置，还可以修改启动配置：
+
+- **增加静态的监听器或集群**：使用 `extraStaticListeners` 和 `extraStaticClusters`。
+- **修改其他设置**：使用 `overrideConfiguration`，它会合并到生成的配置里。其中的列表会**整个替换**原来的列表，所以不要用它增加集群或监听器。
+- **完全自己写**：使用 `existingConfigMap`，键是 `envoy.yaml`。必须在 `containerPorts.metrics` 上提供 `/ready`、`/healthz` 和 `/stats/prometheus`，否则要自定义探针。
+
+例如，增加一个静态集群，并设置区域：
+
+```yaml
+extraStaticClusters:
+  - name: otel
+    type: STRICT_DNS
+    load_assignment:
+      cluster_name: otel
+      endpoints:
+        - lb_endpoints:
+            - endpoint:
+                address:
+                  socket_address:
+                    address: otel-collector.monitoring
+                    port_value: 4317
+overrideConfiguration:
+  node:
+    locality:
+      zone: az1
+```
+
+### Admin interface
+
+管理接口可以查看全部配置，也可以停止 Envoy，而且没有认证，所以只监听 Pod 内的 `127.0.0.1`。需要时用端口转发访问：
+
+```console
+kubectl port-forward deploy/envoy 9901:9901
+curl http://127.0.0.1:9901/config_dump
+```
+
+### Rolling updates
+
+删除 Pod 时，Envoy 会先继续服务 `preStopSleepSeconds` 秒（默认 15），等负载均衡把它摘除，然后**立即退出，不等待未完成的请求**。
+
+- 请求可能超过 15 秒时，请调大 `preStopSleepSeconds` 和 `terminationGracePeriodSeconds`。
+- 复用长连接的客户端仍可能遇到个别请求失败，请开启客户端的重试。
+- 这个功能需要 Kubernetes 1.30。更早的版本请用 `lifecycleHooks`，并换成带 shell 的镜像。
 
 ### Resource requests and limits
 
-Bitnami charts allow setting resource requests and limits for all containers inside the chart deployment. These are inside the `resources` value (check parameter table). Setting requests is essential for production workloads and these should be adapted to your specific use case.
+`resourcesPreset` 只适合测试，生产环境请设置 `resources`。
 
-To make this process easier, the chart contains the `resourcesPreset` values, which automatically sets the `resources` section according to different presets. Check these presets in [the bitnami/common chart](https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15). However, in production workloads using `resourcesPreset` is discouraged as it may not fully adapt to your specific needs. Find more information on container resource management in the [official Kubernetes documentation](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/).
+- **CPU**：工作线程数默认由 CPU 限制决定，可以用 `concurrency` 指定。
+- **内存**：每个副本最多接受 50000 个连接，超过后拒绝新连接。请按内存限制调整 `overloadManager.maxActiveDownstreamConnections`。
 
-### Image
+### Prometheus metrics
 
-The `image` parameter allows specifying which image will be pulled for the chart. Recommended tags for v1.38.9:
+`metrics.enabled=true` 时，指标在 Service `envoy-metrics` 的 `/stats/prometheus` 上提供。安装了 Prometheus Operator 时，再设置 `metrics.serviceMonitor.enabled=true`。
 
-- `distroless-v1.38.9` — standard extensions + distroless (slimmest, production) — **default**
-- `v1.38.9` — standard extensions + Ubuntu base (has a shell)
-- `contrib-distroless-v1.38.9` — all (contrib) extensions + distroless
-- `contrib-v1.38.9` — all (contrib) extensions + Ubuntu base
+控制面断开不影响已有的流量，容易被忽略，建议设置告警：
 
-#### Private registry
-
-If you configure the `image` value to one in a private registry, you will need to [specify an image pull secret](https://kubernetes.io/docs/concepts/containers/images/#specifying-imagepullsecrets-on-a-pod).
-
-1. Manually create image pull secret(s) in the namespace. See [this YAML example reference](https://kubernetes.io/docs/concepts/containers/images/#creating-a-secret-with-a-docker-config).
-2. Note that the `imagePullSecrets` configuration value cannot currently be passed to helm using the `--set` parameter, so you must supply these using a `values.yaml` file, such as:
-
-    ```yaml
-    imagePullSecrets:
-      - name: SECRET_NAME
-    ```
-
-3. Install the chart
-
-### Setting Pod's affinity
-
-This chart allows you to set your custom affinity using the `affinity` parameter. Find more information about Pod's affinity in the [kubernetes documentation](https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity).
-
-As an alternative, you can use the preset configurations for pod affinity, pod anti-affinity, and node affinity available at the [bitnami/common](https://github.com/bitnami/charts/tree/main/bitnami/common#affinities) chart. To do so, set the `podAffinityPreset`, `podAntiAffinityPreset`, or `nodeAffinityPreset` parameters.
-
-### Verifying
-
-```console
-kubectl port-forward svc/my-envoy 9901:9901   # if exposeAdmin=true, else port-forward the pod
-curl localhost:9901/ready
-curl localhost:9901/config_dump   # what the control plane has pushed
+```yaml
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+  prometheusRule:
+    enabled: true
+    rules:
+      - alert: EnvoyControlPlaneDisconnected
+        expr: envoy_control_plane_connected_state{namespace="{{ include "common.names.namespace" . }}"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Envoy is not connected to its control plane
 ```
+
+还没有收到过配置的 Pod 不提供指标，请另外对未就绪的 Pod 设置告警。
+
+### Network policy
+
+默认允许所有来源。`networkPolicy.allowExternal=false` 时，只有带标签 `envoy-client: "true"` 的 Pod 可以访问，其他命名空间用 `networkPolicy.ingressNSMatchLabels` 放行。指标端口也受这个限制。
+
+`networkPolicy.allowExternalEgress=false` 时，只允许 DNS 和控制面，**后端服务要用 `networkPolicy.extraEgress` 放行**。
+
+### Images
+
+- `distroless-v1.40.2`：默认，没有 shell。
+- `v1.40.2`：带 shell。
+- `contrib-distroless-v1.40.2`、`contrib-v1.40.2`：包含更多扩展。
+
+`diagnosticMode.enabled=true` 时，会自动去掉标签里的 `distroless-`，以便打开 shell。用 `image.digest` 指定镜像时不会替换。
+
+### Private registry
+
+镜像放在私有仓库时，用 `global.imageRegistry` 或 `image.registry` 修改地址，用 `image.pullSecrets` 指定凭据。
+
+### Pod affinity
+
+默认尽量把副本分散到不同的节点。可以用 `podAffinityPreset`、`podAntiAffinityPreset` 和 `nodeAffinityPreset` 调整，或者用 `affinity` 完全自定义。
 
 ## Parameters
 
 ### Global parameters
 
-| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                             | Value  |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                            | `""`   |
-| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                         | `[]`   |
-| `global.defaultStorageClass`                          | Global default StorageClass for Persistent Volume(s)                                                                                                                                                                                                                                                                                                                    | `""`   |
-| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto` |
+| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`    |
+| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
+| `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
+| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
 
 ### Common parameters
 
-| Name                     | Description                                                                              | Value           |
+| Name                     | Description                                                                             | Value           |
 | ------------------------ | --------------------------------------------------------------------------------------- | --------------- |
-| `kubeVersion`            | Override Kubernetes version                                                              | `""`            |
+| `kubeVersion`            | Override Kubernetes version                                                             | `""`            |
 | `nameOverride`           | String to partially override common.names.fullname                                      | `""`            |
 | `fullnameOverride`       | String to fully override common.names.fullname                                          | `""`            |
 | `namespaceOverride`      | String to fully override common.names.namespace                                         | `""`            |
@@ -152,253 +229,238 @@ curl localhost:9901/config_dump   # what the control plane has pushed
 | `clusterDomain`          | Kubernetes cluster domain name                                                          | `cluster.local` |
 | `extraDeploy`            | Array of extra objects to deploy with the release                                       | `[]`            |
 | `diagnosticMode.enabled` | Enable diagnostic mode (all probes will be disabled and the command will be overridden) | `false`         |
-| `diagnosticMode.command` | Command to override all containers in the deployment                                     | `["sleep"]`     |
-| `diagnosticMode.args`    | Args to override all containers in the deployment                                        | `["infinity"]`  |
+| `diagnosticMode.command` | Command to override all containers in the deployment                                    | `["sleep"]`     |
+| `diagnosticMode.args`    | Args to override all containers in the deployment                                       | `["infinity"]`  |
 
-### Envoy data-plane parameters
+### Envoy parameters
 
-| Name                            | Description                                                                                                            | Value               |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `image.registry`                | Envoy image registry                                                                                                 | `docker.io`         |
-| `image.repository`              | Envoy image repository                                                                                               | `envoyproxy/envoy`  |
-| `image.tag`                     | Envoy image tag                                                                                                      | `distroless-v1.38.9`|
-| `image.digest`                  | Envoy image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                | `""`                |
-| `image.pullPolicy`              | Envoy image pull policy                                                                                              | `IfNotPresent`      |
-| `image.pullSecrets`             | Envoy image pull secrets                                                                                            | `[]`                |
-| `image.debug`                   | Enable Envoy image debug mode                                                                                        | `false`             |
-| `controlPlane.host`             | Hostname/Service of the xDS control plane gRPC endpoint (required)                                                   | `xds-control-plane` |
-| `controlPlane.port`             | Port of the xDS control plane gRPC endpoint                                                                          | `18000`             |
-| `controlPlane.apiType`          | ADS transport. One of GRPC (SOTW) or DELTA_GRPC (incremental, recommended)                                           | `DELTA_GRPC`        |
-| `controlPlane.clusterType`      | DNS discovery type for the control plane cluster. STRICT_DNS or LOGICAL_DNS                                          | `STRICT_DNS`        |
-| `controlPlane.connectTimeout`   | Connect timeout to the control plane cluster                                                                         | `5s`                |
-| `controlPlane.keepalive.interval` | HTTP/2 keepalive ping interval to the control plane                                                                | `30s`               |
-| `controlPlane.keepalive.timeout`  | HTTP/2 keepalive timeout before the connection is considered dead                                                  | `5s`                |
-| `controlPlane.tcpKeepalive`     | Also enable L4 TCP keepalive on the xDS connection (redundant when HTTP/2 keepalive is enabled)                      | `false`             |
-| `node.id`                       | Envoy node id. When empty each pod uses its own pod name (passed as --service-node). When set, all replicas share this id | `""`           |
-| `node.cluster`                  | Envoy node cluster. Defaults to the release name when empty                                                          | `""`                |
-| `logLevel`                      | Envoy log level (trace, debug, info, warning, error, critical, off)                                                 | `info`              |
-| `drainTimeSeconds`              | Envoy listener drain time (passed as --drain-time-s); applies to LDS listener changes and hot restart, not to SIGTERM | `30`                |
-| `preStopSleepSeconds`           | Seconds to sleep in a preStop hook before SIGTERM (Kubernetes 1.30+; 0 disables; ignored when `lifecycleHooks` is set); must be < terminationGracePeriodSeconds | `15` |
-| `overloadManager.enabled`       | Add an overload_manager with the global downstream connections resource monitor to the generated bootstrap          | `true`              |
-| `overloadManager.maxActiveDownstreamConnections` | Maximum active downstream connections per Envoy instance, across all listeners                     | `50000`             |
-| `existingConfigMap`             | Name of an existing ConfigMap with an `envoy.yaml` bootstrap key. Disables the generated bootstrap                   | `""`                |
-| `overrideConfiguration`         | Deep-merged on top of the generated bootstrap (e.g. add static listeners, tracing, stats sinks)                      | `{}`                |
-| `replicaCount`                  | Number of Envoy replicas to deploy                                                                                  | `2`                 |
-| `revisionHistoryLimit`          | The number of old history to retain to allow rollback                                                               | `10`                |
-| `updateStrategy.type`           | Envoy deployment strategy type                                                                                      | `RollingUpdate`     |
-| `updateStrategy.rollingUpdate`  | Envoy deployment rolling update configuration parameters                                                            | `{}`                |
-| `containerPorts.http`           | Envoy main proxy listener container port. MUST match the port the LDS listener binds                                | `10000`             |
-| `containerPorts.admin`          | Envoy admin interface container port                                                                               | `9901`              |
-| `extraContainerPorts`           | Optional extra listener ports (e.g. an https listener). Must match LDS-bound ports                                   | `[]`                |
-| `exposeAdmin`                   | Publish the admin interface on the Service. Keep false in production                                                | `false`             |
-| `command`                       | Override default container command (useful when using custom images)                                                | `[]`                |
-| `args`                          | Override default container args (useful when using custom images)                                                   | `[]`                |
-| `automountServiceAccountToken`  | Mount Service Account token in pod                                                                                  | `false`             |
-| `hostAliases`                   | Envoy pods host aliases                                                                                             | `[]`                |
-| `extraEnvVars`                  | Array with extra environment variables to add to Envoy nodes                                                        | `[]`                |
-| `extraEnvVarsCM`                | Name of existing ConfigMap containing extra env vars for Envoy nodes                                                | `""`                |
-| `extraEnvVarsSecret`            | Name of existing Secret containing extra env vars for Envoy nodes                                                   | `""`                |
-| `extraVolumes`                  | Optionally specify extra list of additional volumes for the Envoy pod(s)                                            | `[]`                |
-| `extraVolumeMounts`             | Optionally specify extra list of additional volumeMounts for the Envoy container(s)                                 | `[]`                |
-| `sidecars`                      | Add additional sidecar containers to the Envoy pod(s)                                                               | `[]`                |
-| `initContainers`                | Add additional init containers to the Envoy pod(s)                                                                  | `[]`                |
-| `tmpDir.sizeLimit`              | Size limit of the emptyDir mounted at /tmp (the root filesystem is read-only)                                       | `100Mi`             |
-| `resourcesPreset`               | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set | `small`             |
-| `resources`                     | Set container requests and limits for different resources like CPU or memory (essential for production workloads)    | `{}`                |
-
-### Security parameters
-
-| Name                                                | Description                                                       | Value            |
-| --------------------------------------------------- | ---------------------------------------------------------------- | ---------------- |
-| `podSecurityContext.enabled`                        | Enabled Envoy pods' Security Context                             | `true`           |
-| `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                               | `Always`         |
-| `podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                      | `[]`             |
-| `podSecurityContext.fsGroup`                        | Set Envoy pod's Security Context fsGroup                         | `101`            |
-| `podSecurityContext.seccompProfile.type`            | Set Envoy pod's Security Context seccomp profile                 | `RuntimeDefault` |
-| `containerSecurityContext.enabled`                  | Enabled containers' Security Context                             | `true`           |
-| `containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                 | `{}`             |
-| `containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                       | `101`            |
-| `containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                      | `101`            |
-| `containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                    | `true`           |
-| `containerSecurityContext.privileged`               | Set container's Security Context privileged                      | `false`          |
-| `containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem          | `true`           |
-| `containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation        | `false`          |
-| `containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                               | `["ALL"]`        |
-| `containerSecurityContext.capabilities.add`         | List of capabilities to be added (e.g. NET_BIND_SERVICE for ports 80/443) | `[]`    |
-| `containerSecurityContext.seccompProfile.type`      | Set container's Security Context seccomp profile                 | `RuntimeDefault` |
-
-### Probes parameters
-
-| Name                                 | Description                                          | Value   |
-| ------------------------------------ | --------------------------------------------------- | ------- |
-| `livenessProbe.enabled`              | Enable livenessProbe on Envoy containers            | `true`  |
-| `livenessProbe.initialDelaySeconds`  | Initial delay seconds for livenessProbe             | `10`    |
-| `livenessProbe.periodSeconds`        | Period seconds for livenessProbe                    | `10`    |
-| `livenessProbe.timeoutSeconds`       | Timeout seconds for livenessProbe                   | `5`     |
-| `livenessProbe.failureThreshold`     | Failure threshold for livenessProbe                 | `6`     |
-| `livenessProbe.successThreshold`     | Success threshold for livenessProbe                 | `1`     |
-| `readinessProbe.enabled`             | Enable readinessProbe on Envoy containers           | `true`  |
-| `readinessProbe.initialDelaySeconds` | Initial delay seconds for readinessProbe            | `5`     |
-| `readinessProbe.periodSeconds`       | Period seconds for readinessProbe                   | `10`    |
-| `readinessProbe.timeoutSeconds`      | Timeout seconds for readinessProbe                  | `5`     |
-| `readinessProbe.failureThreshold`    | Failure threshold for readinessProbe                | `6`     |
-| `readinessProbe.successThreshold`    | Success threshold for readinessProbe                | `1`     |
-| `startupProbe.enabled`               | Enable startupProbe on Envoy containers             | `false` |
-| `startupProbe.initialDelaySeconds`   | Initial delay seconds for startupProbe              | `5`     |
-| `startupProbe.periodSeconds`         | Period seconds for startupProbe                     | `10`    |
-| `startupProbe.timeoutSeconds`        | Timeout seconds for startupProbe                    | `5`     |
-| `startupProbe.failureThreshold`      | Failure threshold for startupProbe                  | `30`    |
-| `startupProbe.successThreshold`      | Success threshold for startupProbe                  | `1`     |
-| `customLivenessProbe`                | Custom livenessProbe that overrides the default one | `{}`    |
-| `customReadinessProbe`               | Custom readinessProbe that overrides the default one| `{}`    |
-| `customStartupProbe`                 | Custom startupProbe that overrides the default one  | `{}`    |
-| `lifecycleHooks`                     | lifecycleHooks for the Envoy container(s) to automate configuration before or after startup | `{}` |
-
-### Scheduling parameters
-
-| Name                             | Description                                                                               | Value  |
-| -------------------------------- | ----------------------------------------------------------------------------------------- | ------ |
-| `podLabels`                      | Extra labels for Envoy pods                                                                | `{}`   |
-| `podAnnotations`                 | Annotations for Envoy pods                                                                 | `{}`   |
-| `podAffinityPreset`              | Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`       | `""`   |
-| `podAntiAffinityPreset`          | Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`  | `soft` |
-| `nodeAffinityPreset.type`        | Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard` | `""`   |
-| `nodeAffinityPreset.key`         | Node label key to match. Ignored if `affinity` is set                                     | `""`   |
-| `nodeAffinityPreset.values`      | Node label values to match. Ignored if `affinity` is set                                  | `[]`   |
-| `affinity`                       | Affinity for Envoy pods assignment                                                        | `{}`   |
-| `nodeSelector`                   | Node labels for Envoy pods assignment                                                      | `{}`   |
-| `tolerations`                    | Tolerations for Envoy pods assignment                                                      | `[]`   |
-| `topologySpreadConstraints`      | Topology Spread Constraints for Envoy pod assignment spread across your cluster among failure-domains | `[]` |
-| `priorityClassName`              | Envoy pods' priorityClassName                                                             | `""`   |
-| `schedulerName`                  | Name of the k8s scheduler (other than default)                                            | `""`   |
-| `terminationGracePeriodSeconds`  | Seconds Envoy pod needs to terminate gracefully                                           | `60`   |
+| Name                                                | Description                                                                                                                                                                                | Value                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| `image.registry`                                    | Envoy image registry                                                                                                                                                                       | `REGISTRY_NAME`         |
+| `image.repository`                                  | Envoy image repository                                                                                                                                                                     | `REPOSITORY_NAME/envoy` |
+| `image.digest`                                      | Envoy image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                      | `""`                    |
+| `image.pullPolicy`                                  | Envoy image pull policy                                                                                                                                                                    | `IfNotPresent`          |
+| `image.pullSecrets`                                 | Envoy image pull secrets                                                                                                                                                                   | `[]`                    |
+| `image.debug`                                       | Log the xDS and upstream components of Envoy at level debug                                                                                                                                | `false`                 |
+| `controlPlane.host`                                 | Host name or IP address of the control plane. Required unless `existingConfigMap` is set                                                                                                   | `""`                    |
+| `controlPlane.port`                                 | gRPC port of the control plane                                                                                                                                                             | `18000`                 |
+| `controlPlane.apiType`                              | ADS protocol. Allowed values: `DELTA_GRPC` (incremental) or `GRPC` (state of the world)                                                                                                    | `DELTA_GRPC`            |
+| `controlPlane.clusterType`                          | How to resolve the host. Allowed values: `STRICT_DNS` or `LOGICAL_DNS`                                                                                                                     | `STRICT_DNS`            |
+| `controlPlane.connectTimeout`                       | Timeout of the connection to the control plane                                                                                                                                             | `5s`                    |
+| `controlPlane.initialFetchTimeout`                  | How long to wait for the first listeners and clusters. With `0s` a pod only becomes ready after it has received them. With any other value it becomes ready without them after the timeout | `0s`                    |
+| `controlPlane.keepalive.interval`                   | Interval of the HTTP/2 pings                                                                                                                                                               | `30s`                   |
+| `controlPlane.keepalive.timeout`                    | Time without a response after which the connection is closed                                                                                                                               | `5s`                    |
+| `controlPlane.tls.enabled`                          | Connect to the control plane with TLS. Use it if the control plane sends private keys                                                                                                      | `false`                 |
+| `controlPlane.tls.existingSecret`                   | Name of the Secret with the certificates. Envoy reloads them when they change                                                                                                              | `""`                    |
+| `controlPlane.tls.certCAFilename`                   | Key of the CA certificate that signed the certificate of the control plane                                                                                                                 | `ca.crt`                |
+| `controlPlane.tls.certFilename`                     | Key of the client certificate, for mutual TLS                                                                                                                                              | `""`                    |
+| `controlPlane.tls.certKeyFilename`                  | Key of the private key of the client certificate, for mutual TLS                                                                                                                           | `""`                    |
+| `controlPlane.tls.serverName`                       | Name or IP address that must be in the certificate of the control plane. Defaults to `controlPlane.host`                                                                                   | `""`                    |
+| `node.id`                                           | Envoy node ID, the same for all replicas. Defaults to the name of the pod                                                                                                                  | `""`                    |
+| `node.cluster`                                      | Envoy node cluster. Defaults to the full name of the release                                                                                                                               | `""`                    |
+| `extraStaticListeners`                              | Listeners to add to the static ones of the generated configuration                                                                                                                         | `[]`                    |
+| `extraStaticClusters`                               | Clusters to add to the static ones of the generated configuration, for example for tracing                                                                                                 | `[]`                    |
+| `overrideConfiguration`                             | Values to merge into the generated configuration. A list replaces the whole generated list                                                                                                 | `{}`                    |
+| `existingConfigMap`                                 | Name of a ConfigMap with the whole configuration in the key `envoy.yaml`. The parameters above are not used then                                                                           | `""`                    |
+| `overloadManager.enabled`                           | Limit the number of downstream connections                                                                                                                                                 | `true`                  |
+| `overloadManager.maxActiveDownstreamConnections`    | Maximum number of downstream connections of each replica. Adapt it to the memory limit                                                                                                     | `50000`                 |
+| `logLevel`                                          | Envoy log level. Allowed values: `trace`, `debug`, `info`, `warning`, `error`, `critical` or `off`                                                                                         | `info`                  |
+| `concurrency`                                       | Number of worker threads. By default Envoy uses the CPU limit of the container, or the number of CPUs of the node                                                                          | `""`                    |
+| `drainTimeSeconds`                                  | Time to drain the connections of a listener that the control plane changes or removes. It has no effect when a pod stops                                                                   | `30`                    |
+| `preStopSleepSeconds`                               | Time that Envoy keeps serving after the pod is deleted, until the load balancers stop using it. Requires Kubernetes 1.30. Not used if `lifecycleHooks` is set                              | `15`                    |
+| `replicaCount`                                      | Number of Envoy replicas to deploy                                                                                                                                                         | `2`                     |
+| `minReadySeconds`                                   | Time that a new pod must be ready before the next one is replaced                                                                                                                          | `0`                     |
+| `revisionHistoryLimit`                              | The number of old history to retain to allow rollback                                                                                                                                      | `10`                    |
+| `updateStrategy.type`                               | Envoy deployment strategy type                                                                                                                                                             | `RollingUpdate`         |
+| `updateStrategy.rollingUpdate`                      | Envoy deployment rolling update configuration parameters                                                                                                                                   | `{}`                    |
+| `containerPorts.http`                               | Container port of the main listener. The control plane must send a listener for this port                                                                                                  | `10000`                 |
+| `containerPorts.metrics`                            | Container port for the probes and the metrics                                                                                                                                              | `9902`                  |
+| `containerPorts.admin`                              | Port of the admin interface. It only listens on 127.0.0.1                                                                                                                                  | `9901`                  |
+| `extraContainerPorts`                               | Container ports of more listeners                                                                                                                                                          | `[]`                    |
+| `command`                                           | Override default container command (useful when using custom images)                                                                                                                       | `[]`                    |
+| `args`                                              | Override default container args (useful when using custom images)                                                                                                                          | `[]`                    |
+| `automountServiceAccountToken`                      | Mount Service Account token in pod                                                                                                                                                         | `false`                 |
+| `hostAliases`                                       | Envoy pods host aliases                                                                                                                                                                    | `[]`                    |
+| `extraEnvVars`                                      | Array with extra environment variables to add to Envoy nodes                                                                                                                               | `[]`                    |
+| `extraEnvVarsCM`                                    | Name of existing ConfigMap containing extra env vars for Envoy nodes                                                                                                                       | `""`                    |
+| `extraEnvVarsSecret`                                | Name of existing Secret containing extra env vars for Envoy nodes                                                                                                                          | `""`                    |
+| `extraVolumes`                                      | Optionally specify extra list of additional volumes for the Envoy pod(s)                                                                                                                   | `[]`                    |
+| `extraVolumeMounts`                                 | Optionally specify extra list of additional volumeMounts for the Envoy container(s)                                                                                                        | `[]`                    |
+| `sidecars`                                          | Add additional sidecar containers to the Envoy pod(s)                                                                                                                                      | `[]`                    |
+| `initContainers`                                    | Add additional init containers to the Envoy pod(s)                                                                                                                                         | `[]`                    |
+| `resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set                     | `small`                 |
+| `resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                          | `{}`                    |
+| `podSecurityContext.enabled`                        | Enabled Envoy pods' Security Context                                                                                                                                                       | `true`                  |
+| `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                         | `Always`                |
+| `podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                | `[]`                    |
+| `podSecurityContext.fsGroup`                        | Set Envoy pod's Security Context fsGroup                                                                                                                                                   | `101`                   |
+| `podSecurityContext.seccompProfile.type`            | Set Envoy pod's Security Context seccomp profile                                                                                                                                           | `RuntimeDefault`        |
+| `containerSecurityContext.enabled`                  | Enabled containers' Security Context                                                                                                                                                       | `true`                  |
+| `containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                           | `{}`                    |
+| `containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                 | `101`                   |
+| `containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                | `101`                   |
+| `containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                              | `true`                  |
+| `containerSecurityContext.privileged`               | Set container's Security Context privileged                                                                                                                                                | `false`                 |
+| `containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem                                                                                                                                    | `true`                  |
+| `containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation                                                                                                                                  | `false`                 |
+| `containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                         | `["ALL"]`               |
+| `containerSecurityContext.capabilities.add`         | List of capabilities to be added (e.g. NET_BIND_SERVICE for ports 80/443)                                                                                                                  | `[]`                    |
+| `containerSecurityContext.seccompProfile.type`      | Set container's Security Context seccomp profile                                                                                                                                           | `RuntimeDefault`        |
+| `livenessProbe.enabled`                             | Enable livenessProbe on Envoy containers                                                                                                                                                   | `true`                  |
+| `livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                                    | `0`                     |
+| `livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                                           | `10`                    |
+| `livenessProbe.timeoutSeconds`                      | Timeout seconds for livenessProbe                                                                                                                                                          | `5`                     |
+| `livenessProbe.failureThreshold`                    | Failure threshold for livenessProbe                                                                                                                                                        | `6`                     |
+| `livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                                                        | `1`                     |
+| `readinessProbe.enabled`                            | Enable readinessProbe on Envoy containers                                                                                                                                                  | `true`                  |
+| `readinessProbe.initialDelaySeconds`                | Initial delay seconds for readinessProbe                                                                                                                                                   | `0`                     |
+| `readinessProbe.periodSeconds`                      | Period seconds for readinessProbe                                                                                                                                                          | `5`                     |
+| `readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                                                         | `5`                     |
+| `readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                                                       | `3`                     |
+| `readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                                                       | `1`                     |
+| `startupProbe.enabled`                              | Enable startupProbe on Envoy containers                                                                                                                                                    | `true`                  |
+| `startupProbe.initialDelaySeconds`                  | Initial delay seconds for startupProbe                                                                                                                                                     | `0`                     |
+| `startupProbe.periodSeconds`                        | Period seconds for startupProbe                                                                                                                                                            | `2`                     |
+| `startupProbe.timeoutSeconds`                       | Timeout seconds for startupProbe                                                                                                                                                           | `5`                     |
+| `startupProbe.failureThreshold`                     | Failure threshold for startupProbe                                                                                                                                                         | `1000000000`            |
+| `startupProbe.successThreshold`                     | Success threshold for startupProbe                                                                                                                                                         | `1`                     |
+| `customLivenessProbe`                               | Custom livenessProbe that overrides the default one                                                                                                                                        | `{}`                    |
+| `customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                                                       | `{}`                    |
+| `customStartupProbe`                                | Custom startupProbe that overrides the default one                                                                                                                                         | `{}`                    |
+| `lifecycleHooks`                                    | lifecycleHooks for the Envoy container(s) to automate configuration before or after startup                                                                                                | `{}`                    |
+| `podLabels`                                         | Extra labels for Envoy pods                                                                                                                                                                | `{}`                    |
+| `podAnnotations`                                    | Annotations for Envoy pods                                                                                                                                                                 | `{}`                    |
+| `podAffinityPreset`                                 | Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                        | `""`                    |
+| `podAntiAffinityPreset`                             | Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                   | `soft`                  |
+| `nodeAffinityPreset.type`                           | Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                  | `""`                    |
+| `nodeAffinityPreset.key`                            | Node label key to match. Ignored if `affinity` is set                                                                                                                                      | `""`                    |
+| `nodeAffinityPreset.values`                         | Node label values to match. Ignored if `affinity` is set                                                                                                                                   | `[]`                    |
+| `affinity`                                          | Affinity for Envoy pods assignment                                                                                                                                                         | `{}`                    |
+| `nodeSelector`                                      | Node labels for Envoy pods assignment                                                                                                                                                      | `{}`                    |
+| `tolerations`                                       | Tolerations for Envoy pods assignment                                                                                                                                                      | `[]`                    |
+| `topologySpreadConstraints`                         | Topology Spread Constraints for Envoy pod assignment spread across your cluster among failure-domains                                                                                      | `[]`                    |
+| `priorityClassName`                                 | Envoy pods' priorityClassName                                                                                                                                                              | `""`                    |
+| `schedulerName`                                     | Name of the k8s scheduler (other than default)                                                                                                                                             | `""`                    |
+| `terminationGracePeriodSeconds`                     | Seconds Envoy pod needs to terminate gracefully                                                                                                                                            | `60`                    |
 
 ### Traffic Exposure parameters
 
-| Name                                | Description                                                              | Value       |
-| ----------------------------------- | ----------------------------------------------------------------------- | ----------- |
-| `service.type`                      | Envoy service type                                                      | `ClusterIP` |
-| `service.ports.http`                | Envoy service HTTP port (data-plane listener)                          | `80`        |
-| `service.ports.admin`               | Envoy service admin port (only published when exposeAdmin=true)        | `9901`      |
-| `service.nodePorts.http`            | Node port for HTTP                                                       | `""`        |
-| `service.nodePorts.admin`           | Node port for admin                                                      | `""`        |
-| `service.clusterIP`                 | Envoy service Cluster IP                                                | `""`        |
-| `service.loadBalancerIP`            | Envoy service Load Balancer IP                                          | `""`        |
-| `service.loadBalancerClass`         | Envoy service Load Balancer class (if type is LoadBalancer)            | `""`        |
-| `service.loadBalancerSourceRanges`  | Envoy service Load Balancer sources                                     | `[]`        |
-| `service.externalTrafficPolicy`     | Envoy service external traffic policy                                   | `Cluster`   |
-| `service.sessionAffinity`           | Control where client requests go, to the same pod or round-robin        | `None`      |
-| `service.sessionAffinityConfig`     | Additional settings for the sessionAffinity                             | `{}`        |
-| `service.annotations`               | Additional custom annotations for Envoy service                        | `{}`        |
-| `service.labels`                    | Additional custom labels for Envoy service                             | `{}`        |
-| `service.extraPorts`                | Extra ports to expose in the Envoy service (normally used with extraContainerPorts) | `[]` |
+| Name                               | Description                                                                        | Value       |
+| ---------------------------------- | ---------------------------------------------------------------------------------- | ----------- |
+| `service.type`                     | Envoy service type                                                                 | `ClusterIP` |
+| `service.ports.http`               | Envoy service HTTP port                                                            | `80`        |
+| `service.nodePorts.http`           | Node port for HTTP                                                                 | `""`        |
+| `service.clusterIP`                | Envoy service Cluster IP                                                           | `""`        |
+| `service.loadBalancerIP`           | Envoy service Load Balancer IP                                                     | `""`        |
+| `service.loadBalancerClass`        | Envoy service Load Balancer class (if type is LoadBalancer)                        | `""`        |
+| `service.loadBalancerSourceRanges` | Envoy service Load Balancer sources                                                | `[]`        |
+| `service.externalTrafficPolicy`    | Envoy service external traffic policy                                              | `Cluster`   |
+| `service.sessionAffinity`          | Control where client requests go, to the same pod or round-robin                   | `None`      |
+| `service.sessionAffinityConfig`    | Additional settings for the sessionAffinity                                        | `{}`        |
+| `service.annotations`              | Additional custom annotations for Envoy service                                    | `{}`        |
+| `service.extraPorts`               | Extra ports to expose in the Envoy service, for the ports in `extraContainerPorts` | `[]`        |
 
-### ServiceAccount parameters
+### Autoscaling parameters
 
-| Name                                          | Description                                                              | Value  |
-| --------------------------------------------- | ----------------------------------------------------------------------- | ------ |
-| `serviceAccount.create`                       | Specifies whether a ServiceAccount should be created                    | `true` |
-| `serviceAccount.name`                         | The name of the ServiceAccount to use                                   | `""`   |
-| `serviceAccount.annotations`                  | Additional Service Account annotations                                  | `{}`   |
-| `serviceAccount.automountServiceAccountToken` | Automount service account token for the server service account          | `false`|
+| Name                                      | Description                                                                                    | Value   |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------- | ------- |
+| `autoscaling.vpa.enabled`                 | Enable VPA for Envoy pods                                                                      | `false` |
+| `autoscaling.vpa.annotations`             | Annotations for VPA resource                                                                   | `{}`    |
+| `autoscaling.vpa.controlledResources`     | VPA List of resources that the vertical pod autoscaler can control. Defaults to cpu and memory | `[]`    |
+| `autoscaling.vpa.maxAllowed`              | VPA Max allowed resources for the pod                                                          | `{}`    |
+| `autoscaling.vpa.minAllowed`              | VPA Min allowed resources for the pod                                                          | `{}`    |
+| `autoscaling.vpa.updatePolicy.updateMode` | Autoscaling update policy                                                                      | `Auto`  |
+| `autoscaling.hpa.enabled`                 | Enable HPA for Envoy pods                                                                      | `false` |
+| `autoscaling.hpa.minReplicas`             | Minimum number of replicas                                                                     | `2`     |
+| `autoscaling.hpa.maxReplicas`             | Maximum number of replicas                                                                     | `10`    |
+| `autoscaling.hpa.targetCPU`               | Target CPU utilization percentage                                                              | `80`    |
+| `autoscaling.hpa.targetMemory`            | Target Memory utilization percentage                                                           | `""`    |
 
-### Autoscaling and disruption parameters
+### Other Parameters
 
-| Name                            | Description                                                                                                | Value   |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------- |
-| `autoscaling.hpa.enabled`       | Enable HPA for Envoy                                                                                       | `false` |
-| `autoscaling.hpa.minReplicas`   | Minimum number of Envoy replicas                                                                          | `2`     |
-| `autoscaling.hpa.maxReplicas`   | Maximum number of Envoy replicas                                                                          | `10`    |
-| `autoscaling.hpa.targetCPU`     | Target CPU utilization percentage                                                                         | `80`    |
-| `autoscaling.hpa.targetMemory`  | Target Memory utilization percentage                                                                      | `""`    |
-| `pdb.create`                    | Enable/disable a Pod Disruption Budget creation                                                           | `true`  |
-| `pdb.minAvailable`              | Minimum number/percentage of pods that should remain scheduled                                           | `""`    |
-| `pdb.maxUnavailable`            | Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty | `""` |
-
-### NetworkPolicy parameters
-
-| Name                                    | Description                                                       | Value  |
-| --------------------------------------- | ---------------------------------------------------------------- | ------ |
-| `networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created              | `true` |
-| `networkPolicy.allowExternal`           | Don't require server label for connections                       | `true` |
-| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations   | `true` |
-| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`   |
-| `networkPolicy.extraEgress`             | Add extra egress rules to the NetworkPolicy                      | `[]`   |
-| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces           | `{}`   |
-| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces       | `{}`   |
-| `networkPolicy.adminIngressFrom`        | NetworkPolicy peers allowed to reach the admin port when `metrics.enabled` or `exposeAdmin` is true. Empty allows any source | `[]` |
+| Name                                          | Description                                                                                                                                   | Value   |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `serviceAccount.create`                       | Specifies whether a ServiceAccount should be created                                                                                          | `true`  |
+| `serviceAccount.name`                         | The name of the ServiceAccount to use.                                                                                                        | `""`    |
+| `serviceAccount.annotations`                  | Additional Service Account annotations (evaluated as a template)                                                                              | `{}`    |
+| `serviceAccount.automountServiceAccountToken` | Automount service account token for the server service account                                                                                | `false` |
+| `pdb.create`                                  | Enable/disable a Pod Disruption Budget creation                                                                                               | `true`  |
+| `pdb.minAvailable`                            | Minimum number/percentage of pods that should remain scheduled                                                                                | `""`    |
+| `pdb.maxUnavailable`                          | Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty | `""`    |
+| `networkPolicy.enabled`                       | Specifies whether a NetworkPolicy should be created                                                                                           | `true`  |
+| `networkPolicy.allowExternal`                 | Don't require server label for connections                                                                                                    | `true`  |
+| `networkPolicy.allowExternalEgress`           | Allow the pod to access any range of port and all destinations.                                                                               | `true`  |
+| `networkPolicy.extraIngress`                  | Add extra ingress rules to the NetworkPolicy                                                                                                  | `[]`    |
+| `networkPolicy.extraEgress`                   | Add extra egress rules to the NetworkPolicy                                                                                                   | `[]`    |
+| `networkPolicy.ingressNSMatchLabels`          | Labels to match to allow traffic from other namespaces                                                                                        | `{}`    |
+| `networkPolicy.ingressNSPodMatchLabels`       | Pod labels to match to allow traffic from other namespaces                                                                                    | `{}`    |
 
 ### Metrics parameters
 
-| Name                                     | Description                                                                | Value               |
-| ---------------------------------------- | -------------------------------------------------------------------------- | ------------------- |
-| `metrics.enabled`                        | Enable scraping of Envoy admin Prometheus stats (/stats/prometheus on the admin port) | `false`  |
-| `metrics.annotations`                    | Annotations for the Prometheus pod/service scrape                          | `{}`                |
-| `metrics.serviceMonitor.enabled`         | Create a ServiceMonitor for Envoy admin stats                             | `false`             |
-| `metrics.serviceMonitor.namespace`       | Namespace in which the ServiceMonitor is created                          | `""`                |
-| `metrics.serviceMonitor.path`            | Stats path to scrape                                                       | `/stats/prometheus` |
-| `metrics.serviceMonitor.interval`        | Scrape interval                                                            | `""`                |
-| `metrics.serviceMonitor.scrapeTimeout`   | Scrape timeout                                                             | `""`                |
-| `metrics.serviceMonitor.labels`          | Extra labels for the ServiceMonitor                                       | `{}`                |
-| `metrics.serviceMonitor.relabelings`     | RelabelConfigs to apply to samples before scraping                        | `[]`                |
-| `metrics.serviceMonitor.metricRelabelings`| MetricRelabelConfigs to apply to samples before ingestion                | `[]`                |
-
-Specify each parameter using the `--set key=value[,key=value]` argument to `helm install`. For example,
-
-```console
-helm install my-envoy \
-  --set controlPlane.host=xds-control-plane.my-ns.svc.cluster.local \
-  --set replicaCount=3 \
-  ./bitnami/envoy
-```
-
-Alternatively, a YAML file that specifies the values for the above parameters can be provided while installing the chart. For example,
-
-```console
-helm install my-envoy -f values.yaml ./bitnami/envoy
-```
-
-> **Tip**: You can use the default [values.yaml](https://github.com/bitnami/charts/tree/main/bitnami/envoy/values.yaml)
+| Name                                       | Description                                                                           | Value   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- | ------- |
+| `metrics.enabled`                          | Expose the Prometheus metrics of Envoy                                                | `false` |
+| `metrics.service.ports.metrics`            | Metrics service port                                                                  | `9902`  |
+| `metrics.service.annotations`              | Annotations for the metrics service                                                   | `{}`    |
+| `metrics.serviceMonitor.enabled`           | Create ServiceMonitor Resource for scraping metrics using Prometheus Operator         | `false` |
+| `metrics.serviceMonitor.namespace`         | Namespace for the ServiceMonitor Resource (defaults to the Release Namespace)         | `""`    |
+| `metrics.serviceMonitor.interval`          | Interval at which metrics should be scraped.                                          | `""`    |
+| `metrics.serviceMonitor.scrapeTimeout`     | Timeout after which the scrape is ended                                               | `""`    |
+| `metrics.serviceMonitor.labels`            | Additional labels that can be used so ServiceMonitor will be discovered by Prometheus | `{}`    |
+| `metrics.serviceMonitor.annotations`       | Annotations for the ServiceMonitor                                                    | `{}`    |
+| `metrics.serviceMonitor.selector`          | Prometheus instance selector labels                                                   | `{}`    |
+| `metrics.serviceMonitor.jobLabel`          | The name of the label on the target service to use as the job name in prometheus.     | `""`    |
+| `metrics.serviceMonitor.honorLabels`       | honorLabels chooses the metric's labels on collisions with target labels              | `false` |
+| `metrics.serviceMonitor.relabelings`       | RelabelConfigs to apply to samples before scraping                                    | `[]`    |
+| `metrics.serviceMonitor.metricRelabelings` | MetricRelabelConfigs to apply to samples before ingestion                             | `[]`    |
+| `metrics.prometheusRule.enabled`           | Create a PrometheusRule for Prometheus Operator                                       | `false` |
+| `metrics.prometheusRule.namespace`         | Namespace for the PrometheusRule Resource (defaults to the Release Namespace)         | `""`    |
+| `metrics.prometheusRule.labels`            | Additional labels that can be used so PrometheusRule will be discovered by Prometheus | `{}`    |
+| `metrics.prometheusRule.rules`             | PrometheusRule rules to configure                                                     | `[]`    |
 
 ## Troubleshooting
 
+| 现象 | 原因和处理 |
+| --- | --- |
+| Pod 一直未就绪，日志里有 `closed since` 或 `upstream connect error` | 连不上控制面。检查 `controlPlane.host`、`controlPlane.port` 和网络策略 |
+| Pod 一直未就绪，日志里没有错误 | 控制面没有为这个 `node.id` 或 `node.cluster` 下发配置 |
+| 启用 TLS 后一直未就绪 | 查看管理接口的 `/stats?filter=ssl`。`fail_verify_san` 表示证书里的名字不对，`fail_verify_error` 表示 CA 不对 |
+| Pod 已就绪，但连接被拒绝 | 控制面的监听器和 `containerPorts` 不一致，查看管理接口的 `/listeners` |
+| 日志里有 `rejected` | 控制面下发的配置有错误，Envoy 继续使用原来的配置 |
+
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
-
-A few Envoy-specific checks:
-
-- **Pods stay `NotReady`** — Envoy's `/ready` only returns 200 once it has received its initial xDS configuration (liveness is a plain TCP check, so such pods are not restarted). Confirm the control plane is reachable (`controlPlane.host`/`controlPlane.port`) and is actually serving config for this `node.id`/`node.cluster`.
-- **Inspect what was pushed** — port-forward the admin port and hit `/config_dump` and `/clusters` (see [Verifying](#verifying)).
-- **Listener port mismatch** — `containerPorts.http` (and any `extraContainerPorts`) must match the ports your LDS listeners bind, otherwise traffic to the Service is not served.
 
 ## Upgrading
 
-### To 1.1.0
+### To 2.0.0
 
-- Envoy is updated to v1.38.9 and the `common` dependency to 2.31.10.
-- `node.id` now takes effect: when set, `--service-node` is no longer passed and every replica uses that id. Left empty (default), each pod still uses its pod name.
-- The liveness probe is now a TCP check on the admin port instead of `GET /ready`.
-- A `preStop` sleep of `preStopSleepSeconds` (15s) is added on Kubernetes 1.30+.
-- The generated bootstrap gains an `overload_manager` capping active downstream connections at 50000 per pod (`overloadManager.*`), and drops the deprecated `admin.access_log_path`.
-- The pod security context sets `seccompProfile.type: RuntimeDefault`, and `/tmp` is limited to 100Mi (`tmpDir.sizeLimit`).
-- With `networkPolicy.enabled=true`, the admin port is now allowed when `metrics.enabled` or `exposeAdmin` is true (restrict it with `networkPolicy.adminIngressFrom`).
-- `service.loadBalancerSourceRanges` with more than one CIDR now renders correctly.
+Envoy 从 1.38 升级到 1.40。**升级前先确认控制面正常**，否则新的 Pod 不会就绪，更新会停住。
 
-### To 1.0.0
+参数有这些变化，不支持旧的名字：
 
-Initial release of the Envoy data-plane chart.
+| 1.x | 2.0.0 |
+| --- | --- |
+| `exposeAdmin`、`service.ports.admin`、`service.nodePorts.admin`、`networkPolicy.adminIngressFrom` | 删除，管理接口只能用端口转发访问 |
+| `metrics.annotations` | `metrics.service.annotations`，默认带有 Prometheus 的抓取注解 |
+| `metrics.serviceMonitor.path` | 删除，固定为 `/stats/prometheus` |
+| `controlPlane.tcpKeepalive` | 删除，已有 HTTP/2 keepalive |
+| `service.labels`、`tmpDir.sizeLimit` | 删除 |
+
+其他变化：
+
+- 没有收到配置的 Pod 不再就绪。以前约 30 秒后就会就绪。
+- `controlPlane.host` 没有默认值，必须设置。
+- `node.cluster` 默认是 release 的完整名字，以前是 `envoy`。控制面按它选择配置时，请明确设置。
+- 指标改由单独的 Service 和 9902 端口提供，不再使用管理端口。
+- NetworkPolicy 的客户端标签从 `<fullname>/client` 改为 `<fullname>-client`。
+- 使用 `existingConfigMap` 时，需要增加探针用的监听器，见 [Custom configuration](#custom-configuration)。
 
 ## License
 
 Copyright &copy; 2026 Broadcom. The term "Broadcom" refers to Broadcom Inc. and/or its subsidiaries.
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at
 
 <http://www.apache.org/licenses/LICENSE-2.0>
 
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.

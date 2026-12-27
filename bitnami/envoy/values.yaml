@@ -2,188 +2,249 @@
 # SPDX-License-Identifier: APACHE-2.0
 
 ## @section Global parameters
+## Global Docker image parameters
+## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
+##
+
+## @param global.imageRegistry Global Docker image registry
+## @param global.imagePullSecrets Global Docker registry secret names as an array
 ##
 global:
-  ## @param global.imageRegistry Global Docker image registry
   imageRegistry: ""
-  ## @param global.imagePullSecrets Global Docker registry secret names as an array
   imagePullSecrets: []
-  ## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
-  defaultStorageClass: ""
-  ## Compatibility adaptations for Kubernetes platforms
-  ##
-  compatibility:
-    ## Compatibility adaptations for Openshift
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
     ##
+    allowInsecureImages: false
+  compatibility:
     openshift:
       ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
+      ##
       adaptSecurityContext: auto
 
 ## @section Common parameters
 ##
 ## @param kubeVersion Override Kubernetes version
+##
 kubeVersion: ""
 ## @param nameOverride String to partially override common.names.fullname
+##
 nameOverride: ""
 ## @param fullnameOverride String to fully override common.names.fullname
+##
 fullnameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
+##
 namespaceOverride: ""
 ## @param commonLabels Labels to add to all deployed objects
+##
 commonLabels: {}
 ## @param commonAnnotations Annotations to add to all deployed objects
+##
 commonAnnotations: {}
 ## @param clusterDomain Kubernetes cluster domain name
+##
 clusterDomain: cluster.local
 ## @param extraDeploy Array of extra objects to deploy with the release
+##
 extraDeploy: []
 ## Enable diagnostic mode in the deployment
+## The distroless image has no shell, so this mode uses the tag without the prefix `distroless-` instead
 ##
 diagnosticMode:
   ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
+  ##
   enabled: false
   ## @param diagnosticMode.command Command to override all containers in the deployment
+  ##
   command:
     - sleep
   ## @param diagnosticMode.args Args to override all containers in the deployment
+  ##
   args:
     - infinity
 
-## @section Envoy data-plane parameters
+## @section Envoy parameters
 ##
-## Bitnami Envoy image (official upstream envoyproxy/envoy)
+
+## Envoy image
 ## ref: https://hub.docker.com/r/envoyproxy/envoy/tags/
-## Recommended tags for v1.38.9:
-##   distroless-v1.38.9          standard extensions + distroless (slimmest, production) -- DEFAULT
-##   v1.38.9                     standard extensions + Ubuntu base (has a shell)
-##   contrib-distroless-v1.38.9  all (contrib) extensions + distroless
-##   contrib-v1.38.9             all (contrib) extensions + Ubuntu base
-## @param image.registry [default: docker.io] Envoy image registry
-## @param image.repository Envoy image repository
-## @param image.tag Envoy image tag
+## @param image.registry [default: REGISTRY_NAME] Envoy image registry
+## @param image.repository [default: REPOSITORY_NAME/envoy] Envoy image repository
+## @skip image.tag Envoy image tag
 ## @param image.digest Envoy image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
 ## @param image.pullPolicy Envoy image pull policy
 ## @param image.pullSecrets Envoy image pull secrets
-## @param image.debug Enable Envoy image debug mode
+## @param image.debug Log the xDS and upstream components of Envoy at level debug
 ##
 image:
   registry: docker.io
   repository: envoyproxy/envoy
-  tag: distroless-v1.38.9
+  tag: distroless-v1.40.2
   digest: ""
+  ## Specify a imagePullPolicy
+  ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
+  ##
   pullPolicy: IfNotPresent
+  ## Optionally specify an array of imagePullSecrets.
+  ## Secrets must be manually created in the namespace.
+  ## e.g:
+  ## pullSecrets:
+  ##   - myRegistryKeySecretName
+  ##
   pullSecrets: []
   debug: false
 
-## xDS control plane the Envoy data plane connects to over gRPC ADS.
-## This is your external control plane (e.g. a java-control-plane based one), NOT bundled.
+## External xDS control plane, which Envoy connects to with gRPC ADS
 ##
 controlPlane:
-  ## @param controlPlane.host Hostname/Service of the xDS control plane gRPC endpoint (required)
-  host: xds-control-plane
-  ## @param controlPlane.port Port of the xDS control plane gRPC endpoint
+  ## @param controlPlane.host Host name or IP address of the control plane. Required unless `existingConfigMap` is set
+  ##
+  host: ""
+  ## @param controlPlane.port gRPC port of the control plane
+  ##
   port: 18000
-  ## @param controlPlane.apiType ADS transport. One of GRPC (SOTW) or DELTA_GRPC (incremental, recommended)
+  ## @param controlPlane.apiType ADS protocol. Allowed values: `DELTA_GRPC` (incremental) or `GRPC` (state of the world)
+  ##
   apiType: DELTA_GRPC
-  ## @param controlPlane.clusterType DNS discovery type for the control plane cluster. STRICT_DNS or LOGICAL_DNS
+  ## @param controlPlane.clusterType How to resolve the host. Allowed values: `STRICT_DNS` or `LOGICAL_DNS`
+  ##
   clusterType: STRICT_DNS
-  ## @param controlPlane.connectTimeout Connect timeout to the control plane cluster
+  ## @param controlPlane.connectTimeout Timeout of the connection to the control plane
+  ##
   connectTimeout: 5s
-  ## HTTP/2 + TCP keepalive on the xDS connection so Envoy detects a dead control plane and reconnects.
-  ## Recommended by upstream (see Envoy configs/ads.yaml).
-  ## @param controlPlane.keepalive.interval HTTP/2 keepalive ping interval to the control plane
-  ## @param controlPlane.keepalive.timeout HTTP/2 keepalive timeout before the connection is considered dead
+  ## @param controlPlane.initialFetchTimeout How long to wait for the first listeners and clusters. With `0s` a pod only becomes ready after it has received them. With any other value it becomes ready without them after the timeout
+  ##
+  initialFetchTimeout: 0s
+  ## HTTP/2 keepalive, to notice a dead control plane
+  ## @param controlPlane.keepalive.interval Interval of the HTTP/2 pings
+  ## @param controlPlane.keepalive.timeout Time without a response after which the connection is closed
+  ##
   keepalive:
     interval: 30s
     timeout: 5s
-  ## @param controlPlane.tcpKeepalive Also enable L4 TCP keepalive on the xDS connection. Redundant when the
-  ## HTTP/2 keepalive above is enabled (upstream recommends *either* HTTP/2 *or* TCP keepalive), and an empty
-  ## config falls back to the OS defaults (often ~2h), so it is off by default.
-  tcpKeepalive: false
-
-## Envoy node identity sent on the xDS stream. For a control plane that serves one shared config to the whole
-## fleet (node-agnostic), these can be static.
+  ## @param controlPlane.tls.enabled Connect to the control plane with TLS. Use it if the control plane sends private keys
+  ## @param controlPlane.tls.existingSecret Name of the Secret with the certificates. Envoy reloads them when they change
+  ## @param controlPlane.tls.certCAFilename Key of the CA certificate that signed the certificate of the control plane
+  ## @param controlPlane.tls.certFilename Key of the client certificate, for mutual TLS
+  ## @param controlPlane.tls.certKeyFilename Key of the private key of the client certificate, for mutual TLS
+  ## @param controlPlane.tls.serverName Name or IP address that must be in the certificate of the control plane. Defaults to `controlPlane.host`
+  ##
+  tls:
+    enabled: false
+    existingSecret: ""
+    certCAFilename: ca.crt
+    certFilename: ""
+    certKeyFilename: ""
+    serverName: ""
+## Identity of Envoy, which the control plane can use to select the configuration
 ##
 node:
-  ## @param node.id Envoy node id. When empty each pod uses its own pod name (passed as --service-node), which gives every replica a unique, stable-per-pod id. When set, all replicas share this id
+  ## @param node.id Envoy node ID, the same for all replicas. Defaults to the name of the pod
+  ##
   id: ""
-  ## @param node.cluster Envoy node cluster. Defaults to the release name when empty
+  ## @param node.cluster Envoy node cluster. Defaults to the full name of the release
+  ##
   cluster: ""
-
-## @param logLevel Envoy log level (trace, debug, info, warning, error, critical, off)
-logLevel: info
-## @param drainTimeSeconds Envoy listener drain time (passed as --drain-time-s). It applies when the control plane modifies or removes a listener via LDS (and on hot restart); it does NOT make Envoy drain on SIGTERM. See preStopSleepSeconds for pod shutdown
-drainTimeSeconds: 30
-## @param preStopSleepSeconds Seconds the container sleeps in a preStop hook before Envoy receives SIGTERM, so the pod is removed from Service endpoints / load balancers before Envoy stops accepting connections. Uses the native Kubernetes `sleep` lifecycle action (Kubernetes 1.30+, skipped on older clusters). Set 0 to disable. Ignored when `lifecycleHooks` is set. Must be < terminationGracePeriodSeconds
-preStopSleepSeconds: 15
-
-## Overload manager: caps the number of active downstream connections per Envoy instance so a connection flood
-## degrades gracefully instead of exhausting memory/file descriptors. Without it Envoy logs a startup warning.
-## ref: https://www.envoyproxy.io/docs/envoy/latest/configuration/operations/overload_manager/overload_manager#limiting-active-connections
-## @param overloadManager.enabled Add an overload_manager with the global downstream connections resource monitor to the generated bootstrap
-## @param overloadManager.maxActiveDownstreamConnections Maximum active downstream connections per Envoy instance, across all listeners
+## @param extraStaticListeners Listeners to add to the static ones of the generated configuration
+##
+extraStaticListeners: []
+## @param extraStaticClusters Clusters to add to the static ones of the generated configuration, for example for tracing
+##
+extraStaticClusters: []
+## @param overrideConfiguration [object] Values to merge into the generated configuration. A list replaces the whole generated list
+##
+overrideConfiguration: {}
+## @param existingConfigMap Name of a ConfigMap with the whole configuration in the key `envoy.yaml`. The parameters above are not used then
+## It must have a listener on `containerPorts.metrics` that serves /ready, /healthz and /stats/prometheus, or custom probes are necessary
+##
+existingConfigMap: ""
+## @param overloadManager.enabled Limit the number of downstream connections
+## @param overloadManager.maxActiveDownstreamConnections Maximum number of downstream connections of each replica. Adapt it to the memory limit
 ##
 overloadManager:
   enabled: true
   maxActiveDownstreamConnections: 50000
-
-## Provide your own full bootstrap instead of the generated one.
-## @param existingConfigMap Name of an existing ConfigMap with an `envoy.yaml` bootstrap key. Disables the generated bootstrap
-existingConfigMap: ""
-## @param overrideConfiguration [object] Deep-merged on top of the generated bootstrap (e.g. add static listeners, tracing, stats sinks)
-overrideConfiguration: {}
-
+## @param logLevel Envoy log level. Allowed values: `trace`, `debug`, `info`, `warning`, `error`, `critical` or `off`
+##
+logLevel: info
+## @param concurrency Number of worker threads. By default Envoy uses the CPU limit of the container, or the number of CPUs of the node
+##
+concurrency: ""
+## @param drainTimeSeconds Time to drain the connections of a listener that the control plane changes or removes. It has no effect when a pod stops
+##
+drainTimeSeconds: 30
+## @param preStopSleepSeconds Time that Envoy keeps serving after the pod is deleted, until the load balancers stop using it. Requires Kubernetes 1.30. Not used if `lifecycleHooks` is set
+##
+preStopSleepSeconds: 15
 ## @param replicaCount Number of Envoy replicas to deploy
+##
 replicaCount: 2
+## @param minReadySeconds Time that a new pod must be ready before the next one is replaced
+##
+minReadySeconds: 0
 ## @param revisionHistoryLimit The number of old history to retain to allow rollback
+##
 revisionHistoryLimit: 10
 ## @param updateStrategy.type Envoy deployment strategy type
 ## @param updateStrategy.rollingUpdate [object,nullable] Envoy deployment rolling update configuration parameters
+##
 updateStrategy:
   type: RollingUpdate
   rollingUpdate: {}
 
-## @param containerPorts.http Envoy main proxy listener container port. MUST match the port the LDS listener binds
-## @param containerPorts.admin Envoy admin interface container port
+## @param containerPorts.http Container port of the main listener. The control plane must send a listener for this port
+## @param containerPorts.metrics Container port for the probes and the metrics
+## @param containerPorts.admin Port of the admin interface. It only listens on 127.0.0.1
+##
 containerPorts:
   http: 10000
+  metrics: 9902
   admin: 9901
-## @param extraContainerPorts Optional extra listener ports (e.g. an https listener). Must match LDS-bound ports
-## E.g.
+## @param extraContainerPorts Container ports of more listeners
+## e.g:
 ## extraContainerPorts:
 ##   - name: https
 ##     containerPort: 10443
+##   - name: http3
+##     containerPort: 10443
+##     protocol: UDP
+##
 extraContainerPorts: []
-## @param exposeAdmin Publish the admin interface on the Service. The admin always binds 0.0.0.0 inside the pod
-## (so kubelet probes work); this flag only controls Service publication. Keep false in production.
-exposeAdmin: false
-
 ## @param command Override default container command (useful when using custom images)
+##
 command: []
 ## @param args Override default container args (useful when using custom images)
+##
 args: []
 ## @param automountServiceAccountToken Mount Service Account token in pod
+##
 automountServiceAccountToken: false
 ## @param hostAliases Envoy pods host aliases
+##
 hostAliases: []
 ## @param extraEnvVars Array with extra environment variables to add to Envoy nodes
+##
 extraEnvVars: []
 ## @param extraEnvVarsCM Name of existing ConfigMap containing extra env vars for Envoy nodes
+##
 extraEnvVarsCM: ""
 ## @param extraEnvVarsSecret Name of existing Secret containing extra env vars for Envoy nodes
+##
 extraEnvVarsSecret: ""
 ## @param extraVolumes Optionally specify extra list of additional volumes for the Envoy pod(s)
+##
 extraVolumes: []
 ## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the Envoy container(s)
+##
 extraVolumeMounts: []
 ## @param sidecars Add additional sidecar containers to the Envoy pod(s)
+##
 sidecars: []
 ## @param initContainers Add additional init containers to the Envoy pod(s)
+##
 initContainers: []
-## @param tmpDir.sizeLimit Size limit of the emptyDir mounted at /tmp (the root filesystem is read-only)
-tmpDir:
-  sizeLimit: 100Mi
-
 ## Envoy resource requests and limits
 ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
 ## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set
@@ -209,11 +270,7 @@ podSecurityContext:
     type: "RuntimeDefault"
 
 ## Configure Container Security Context
-## NOTE on runAsUser: the standard envoyproxy/envoy image's "envoy" user is uid 101 (verified in the image).
-## The distroless variants run as their base "nonroot" user (uid 65532); uid 101 also works there (the envoy
-## binary does not require the user to exist in /etc/passwd). Set runAsUser: 65532 if you prefer the distroless
-## native user. To bind privileged ports (80/443) inside the pod add the NET_BIND_SERVICE capability, or front
-## Envoy with a Service/LoadBalancer and keep high container ports.
+## To listen on ports below 1024 inside the pod, add the capability NET_BIND_SERVICE
 ## @param containerSecurityContext.enabled Enabled containers' Security Context
 ## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
 ## @param containerSecurityContext.runAsUser Set containers' Security Context runAsUser
@@ -241,10 +298,10 @@ containerSecurityContext:
   seccompProfile:
     type: RuntimeDefault
 
-## Envoy probes. readiness/startup use the admin /ready endpoint (200 only once Envoy has its initial xDS config
-## and is not draining). liveness only checks that the admin port accepts TCP connections, so a slow or unreachable
-## control plane makes pods NotReady instead of restart-looping them.
-## ref: https://www.envoyproxy.io/docs/envoy/latest/operations/admin#get--ready
+## Configure extra options for Envoy containers' liveness, readiness and startup probes
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+## Envoy does not answer before it has received its configuration. The startup probe has a high threshold,
+## so that a pod waits for the control plane instead of restarting.
 ## @param livenessProbe.enabled Enable livenessProbe on Envoy containers
 ## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
 ## @param livenessProbe.periodSeconds Period seconds for livenessProbe
@@ -254,7 +311,7 @@ containerSecurityContext:
 ##
 livenessProbe:
   enabled: true
-  initialDelaySeconds: 10
+  initialDelaySeconds: 0
   periodSeconds: 10
   timeoutSeconds: 5
   failureThreshold: 6
@@ -268,10 +325,10 @@ livenessProbe:
 ##
 readinessProbe:
   enabled: true
-  initialDelaySeconds: 5
-  periodSeconds: 10
+  initialDelaySeconds: 0
+  periodSeconds: 5
   timeoutSeconds: 5
-  failureThreshold: 6
+  failureThreshold: 3
   successThreshold: 1
 ## @param startupProbe.enabled Enable startupProbe on Envoy containers
 ## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
@@ -281,28 +338,36 @@ readinessProbe:
 ## @param startupProbe.successThreshold Success threshold for startupProbe
 ##
 startupProbe:
-  enabled: false
-  initialDelaySeconds: 5
-  periodSeconds: 10
+  enabled: true
+  initialDelaySeconds: 0
+  periodSeconds: 2
   timeoutSeconds: 5
-  failureThreshold: 30
+  failureThreshold: 1000000000
   successThreshold: 1
 ## @param customLivenessProbe Custom livenessProbe that overrides the default one
+##
 customLivenessProbe: {}
 ## @param customReadinessProbe Custom readinessProbe that overrides the default one
+##
 customReadinessProbe: {}
 ## @param customStartupProbe Custom startupProbe that overrides the default one
+##
 customStartupProbe: {}
 ## @param lifecycleHooks lifecycleHooks for the Envoy container(s) to automate configuration before or after startup
+##
 lifecycleHooks: {}
 
 ## @param podLabels Extra labels for Envoy pods
+##
 podLabels: {}
 ## @param podAnnotations Annotations for Envoy pods
+##
 podAnnotations: {}
 ## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+##
 podAffinityPreset: ""
 ## @param podAntiAffinityPreset Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+##
 podAntiAffinityPreset: soft
 ## Node affinity preset
 ## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
@@ -314,83 +379,135 @@ nodeAffinityPreset:
   key: ""
   values: []
 ## @param affinity Affinity for Envoy pods assignment
+##
 affinity: {}
 ## @param nodeSelector Node labels for Envoy pods assignment
+##
 nodeSelector: {}
 ## @param tolerations Tolerations for Envoy pods assignment
+##
 tolerations: []
 ## @param topologySpreadConstraints Topology Spread Constraints for Envoy pod assignment spread across your cluster among failure-domains
+##
 topologySpreadConstraints: []
 ## @param priorityClassName Envoy pods' priorityClassName
+##
 priorityClassName: ""
 ## @param schedulerName Name of the k8s scheduler (other than default)
+##
 schedulerName: ""
 ## @param terminationGracePeriodSeconds Seconds Envoy pod needs to terminate gracefully
+##
 terminationGracePeriodSeconds: 60
 
 ## @section Traffic Exposure parameters
 ##
 service:
   ## @param service.type Envoy service type
+  ##
   type: ClusterIP
-  ## @param service.ports.http Envoy service HTTP port (data-plane listener)
-  ## @param service.ports.admin Envoy service admin port (only published when exposeAdmin=true)
+  ## @param service.ports.http Envoy service HTTP port
+  ##
   ports:
     http: 80
-    admin: 9901
   ## @param service.nodePorts.http Node port for HTTP
-  ## @param service.nodePorts.admin Node port for admin
+  ## NOTE: choose port between <30000-32767>
+  ##
   nodePorts:
     http: ""
-    admin: ""
   ## @param service.clusterIP Envoy service Cluster IP
+  ##
   clusterIP: ""
   ## @param service.loadBalancerIP Envoy service Load Balancer IP
+  ##
   loadBalancerIP: ""
   ## @param service.loadBalancerClass Envoy service Load Balancer class (if type is LoadBalancer)
+  ##
   loadBalancerClass: ""
   ## @param service.loadBalancerSourceRanges Envoy service Load Balancer sources
+  ##
   loadBalancerSourceRanges: []
   ## @param service.externalTrafficPolicy Envoy service external traffic policy
+  ##
   externalTrafficPolicy: Cluster
   ## @param service.sessionAffinity Control where client requests go, to the same pod or round-robin
+  ##
   sessionAffinity: None
   ## @param service.sessionAffinityConfig Additional settings for the sessionAffinity
+  ##
   sessionAffinityConfig: {}
   ## @param service.annotations Additional custom annotations for Envoy service
+  ##
   annotations: {}
-  ## @param service.labels Additional custom labels for Envoy service
-  labels: {}
-  ## @param service.extraPorts Extra ports to expose in the Envoy service (normally used with extraContainerPorts)
+  ## @param service.extraPorts Extra ports to expose in the Envoy service, for the ports in `extraContainerPorts`
+  ##
   extraPorts: []
 
-## @section ServiceAccount parameters
+## @section Autoscaling parameters
+##
+autoscaling:
+  ## Vertical Pod Autoscaler
+  ## ref: https://kubernetes.io/docs/concepts/workloads/autoscaling/#scaling-workloads-vertically
+  ##
+  vpa:
+    ## @param autoscaling.vpa.enabled Enable VPA for Envoy pods
+    ##
+    enabled: false
+    ## @param autoscaling.vpa.annotations Annotations for VPA resource
+    ##
+    annotations: {}
+    ## @param autoscaling.vpa.controlledResources VPA List of resources that the vertical pod autoscaler can control. Defaults to cpu and memory
+    ##
+    controlledResources: []
+    ## @param autoscaling.vpa.maxAllowed VPA Max allowed resources for the pod
+    ##
+    maxAllowed: {}
+    ## @param autoscaling.vpa.minAllowed VPA Min allowed resources for the pod
+    ##
+    minAllowed: {}
+    ## @param autoscaling.vpa.updatePolicy.updateMode Autoscaling update policy
+    ##
+    updatePolicy:
+      updateMode: Auto
+  ## Horizontal Pod Autoscaler
+  ## ref: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+  ##
+  hpa:
+    ## @param autoscaling.hpa.enabled Enable HPA for Envoy pods
+    ##
+    enabled: false
+    ## @param autoscaling.hpa.minReplicas Minimum number of replicas
+    ##
+    minReplicas: 2
+    ## @param autoscaling.hpa.maxReplicas Maximum number of replicas
+    ##
+    maxReplicas: 10
+    ## @param autoscaling.hpa.targetCPU Target CPU utilization percentage
+    ##
+    targetCPU: 80
+    ## @param autoscaling.hpa.targetMemory Target Memory utilization percentage
+    ##
+    targetMemory: ""
+
+## @section Other Parameters
+##
+
+## ServiceAccount configuration
 ##
 serviceAccount:
   ## @param serviceAccount.create Specifies whether a ServiceAccount should be created
+  ##
   create: true
-  ## @param serviceAccount.name The name of the ServiceAccount to use
+  ## @param serviceAccount.name The name of the ServiceAccount to use.
+  ## If not set and create is true, a name is generated using the common.names.fullname template
+  ##
   name: ""
-  ## @param serviceAccount.annotations Additional Service Account annotations
+  ## @param serviceAccount.annotations Additional Service Account annotations (evaluated as a template)
+  ##
   annotations: {}
   ## @param serviceAccount.automountServiceAccountToken Automount service account token for the server service account
+  ##
   automountServiceAccountToken: false
-
-## @section Autoscaling and disruption parameters
-##
-autoscaling:
-  ## Horizontal Pod Autoscaler
-  hpa:
-    ## @param autoscaling.hpa.enabled Enable HPA for Envoy
-    enabled: false
-    ## @param autoscaling.hpa.minReplicas Minimum number of Envoy replicas
-    minReplicas: 2
-    ## @param autoscaling.hpa.maxReplicas Maximum number of Envoy replicas
-    maxReplicas: 10
-    ## @param autoscaling.hpa.targetCPU Target CPU utilization percentage
-    targetCPU: 80
-    ## @param autoscaling.hpa.targetMemory Target Memory utilization percentage
-    targetMemory: ""
 ## Pod Disruption Budget
 ## @param pdb.create Enable/disable a Pod Disruption Budget creation
 ## @param pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
@@ -401,54 +518,98 @@ pdb:
   minAvailable: ""
   maxUnavailable: ""
 
-## @section NetworkPolicy parameters
+## Network Policies
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 ##
 networkPolicy:
   ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created
+  ##
   enabled: true
   ## @param networkPolicy.allowExternal Don't require server label for connections
+  ## When set to false, only pods with the label `<fullname>-client: "true"` can reach Envoy, and those that match the labels below
+  ##
   allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations
+  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
+  ## When set to false, only DNS and the control plane are allowed. Add the upstream servers to extraEgress
+  ##
   allowExternalEgress: true
   ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+  ##
   extraIngress: []
   ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy
+  ##
   extraEgress: []
   ## @param networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
+  ##
   ingressNSMatchLabels: {}
   ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
-  ingressNSPodMatchLabels: {}
-  ## @param networkPolicy.adminIngressFrom NetworkPolicy peers allowed to reach the admin port when `metrics.enabled` or `exposeAdmin` is true. Empty allows any source. The admin interface has mutating endpoints, so restricting it (e.g. to your Prometheus namespace) is recommended
-  ## e.g:
-  ## adminIngressFrom:
-  ##   - namespaceSelector:
-  ##       matchLabels:
-  ##         kubernetes.io/metadata.name: monitoring
   ##
-  adminIngressFrom: []
+  ingressNSPodMatchLabels: {}
 
 ## @section Metrics parameters
 ##
 metrics:
-  ## @param metrics.enabled Enable scraping of Envoy admin Prometheus stats (/stats/prometheus on the admin port)
+  ## @param metrics.enabled Expose the Prometheus metrics of Envoy
+  ##
   enabled: false
-  ## @param metrics.annotations Annotations for the Prometheus pod/service scrape
-  annotations: {}
+  ## @param metrics.service.ports.metrics Metrics service port
+  ## @param metrics.service.annotations [object] Annotations for the metrics service
+  ##
+  service:
+    ports:
+      metrics: 9902
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/path: /stats/prometheus
+      prometheus.io/port: "{{ .Values.metrics.service.ports.metrics }}"
   ## Prometheus Operator ServiceMonitor configuration
+  ##
   serviceMonitor:
-    ## @param metrics.serviceMonitor.enabled Create a ServiceMonitor for Envoy admin stats
+    ## @param metrics.serviceMonitor.enabled Create ServiceMonitor Resource for scraping metrics using Prometheus Operator
+    ##
     enabled: false
-    ## @param metrics.serviceMonitor.namespace Namespace in which the ServiceMonitor is created
+    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor Resource (defaults to the Release Namespace)
+    ##
     namespace: ""
-    ## @param metrics.serviceMonitor.path Stats path to scrape
-    path: /stats/prometheus
-    ## @param metrics.serviceMonitor.interval Scrape interval
+    ## @param metrics.serviceMonitor.interval Interval at which metrics should be scraped.
+    ##
     interval: ""
-    ## @param metrics.serviceMonitor.scrapeTimeout Scrape timeout
+    ## @param metrics.serviceMonitor.scrapeTimeout Timeout after which the scrape is ended
+    ##
     scrapeTimeout: ""
-    ## @param metrics.serviceMonitor.labels Extra labels for the ServiceMonitor
+    ## @param metrics.serviceMonitor.labels Additional labels that can be used so ServiceMonitor will be discovered by Prometheus
+    ##
     labels: {}
+    ## @param metrics.serviceMonitor.annotations Annotations for the ServiceMonitor
+    ##
+    annotations: {}
+    ## @param metrics.serviceMonitor.selector Prometheus instance selector labels
+    ##
+    selector: {}
+    ## @param metrics.serviceMonitor.jobLabel The name of the label on the target service to use as the job name in prometheus.
+    ##
+    jobLabel: ""
+    ## @param metrics.serviceMonitor.honorLabels honorLabels chooses the metric's labels on collisions with target labels
+    ##
+    honorLabels: false
     ## @param metrics.serviceMonitor.relabelings RelabelConfigs to apply to samples before scraping
+    ##
     relabelings: []
     ## @param metrics.serviceMonitor.metricRelabelings MetricRelabelConfigs to apply to samples before ingestion
+    ##
     metricRelabelings: []
+  ## Prometheus Operator PrometheusRule configuration
+  ##
+  prometheusRule:
+    ## @param metrics.prometheusRule.enabled Create a PrometheusRule for Prometheus Operator
+    ##
+    enabled: false
+    ## @param metrics.prometheusRule.namespace Namespace for the PrometheusRule Resource (defaults to the Release Namespace)
+    ##
+    namespace: ""
+    ## @param metrics.prometheusRule.labels Additional labels that can be used so PrometheusRule will be discovered by Prometheus
+    ##
+    labels: {}
+    ## @param metrics.prometheusRule.rules PrometheusRule rules to configure
+    ##
+    rules: []

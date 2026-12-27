@@ -2849,6 +2849,45 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 1.40.2
+    created: "2026-12-27T08:31:32.297598615Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Envoy is a high-performance L4 and L7 proxy. This chart deploys only
+      the data plane. The listeners, routes, clusters and certificates come from an
+      external xDS control plane.
+    digest: 9afd035ad7977fb0c527214d333adc268b5972e511543cb349ad921be746a234
+    home: https://www.envoyproxy.io
+    icon: https://raw.githubusercontent.com/cncf/artwork/master/projects/envoy/icon/color/envoy-icon-color.svg
+    keywords:
+    - envoy
+    - proxy
+    - xds
+    - ads
+    - load-balancer
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: envoy
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/envoy
+    - https://github.com/envoyproxy/envoy
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/envoy-2.1.0/envoy-2.1.0.tgz
+    version: 2.1.0
+  - annotations:
+      images: |
+        - name: envoy
+          image: docker.io/envoyproxy/envoy:distroless-v1.40.2
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 1.40.2
     created: "2026-12-27T00:42:39.312645345Z"
     dependencies:
     - name: common
@@ -10035,4 +10074,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-27T00:42:39.312934972Z"
+generated: "2026-12-27T08:31:32.297812231Z"

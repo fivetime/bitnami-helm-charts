@@ -52,6 +52,20 @@ Name of the metrics service
 {{- end -}}
 
 {{/*
+Name of the headless service of the StatefulSet
+*/}}
+{{- define "envoy.headless.fullname" -}}
+{{- printf "%s-headless" (include "common.names.fullname" . | trunc 54 | trimSuffix "-") -}}
+{{- end -}}
+
+{{/*
+API version of the Deployment or the StatefulSet
+*/}}
+{{- define "envoy.workload.apiVersion" -}}
+{{- include (printf "common.capabilities.%s.apiVersion" (lower .Values.kind)) . -}}
+{{- end -}}
+
+{{/*
 Host name or IP address of the control plane
 */}}
 {{- define "envoy.controlPlane.host" -}}
@@ -266,6 +280,8 @@ Compile all warnings into a single message, and call fail.
 */}}
 {{- define "envoy.validateValues" -}}
 {{- $messages := list -}}
+{{- $messages = append $messages (include "envoy.validateValues.kind" .) -}}
+{{- $messages = append $messages (include "envoy.validateValues.persistence" .) -}}
 {{- $messages = append $messages (include "envoy.validateValues.controlPlane" .) -}}
 {{- $messages = append $messages (include "envoy.validateValues.tls" .) -}}
 {{- $messages = append $messages (include "envoy.validateValues.admin" .) -}}
@@ -277,6 +293,52 @@ Compile all warnings into a single message, and call fail.
 {{- $message := join "\n" $messages -}}
 {{- if $message -}}
 {{- printf "\nVALUES VALIDATION:\n%s" $message | fail -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Envoy - Deployment or StatefulSet */}}
+{{- define "envoy.validateValues.kind" -}}
+{{- $strategy := .Values.updateStrategy | default dict -}}
+{{- if eq .Values.kind "Deployment" -}}
+{{- if not (has $strategy.type (list nil "RollingUpdate" "Recreate")) }}
+envoy: updateStrategy.type
+    Allowed values for a Deployment are RollingUpdate and Recreate.
+{{- end -}}
+{{- else if eq .Values.kind "StatefulSet" -}}
+{{- if not (has $strategy.type (list nil "RollingUpdate" "OnDelete")) }}
+envoy: updateStrategy.type
+    Allowed values for a StatefulSet are RollingUpdate and OnDelete.
+{{- end -}}
+{{- if hasKey ($strategy.rollingUpdate | default dict) "maxSurge" }}
+envoy: updateStrategy.rollingUpdate.maxSurge
+    A StatefulSet has no maxSurge.
+{{- end -}}
+{{- if not (has .Values.podManagementPolicy (list "Parallel" "OrderedReady")) }}
+envoy: podManagementPolicy
+    Allowed values are Parallel and OrderedReady.
+{{- end -}}
+{{- /* The pods have a label with this name and a hash of 10 characters */}}
+{{- if gt (len (include "common.names.fullname" .)) 52 }}
+envoy: fullnameOverride
+    The name {{ include "common.names.fullname" . }} is too long for a StatefulSet. It can have 52 characters.
+{{- end -}}
+{{- else }}
+envoy: kind
+    Allowed values are Deployment and StatefulSet.
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Envoy - Persistence */}}
+{{- define "envoy.validateValues.persistence" -}}
+{{- if .Values.persistence.enabled -}}
+{{- if ne .Values.kind "StatefulSet" }}
+envoy: persistence.enabled
+    Only the pods of a StatefulSet have a volume of their own. Set kind to StatefulSet.
+{{- end -}}
+{{- if and .Values.persistence.existingClaim (or .Values.autoscaling.hpa.enabled (gt (int .Values.replicaCount) 1)) }}
+envoy: persistence.existingClaim
+    All replicas would write to the same files. Set replicaCount to 1 without HPA, or leave it empty.
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

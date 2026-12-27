@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0 (2026-12-27)
+
+* [bitnami/envoy] Add `kind: StatefulSet` and `persistence`, to give each replica a volume for access logs that outlives the pod
+
 ## 2.1.0 (2026-12-27)
 
 * [bitnami/envoy] Add `admin.socketPath` and `admin.socketMode`, to serve the admin interface on a Unix socket instead of a TCP port

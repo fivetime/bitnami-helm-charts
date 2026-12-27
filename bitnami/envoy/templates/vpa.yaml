@@ -29,8 +29,8 @@ spec:
         minAllowed: {{- toYaml . | nindent 10 }}
         {{- end }}
   targetRef:
-    apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
-    kind: Deployment
+    apiVersion: {{ include "envoy.workload.apiVersion" . }}
+    kind: {{ .Values.kind }}
     name: {{ include "common.names.fullname" . }}
   {{- if .Values.autoscaling.vpa.updatePolicy }}
   updatePolicy:

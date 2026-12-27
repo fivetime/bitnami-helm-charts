@@ -13,6 +13,9 @@
 global:
   imageRegistry: ""
   imagePullSecrets: []
+  ## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
+  ##
+  defaultStorageClass: ""
   security:
     ## @param global.security.allowInsecureImages Allows skipping image verification
     ##
@@ -49,18 +52,18 @@ clusterDomain: cluster.local
 ## @param extraDeploy Array of extra objects to deploy with the release
 ##
 extraDeploy: []
-## Enable diagnostic mode in the deployment
+## Enable diagnostic mode
 ## The distroless image has no shell, so this mode uses the tag without the prefix `distroless-` instead
 ##
 diagnosticMode:
   ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
   ##
   enabled: false
-  ## @param diagnosticMode.command Command to override all containers in the deployment
+  ## @param diagnosticMode.command Command to override all containers
   ##
   command:
     - sleep
-  ## @param diagnosticMode.args Args to override all containers in the deployment
+  ## @param diagnosticMode.args Args to override all containers
   ##
   args:
     - infinity
@@ -186,6 +189,9 @@ drainTimeSeconds: 30
 ## @param preStopSleepSeconds Time that Envoy keeps serving after the pod is deleted, until the load balancers stop using it. Requires Kubernetes 1.30. Not used if `lifecycleHooks` is set
 ##
 preStopSleepSeconds: 15
+## @param kind Use a Deployment or a StatefulSet. With a StatefulSet each replica can have a volume of its own, see `persistence`
+##
+kind: Deployment
 ## @param replicaCount Number of Envoy replicas to deploy
 ##
 replicaCount: 2
@@ -195,8 +201,12 @@ minReadySeconds: 0
 ## @param revisionHistoryLimit The number of old history to retain to allow rollback
 ##
 revisionHistoryLimit: 10
-## @param updateStrategy.type Envoy deployment strategy type
-## @param updateStrategy.rollingUpdate [object,nullable] Envoy deployment rolling update configuration parameters
+## @param podManagementPolicy Start and scale the pods of the StatefulSet at once (`Parallel`) or one after the other (`OrderedReady`). Updates always replace one after the other
+## NOTE: it cannot be changed later
+##
+podManagementPolicy: Parallel
+## @param updateStrategy.type Update strategy type: `RollingUpdate`, or `Recreate` for a Deployment, or `OnDelete` for a StatefulSet
+## @param updateStrategy.rollingUpdate [object,nullable] Rolling update configuration parameters
 ##
 updateStrategy:
   type: RollingUpdate
@@ -447,9 +457,67 @@ service:
   ## @param service.annotations Additional custom annotations for Envoy service
   ##
   annotations: {}
+  ## Headless service, only with a StatefulSet
+  ##
+  headless:
+    ## @param service.headless.annotations Annotations for the headless service of the StatefulSet
+    ##
+    annotations: {}
   ## @param service.extraPorts Extra ports to expose in the Envoy service, for the ports in `extraContainerPorts`
   ##
   extraPorts: []
+
+## @section Persistence parameters
+##
+
+## A volume for each replica that outlives the pod, e.g. for access logs. Only with a StatefulSet
+## Except for the switch itself, volumes that exist are not changed by these parameters
+##
+persistence:
+  ## @param persistence.enabled Give each replica of the StatefulSet a volume. Its name in the pod is `logs`
+  ##
+  enabled: false
+  ## @param persistence.mountPath Path of the volume in the Envoy container
+  ##
+  mountPath: /var/log/envoy
+  ## @param persistence.subPath Folder of the volume to mount
+  ##
+  subPath: ""
+  ## @param persistence.existingClaim Use an existing PersistentVolumeClaim (evaluated as a template). Only with one replica
+  ##
+  existingClaim: ""
+  ## @param persistence.storageClass Storage class of the volumes. The default one is used if it is empty, and none if it is `-`
+  ##
+  storageClass: ""
+  ## @param persistence.accessModes Access modes of the volumes
+  ##
+  accessModes:
+    - ReadWriteOnce
+  ## @param persistence.size Size of the volumes
+  ##
+  size: 8Gi
+  ## @param persistence.labels Labels for the PersistentVolumeClaims
+  ##
+  labels: {}
+  ## @param persistence.annotations Annotations for the PersistentVolumeClaims
+  ##
+  annotations: {}
+  ## @param persistence.selector Selector for existing PersistentVolumes
+  ##
+  selector: {}
+  ## @param persistence.dataSource Data source for the PersistentVolumeClaims
+  ##
+  dataSource: {}
+## What happens to the PersistentVolumeClaims of the StatefulSet
+## ref: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
+## @param persistentVolumeClaimRetentionPolicy.enabled Write the policy into the StatefulSet. It is supported since Kubernetes 1.27
+## @param persistentVolumeClaimRetentionPolicy.whenScaled `Retain` or `Delete` the volumes of removed replicas
+## @param persistentVolumeClaimRetentionPolicy.whenDeleted `Retain` or `Delete` the volumes when the StatefulSet is deleted
+##
+persistentVolumeClaimRetentionPolicy:
+  enabled: false
+  whenScaled: Retain
+  whenDeleted: Retain
 
 ## @section Autoscaling parameters
 ##

@@ -14,7 +14,7 @@ APP VERSION: {{ .Chart.AppVersion }}
 
 The chart has been deployed in diagnostic mode: the probes are off and the command is overridden. To open a shell and start Envoy:
 
-    kubectl exec --namespace {{ $namespace }} -ti deploy/{{ $fullname }} -- bash
+    kubectl exec --namespace {{ $namespace }} -ti {{ lower .Values.kind }}/{{ $fullname }} -- bash
     envoy --config-path /etc/envoy/envoy.yaml --service-node $POD_NAME
 {{- else }}
 
@@ -46,10 +46,10 @@ To see the configuration that Envoy has received:
 
 The admin interface listens on the Unix socket {{ .Values.admin.socketPath }} in the pod. The image of Envoy has no HTTP client, so use a sidecar that mounts the folder of the socket and may open it:
 
-    kubectl exec --namespace {{ $namespace }} deploy/{{ $fullname }} --container SIDECAR -- curl --silent --unix-socket {{ .Values.admin.socketPath }} http://localhost/config_dump
+    kubectl exec --namespace {{ $namespace }} {{ lower .Values.kind }}/{{ $fullname }} --container SIDECAR -- curl --silent --unix-socket {{ .Values.admin.socketPath }} http://localhost/config_dump
 {{- else }}
 
-    kubectl port-forward --namespace {{ $namespace }} deploy/{{ $fullname }} {{ .Values.containerPorts.admin }}:{{ .Values.containerPorts.admin }} &
+    kubectl port-forward --namespace {{ $namespace }} {{ lower .Values.kind }}/{{ $fullname }} {{ .Values.containerPorts.admin }}:{{ .Values.containerPorts.admin }} &
     curl http://127.0.0.1:{{ .Values.containerPorts.admin }}/config_dump
 {{- end }}
 {{- end }}

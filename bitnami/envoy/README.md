@@ -169,6 +169,45 @@ extraVolumeMounts:
 - 复用长连接的客户端仍可能遇到个别请求失败，请开启客户端的重试。
 - 这个功能需要 Kubernetes 1.30。更早的版本请用 `lifecycleHooks`，并换成带 shell 的镜像。
 
+### Persistent access logs
+
+默认的 Deployment 没有持久卷，Pod 删除后，写到文件的访问日志就没了。日志不能丢时（例如用来计费），改用 StatefulSet，每个副本有自己的卷：
+
+```yaml
+kind: StatefulSet
+persistence:
+  enabled: true
+  size: 20Gi
+```
+
+- 卷挂载在 `/var/log/envoy`，在 Pod 里的名字是 `logs`。写哪个文件由控制面下发的监听器决定。
+- Pod 删除、重建后仍用原来的卷。缩容和卸载默认也保留卷，要自动删除请设置 `persistentVolumeClaimRetentionPolicy`。
+- 缩容后，留在卷里的日志要等扩容回来才会继续发送。使用 HPA 时要注意。
+- 节点失联时，StatefulSet 不会自动在别的节点重建 Pod，要先确认节点已停机，再强制删除 Pod。
+- 日志不会自动轮转或清理，写满后会丢日志，请由发送日志的容器负责。
+
+发送日志的容器写在 `initContainers` 里，并设 `restartPolicy: Always`（原生 sidecar，需要 Kubernetes 1.29）。它在 Envoy 之前启动，在 Envoy **退出之后**才收到停止信号，所以能发完最后的日志：
+
+```yaml
+initContainers:
+  - name: log-shipper
+    image: example.com/log-shipper:1.0.0
+    restartPolicy: Always
+    securityContext:
+      runAsUser: 101
+    volumeMounts:
+      - name: logs
+        mountPath: /var/log/envoy
+```
+
+- 所有容器共用 `terminationGracePeriodSeconds`（默认 60 秒），`preStopSleepSeconds` 也算在内。
+- 停止信号由镜像决定，不一定是 `TERM`。例如 nginx 镜像用的是 `QUIT`。没有处理它的程序会一直等到时限结束。
+- 需要管理接口时，再挂载 `admin.socketPath` 所在的卷，见 [Admin interface](#admin-interface)。
+
+⚠ 已有的 release 从 Deployment 改为 StatefulSet 时会短暂中断：Helm 建好 StatefulSet 就删除旧的 Deployment，不等新的 Pod 就绪。旧 Pod 只会再服务 `preStopSleepSeconds` 秒。实测中断约 4 秒；创建卷或拉镜像慢时会更久。不能中断时，请另装一个 release，再把流量切过去。
+
+`podManagementPolicy` 和 `persistence` 里卷的参数安装后不能再改。要改时，先用 `kubectl delete statefulset --cascade=orphan` 删除 StatefulSet（Pod 和卷会保留），再升级。已有的卷不会随之改变。
+
 ### Resource requests and limits
 
 `resourcesPreset` 只适合测试，生产环境请设置 `resources`。
@@ -231,6 +270,7 @@ metrics:
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`    |
 | `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
+| `global.defaultStorageClass`                          | Global default StorageClass for Persistent Volume(s)                                                                                                                                                                                                                                                                                                                | `""`    |
 | `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
 | `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
 
@@ -247,8 +287,8 @@ metrics:
 | `clusterDomain`          | Kubernetes cluster domain name                                                          | `cluster.local` |
 | `extraDeploy`            | Array of extra objects to deploy with the release                                       | `[]`            |
 | `diagnosticMode.enabled` | Enable diagnostic mode (all probes will be disabled and the command will be overridden) | `false`         |
-| `diagnosticMode.command` | Command to override all containers in the deployment                                    | `["sleep"]`     |
-| `diagnosticMode.args`    | Args to override all containers in the deployment                                       | `["infinity"]`  |
+| `diagnosticMode.command` | Command to override all containers                                                      | `["sleep"]`     |
+| `diagnosticMode.args`    | Args to override all containers                                                         | `["infinity"]`  |
 
 ### Envoy parameters
 
@@ -288,11 +328,13 @@ metrics:
 | `concurrency`                                       | Number of worker threads. By default Envoy uses the CPU limit of the container, or the number of CPUs of the node                                                                          | `""`                    |
 | `drainTimeSeconds`                                  | Time to drain the connections of a listener that the control plane changes or removes. It has no effect when a pod stops                                                                   | `30`                    |
 | `preStopSleepSeconds`                               | Time that Envoy keeps serving after the pod is deleted, until the load balancers stop using it. Requires Kubernetes 1.30. Not used if `lifecycleHooks` is set                              | `15`                    |
+| `kind`                                              | Use a Deployment or a StatefulSet. With a StatefulSet each replica can have a volume of its own, see `persistence`                                                                         | `Deployment`            |
 | `replicaCount`                                      | Number of Envoy replicas to deploy                                                                                                                                                         | `2`                     |
 | `minReadySeconds`                                   | Time that a new pod must be ready before the next one is replaced                                                                                                                          | `0`                     |
 | `revisionHistoryLimit`                              | The number of old history to retain to allow rollback                                                                                                                                      | `10`                    |
-| `updateStrategy.type`                               | Envoy deployment strategy type                                                                                                                                                             | `RollingUpdate`         |
-| `updateStrategy.rollingUpdate`                      | Envoy deployment rolling update configuration parameters                                                                                                                                   | `{}`                    |
+| `podManagementPolicy`                               | Start and scale the pods of the StatefulSet at once (`Parallel`) or one after the other (`OrderedReady`). Updates always replace one after the other                                       | `Parallel`              |
+| `updateStrategy.type`                               | Update strategy type: `RollingUpdate`, or `Recreate` for a Deployment, or `OnDelete` for a StatefulSet                                                                                     | `RollingUpdate`         |
+| `updateStrategy.rollingUpdate`                      | Rolling update configuration parameters                                                                                                                                                    | `{}`                    |
 | `containerPorts.http`                               | Container port of the main listener. The control plane must send a listener for this port                                                                                                  | `10000`                 |
 | `containerPorts.metrics`                            | Container port for the probes and the metrics                                                                                                                                              | `9902`                  |
 | `containerPorts.admin`                              | Port of the admin interface. It only listens on 127.0.0.1. Not used if `admin.socketPath` is set                                                                                           | `9901`                  |
@@ -378,7 +420,27 @@ metrics:
 | `service.sessionAffinity`          | Control where client requests go, to the same pod or round-robin                   | `None`      |
 | `service.sessionAffinityConfig`    | Additional settings for the sessionAffinity                                        | `{}`        |
 | `service.annotations`              | Additional custom annotations for Envoy service                                    | `{}`        |
+| `service.headless.annotations`     | Annotations for the headless service of the StatefulSet                            | `{}`        |
 | `service.extraPorts`               | Extra ports to expose in the Envoy service, for the ports in `extraContainerPorts` | `[]`        |
+
+### Persistence parameters
+
+| Name                                               | Description                                                                                 | Value               |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------- |
+| `persistence.enabled`                              | Give each replica of the StatefulSet a volume. Its name in the pod is `logs`                | `false`             |
+| `persistence.mountPath`                            | Path of the volume in the Envoy container                                                   | `/var/log/envoy`    |
+| `persistence.subPath`                              | Folder of the volume to mount                                                               | `""`                |
+| `persistence.existingClaim`                        | Use an existing PersistentVolumeClaim (evaluated as a template). Only with one replica      | `""`                |
+| `persistence.storageClass`                         | Storage class of the volumes. The default one is used if it is empty, and none if it is `-` | `""`                |
+| `persistence.accessModes`                          | Access modes of the volumes                                                                 | `["ReadWriteOnce"]` |
+| `persistence.size`                                 | Size of the volumes                                                                         | `8Gi`               |
+| `persistence.labels`                               | Labels for the PersistentVolumeClaims                                                       | `{}`                |
+| `persistence.annotations`                          | Annotations for the PersistentVolumeClaims                                                  | `{}`                |
+| `persistence.selector`                             | Selector for existing PersistentVolumes                                                     | `{}`                |
+| `persistence.dataSource`                           | Data source for the PersistentVolumeClaims                                                  | `{}`                |
+| `persistentVolumeClaimRetentionPolicy.enabled`     | Write the policy into the StatefulSet. It is supported since Kubernetes 1.27                | `false`             |
+| `persistentVolumeClaimRetentionPolicy.whenScaled`  | `Retain` or `Delete` the volumes of removed replicas                                        | `Retain`            |
+| `persistentVolumeClaimRetentionPolicy.whenDeleted` | `Retain` or `Delete` the volumes when the StatefulSet is deleted                            | `Retain`            |
 
 ### Autoscaling parameters
 
@@ -451,6 +513,10 @@ metrics:
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 2.2.0
+
+增加了可选的 StatefulSet 模式，见 [Persistent access logs](#persistent-access-logs)。默认仍是 Deployment，行为不变。
 
 ### To 2.0.0
 

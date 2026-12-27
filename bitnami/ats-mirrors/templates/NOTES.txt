@@ -17,7 +17,7 @@ The chart has been deployed in diagnostic mode. The mirror does not answer until
 
 1. Traffic Server needs these rules in its remap.config. The first rule for a host name counts, so remove older ones:
 
-{{- range $name, $repository := include "atsmirrors.repositories" . | fromYaml }}
+{{- range $name, $repository := include "ats-mirrors.repositories" . | fromYaml }}
   map http://{{ $repository.host }}/ {{ $repository.origin }}
 {{- end }}
 
@@ -30,5 +30,5 @@ The chart has been deployed in diagnostic mode. The mirror does not answer until
   helm test --namespace {{ .Release.Namespace }} {{ .Release.Name }} --logs
 {{- end }}
 
-{{- include "common.warnings.rollingTag" .Values.nginx.image }}
-{{- include "atsmirrors.validateValues" . }}
+{{- include "common.warnings.rollingTag" .Values.image }}
+{{- include "ats-mirrors.validateValues" . }}

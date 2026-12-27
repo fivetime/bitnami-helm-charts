@@ -35,10 +35,14 @@ spec:
         {{- include "common.tplvalues.render" (dict "value" $v.podAnnotations "context" $) | nindent 8 }}
         {{- end }}
     spec:
-      {{- with include "common.images.renderPullSecrets" (dict "images" (list $v.nginx.image) "context" $) }}
+      {{- with include "common.images.renderPullSecrets" (dict "images" (list $v.image) "context" $) }}
       {{- . | nindent 6 }}
       {{- end }}
-      automountServiceAccountToken: false
+      serviceAccountName: {{ include "ats-mirrors.serviceAccountName" . }}
+      automountServiceAccountToken: {{ $v.automountServiceAccountToken }}
+      {{- if $v.hostAliases }}
+      hostAliases: {{- include "common.tplvalues.render" (dict "value" $v.hostAliases "context" $) | nindent 8 }}
+      {{- end }}
       enableServiceLinks: false
       terminationGracePeriodSeconds: {{ $v.terminationGracePeriodSeconds }}
       {{- if $v.podSecurityContext.enabled }}
@@ -72,41 +76,64 @@ spec:
       {{- end }}
       containers:
         - name: nginx
-          image: {{ include "common.images.image" (dict "imageRoot" $v.nginx.image "global" $v.global) }}
-          imagePullPolicy: {{ $v.nginx.image.pullPolicy | quote }}
-          {{- if $v.nginx.containerSecurityContext.enabled }}
-          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" $v.nginx.containerSecurityContext "context" $) | nindent 12 }}
+          image: {{ include "common.images.image" (dict "imageRoot" $v.image "global" $v.global) }}
+          imagePullPolicy: {{ $v.image.pullPolicy | quote }}
+          {{- if $v.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" $v.containerSecurityContext "context" $) | nindent 12 }}
           {{- end }}
           {{- if $v.diagnosticMode.enabled }}
           command: {{- include "common.tplvalues.render" (dict "value" $v.diagnosticMode.command "context" $) | nindent 12 }}
           args: {{- include "common.tplvalues.render" (dict "value" $v.diagnosticMode.args "context" $) | nindent 12 }}
           {{- else }}
-          command: ["sh", "/etc/mirrors/start.sh"]
+          command: {{- include "common.tplvalues.render" (dict "value" ($v.command | default (list "sh" "/etc/mirrors/start.sh")) "context" $) | nindent 12 }}
+          {{- if $v.args }}
+          args: {{- include "common.tplvalues.render" (dict "value" $v.args "context" $) | nindent 12 }}
+          {{- end }}
+          {{- if $v.lifecycleHooks }}
+          lifecycle: {{- include "common.tplvalues.render" (dict "value" $v.lifecycleHooks "context" $) | nindent 12 }}
+          {{- else }}
           lifecycle:
             preStop:
               exec:
                 # Until the load balancer no longer uses the pod. start.sh does the rest
                 command: ["sleep", "{{ int $v.preStopSleepSeconds }}"]
           {{- end }}
+          {{- end }}
+          {{- if $v.extraEnvVars }}
+          env: {{- include "common.tplvalues.render" (dict "value" $v.extraEnvVars "context" $) | nindent 12 }}
+          {{- end }}
+          {{- if or $v.extraEnvVarsCM $v.extraEnvVarsSecret }}
+          envFrom:
+            {{- if $v.extraEnvVarsCM }}
+            - configMapRef:
+                name: {{ include "common.tplvalues.render" (dict "value" $v.extraEnvVarsCM "context" $) }}
+            {{- end }}
+            {{- if $v.extraEnvVarsSecret }}
+            - secretRef:
+                name: {{ include "common.tplvalues.render" (dict "value" $v.extraEnvVarsSecret "context" $) }}
+            {{- end }}
+          {{- end }}
           ports:
             - name: http
-              containerPort: {{ $v.nginx.containerPorts.http }}
+              containerPort: {{ $v.containerPorts.http }}
             {{- if $v.tls.enabled }}
             - name: https
-              containerPort: {{ $v.nginx.containerPorts.https }}
+              containerPort: {{ $v.containerPorts.https }}
             {{- end }}
             - name: health
-              containerPort: {{ $v.nginx.containerPorts.health }}
-          {{- with include "atsmirrors.probe" (dict "probe" "livenessProbe" "context" $) }}
+              containerPort: {{ $v.containerPorts.health }}
+            {{- if $v.extraContainerPorts }}
+            {{- include "common.tplvalues.render" (dict "value" $v.extraContainerPorts "context" $) | nindent 12 }}
+            {{- end }}
+          {{- range $probe := list "startupProbe" "livenessProbe" "readinessProbe" }}
+          {{- with include "ats-mirrors.probe" (dict "probe" $probe "context" $) }}
           {{- . | nindent 10 }}
           {{- end }}
-          {{- with include "atsmirrors.probe" (dict "probe" "readinessProbe" "context" $) }}
-          {{- . | nindent 10 }}
           {{- end }}
-          {{- if $v.nginx.resources }}
-          resources: {{- toYaml $v.nginx.resources | nindent 12 }}
-          {{- else if ne $v.nginx.resourcesPreset "none" }}
-          resources: {{- include "common.resources.preset" (dict "type" $v.nginx.resourcesPreset) | nindent 12 }}
+          {{- if $v.resources }}
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          {{- else if ne $v.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" $v.resourcesPreset) | nindent 12 }}
           {{- end }}
           volumeMounts:
             - name: config
@@ -119,8 +146,8 @@ spec:
               mountPath: /tls
               readOnly: true
             {{- end }}
-            {{- if $v.nginx.extraVolumeMounts }}
-            {{- include "common.tplvalues.render" (dict "value" $v.nginx.extraVolumeMounts "context" $) | nindent 12 }}
+            {{- if $v.extraVolumeMounts }}
+            {{- include "common.tplvalues.render" (dict "value" $v.extraVolumeMounts "context" $) | nindent 12 }}
             {{- end }}
         {{- if $v.sidecars }}
         {{- include "common.tplvalues.render" (dict "value" $v.sidecars "context" $) | nindent 8 }}
@@ -135,7 +162,7 @@ spec:
         {{- if $v.tls.enabled }}
         - name: tls
           secret:
-            secretName: {{ include "atsmirrors.tlsSecretName" . }}
+            secretName: {{ include "ats-mirrors.tlsSecretName" . }}
             # Group read for fsGroup
             defaultMode: 0440
             # HTTP does not wait for the certificate. It appears here when it is issued

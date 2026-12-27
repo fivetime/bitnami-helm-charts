@@ -4,9 +4,9 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- $v := .Values }}
-{{- $headless := printf "%s.%s.svc.%s" ($v.ats.headlessService | default (printf "%s-headless" $v.ats.name)) (include "atsmirrors.ats.namespace" .) $v.clusterDomain }}
-{{- $repositories := include "atsmirrors.repositories" . | fromYaml }}
-{{- $ports := $v.nginx.containerPorts }}
+{{- $headless := printf "%s.%s.svc.%s" ($v.ats.headlessService | default (printf "%s-headless" $v.ats.name)) (include "ats-mirrors.ats.namespace" .) $v.clusterDomain }}
+{{- $repositories := include "ats-mirrors.repositories" . | fromYaml }}
+{{- $ports := $v.containerPorts }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -43,15 +43,15 @@ data:
       sleep 1
     done
   nginx.conf: |
-    worker_processes {{ int $v.nginx.workerProcesses }};
-    worker_rlimit_nofile {{ add (mul 2 (int $v.nginx.workerConnections)) 1024 }};
+    worker_processes {{ int $v.workerProcesses }};
+    worker_rlimit_nofile {{ add (mul 2 (int $v.workerConnections)) 1024 }};
     # Time for the running downloads, and half a minute for start.sh
     worker_shutdown_timeout {{ sub (int $v.terminationGracePeriodSeconds) (add (int $v.preStopSleepSeconds) 30) }}s;
     pid /tmp/nginx.pid;
     error_log /dev/stderr warn;
 
     events {
-      worker_connections {{ int $v.nginx.workerConnections }};
+      worker_connections {{ int $v.workerConnections }};
     }
 
     http {
@@ -140,7 +140,7 @@ data:
       map $uri $internal {
         default 0;
         {{- range $v.ats.denyPaths }}
-        "~*^/[^/]+{{ include "atsmirrors.regex" . }}" 1;
+        "~*^/[^/]+{{ include "ats-mirrors.regex" . }}" 1;
         {{- end }}
       }
 
@@ -201,9 +201,9 @@ data:
       ssl_session_cache shared:tls:10m;
       ssl_session_timeout 1h;
       {{- end }}
-      {{- if $v.nginx.extraHttpConfig }}
+      {{- if $v.extraHttpConfig }}
 
-      {{- include "common.tplvalues.render" (dict "value" $v.nginx.extraHttpConfig "context" $) | nindent 6 }}
+      {{- include "common.tplvalues.render" (dict "value" $v.extraHttpConfig "context" $) | nindent 6 }}
       {{- end }}
 
       ################################ servers ###############################
@@ -253,20 +253,20 @@ data:
         if ($internal) {
           return 404;
         }
-        {{- if $v.nginx.extraServerConfig }}
-        {{- include "common.tplvalues.render" (dict "value" $v.nginx.extraServerConfig "context" $) | nindent 8 }}
+        {{- if $v.extraServerConfig }}
+        {{- include "common.tplvalues.render" (dict "value" $v.extraServerConfig "context" $) | nindent 8 }}
         {{- end }}
 
         {{- range $name, $repository := $repositories }}
 
         location ^~ /{{ $name }}/ {
-          {{- include "atsmirrors.location" (dict "name" $name "repository" $repository) | nindent 10 }}
+          {{- include "ats-mirrors.location" (dict "name" $name "repository" $repository) | nindent 10 }}
           # NGINX gives up on a request when the addresses of Traffic Server change under it.
           # Only its own errors come here, never the ones of the origin
           error_page 502 = @{{ $name }};
         }
         location @{{ $name }} {
-          {{- include "atsmirrors.location" (dict "name" $name "repository" $repository) | nindent 10 }}
+          {{- include "ats-mirrors.location" (dict "name" $name "repository" $repository) | nindent 10 }}
         }
         {{- end }}
 

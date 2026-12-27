@@ -22,4 +22,6 @@ npx @bitnami/readme-generator-for-helm -v values.yaml -r README.md   # 改了 va
 - 正式 Pod 带 `component: mirror`。去掉的话，Service 会选中 `helm test` 的 Pod。
 - nginx 按解码后的路径选 `location`，转发的却是原始路径，所以第一段必须和仓库名逐字相同。否则 `/alpine%2Fx/_stats` 能绕过 `ats.denyPaths`。
 - PID 1 是 `start.sh`，不要改成 `exec nginx`：nginx 把最后的数据交给内核就退出，Pod 网络随即拆掉，慢的客户端会少收几百 KB。nginx 日志看不出来，要限速下载并比对大小。
+- `serviceAccount.create` 默认是 `false`，不要改成 `true`：回滚到没有它的版本时，ServiceAccount 被删掉，而 Deployment 里自动填的旧字段 `serviceAccount` 还指向它，新 Pod 建不出来。
+- 会写进 nginx.conf 的值都要在 `validateValues` 里检查，写错时 nginx 起不来。
 - 仓库是公开的，推送到 `main` 会自动发布。不要写真实的内部名称和地址。

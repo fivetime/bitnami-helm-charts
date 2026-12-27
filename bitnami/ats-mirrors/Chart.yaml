@@ -7,7 +7,7 @@ annotations:
       image: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine
   licenses: Apache-2.0
 apiVersion: v2
-appVersion: 0.1.1
+appVersion: 1.0.0
 dependencies:
 - name: common
   repository: file://../common
@@ -36,4 +36,4 @@ sources:
 - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ats-mirrors
 - https://github.com/apache/trafficserver
 - https://github.com/nginx/nginx
-version: 0.1.1
+version: 1.0.0

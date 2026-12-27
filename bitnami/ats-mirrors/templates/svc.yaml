@@ -25,6 +25,12 @@ spec:
   {{- if or (eq $service.type "LoadBalancer") (eq $service.type "NodePort") }}
   externalTrafficPolicy: {{ $service.externalTrafficPolicy | quote }}
   {{- end }}
+  {{- if $service.sessionAffinity }}
+  sessionAffinity: {{ $service.sessionAffinity }}
+  {{- end }}
+  {{- if $service.sessionAffinityConfig }}
+  sessionAffinityConfig: {{- include "common.tplvalues.render" (dict "value" $service.sessionAffinityConfig "context" $) | nindent 4 }}
+  {{- end }}
   {{- if eq $service.type "LoadBalancer" }}
   {{- if $service.loadBalancerIP }}
   loadBalancerIP: {{ $service.loadBalancerIP }}
@@ -52,6 +58,9 @@ spec:
       {{- if and (ne $service.type "ClusterIP") $service.nodePorts.https }}
       nodePort: {{ $service.nodePorts.https }}
       {{- end }}
+    {{- end }}
+    {{- if $service.extraPorts }}
+    {{- include "common.tplvalues.render" (dict "value" $service.extraPorts "context" $) | nindent 4 }}
     {{- end }}
   {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.podLabels .Values.commonLabels) "context" .) }}
   selector: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 4 }}

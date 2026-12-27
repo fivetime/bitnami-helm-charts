@@ -15,17 +15,23 @@ metadata:
   annotations:
     helm.sh/hook: test
     helm.sh/hook-delete-policy: before-hook-creation
+    {{- if .Values.commonAnnotations }}
+    {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
+    {{- end }}
 spec:
-  {{- include "common.images.renderPullSecrets" (dict "images" (list .Values.nginx.image) "context" $) | nindent 2 }}
+  {{- with include "common.images.renderPullSecrets" (dict "images" (list .Values.image) "context" $) }}
+  {{- . | nindent 2 }}
+  {{- end }}
   restartPolicy: Never
+  serviceAccountName: {{ include "ats-mirrors.serviceAccountName" . }}
   automountServiceAccountToken: false
   enableServiceLinks: false
   containers:
     - name: test
-      image: {{ include "common.images.image" (dict "imageRoot" .Values.nginx.image "global" .Values.global) }}
-      imagePullPolicy: {{ .Values.nginx.image.pullPolicy | quote }}
-      {{- if .Values.nginx.containerSecurityContext.enabled }}
-      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.nginx.containerSecurityContext "context" $) | nindent 8 }}
+      image: {{ include "common.images.image" (dict "imageRoot" .Values.image "global" .Values.global) }}
+      imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+      {{- if .Values.containerSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 8 }}
       {{- end }}
       command:
         - sh
@@ -57,10 +63,11 @@ spec:
             fi
             rm -f /tmp/body
           }
-          {{- range $name, $repository := include "atsmirrors.repositories" . | fromYaml }}
+          {{- range $name, $repository := include "ats-mirrors.repositories" . | fromYaml }}
           check {{ $name }} {{ $repository.probe }}
           {{- end }}
           exit $failed
+      resources: {{- include "common.resources.preset" (dict "type" "nano") | nindent 8 }}
       volumeMounts:
         - name: tmp
           mountPath: /tmp

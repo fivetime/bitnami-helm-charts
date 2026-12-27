@@ -90,7 +90,7 @@ hostnames: []
 ##   enabled:   false removes a repository from the list
 ## The first path of the origin belongs to the mirror as well: /ubuntu/dists/... is
 ## <origin of ubuntu>dists/...
-## @param repositories [object] Repositories of the mirror: name, and its origin, host, redirects, probe and enabled
+## @param repositories [object] Repositories of the mirror: name, and its origin, host, redirects, probe and enabled. By default 20 of them, see values.yaml
 ##
 repositories:
   ubuntu:
@@ -255,118 +255,165 @@ tls:
 ## @section NGINX parameters
 ##
 
-nginx:
-  ## NGINX image. 1.27.4 or later, with a shell and awk
-  ## ref: https://hub.docker.com/r/nginxinc/nginx-unprivileged
-  ## @param nginx.image.registry NGINX image registry
-  ## @param nginx.image.repository NGINX image repository
-  ## @param nginx.image.tag NGINX image tag
-  ## @param nginx.image.digest NGINX image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
-  ## @param nginx.image.pullPolicy NGINX image pull policy
-  ## @param nginx.image.pullSecrets NGINX image pull secrets
-  ##
-  image:
-    registry: docker.io
-    repository: nginxinc/nginx-unprivileged
-    tag: 1.30.6-alpine
-    digest: ""
-    pullPolicy: IfNotPresent
-    pullSecrets: []
-  ## @param nginx.workerProcesses Number of worker processes
-  ##
-  workerProcesses: 4
-  ## @param nginx.workerConnections Connections of each worker. One download takes two
-  ##
-  workerConnections: 8192
-  ## @param nginx.containerPorts.http Container port for HTTP
-  ## @param nginx.containerPorts.https Container port for HTTPS
-  ## @param nginx.containerPorts.health Container port for the probes. No Service has it
-  ##
-  containerPorts:
-    http: 8080
-    https: 8443
-    health: 8081
-  ## @param nginx.extraHttpConfig Extra lines for the http block
-  ##
-  extraHttpConfig: ""
-  ## @param nginx.extraServerConfig Extra lines for the server block of the mirror
-  ##
-  extraServerConfig: ""
-  ## NGINX containers' Security Context
-  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
-  ## @param nginx.containerSecurityContext.enabled Enable the Security Context of the container
-  ## @param nginx.containerSecurityContext.runAsUser Set runAsUser
-  ## @param nginx.containerSecurityContext.runAsGroup Set runAsGroup
-  ## @param nginx.containerSecurityContext.runAsNonRoot Set runAsNonRoot
-  ## @param nginx.containerSecurityContext.privileged Set privileged
-  ## @param nginx.containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem
-  ## @param nginx.containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation
-  ## @param nginx.containerSecurityContext.capabilities.drop List of capabilities to be dropped
-  ## @param nginx.containerSecurityContext.seccompProfile.type Set seccomp profile
-  ##
-  containerSecurityContext:
-    enabled: true
-    runAsUser: 101
-    runAsGroup: 101
-    runAsNonRoot: true
-    privileged: false
-    readOnlyRootFilesystem: true
-    allowPrivilegeEscalation: false
-    capabilities:
-      drop: ["ALL"]
-    seccompProfile:
-      type: "RuntimeDefault"
-  ## @param nginx.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if nginx.resources is set
-  ## ref: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
-  ##
-  resourcesPreset: "none"
-  ## @param nginx.resources [object] Set container requests and limits for different resources like CPU or memory
-  ##
-  resources:
-    requests:
-      cpu: 250m
-      memory: 256Mi
-    limits:
-      memory: 1Gi
-  ## Probes: NGINX itself answers. Traffic Server is left out on purpose: when it is away, removing all pods helps nobody
-  ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
-  ## @param nginx.livenessProbe.enabled Enable livenessProbe
-  ## @param nginx.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
-  ## @param nginx.livenessProbe.periodSeconds Period seconds for livenessProbe
-  ## @param nginx.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
-  ## @param nginx.livenessProbe.failureThreshold Failure threshold for livenessProbe
-  ## @param nginx.livenessProbe.successThreshold Success threshold for livenessProbe
-  ##
-  livenessProbe:
-    enabled: true
-    initialDelaySeconds: 0
-    periodSeconds: 10
-    timeoutSeconds: 3
-    failureThreshold: 3
-    successThreshold: 1
-  ## @param nginx.readinessProbe.enabled Enable readinessProbe
-  ## @param nginx.readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
-  ## @param nginx.readinessProbe.periodSeconds Period seconds for readinessProbe
-  ## @param nginx.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
-  ## @param nginx.readinessProbe.failureThreshold Failure threshold for readinessProbe
-  ## @param nginx.readinessProbe.successThreshold Success threshold for readinessProbe
-  ##
-  readinessProbe:
-    enabled: true
-    initialDelaySeconds: 0
-    periodSeconds: 5
-    timeoutSeconds: 3
-    failureThreshold: 3
-    successThreshold: 1
-  ## @param nginx.customLivenessProbe Override default liveness probe
-  ##
-  customLivenessProbe: {}
-  ## @param nginx.customReadinessProbe Override default readiness probe
-  ##
-  customReadinessProbe: {}
-  ## @param nginx.extraVolumeMounts Extra volume mounts for the container
-  ##
-  extraVolumeMounts: []
+## NGINX image. 1.27.4 or later, with a shell and awk
+## ref: https://hub.docker.com/r/nginxinc/nginx-unprivileged
+## @param image.registry NGINX image registry
+## @param image.repository NGINX image repository
+## @param image.tag NGINX image tag
+## @param image.digest NGINX image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param image.pullPolicy NGINX image pull policy
+## @param image.pullSecrets NGINX image pull secrets
+##
+image:
+  registry: docker.io
+  repository: nginxinc/nginx-unprivileged
+  tag: 1.30.6-alpine
+  digest: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+## @param workerProcesses Number of worker processes
+##
+workerProcesses: 4
+## @param workerConnections Connections of each worker. One download takes two
+##
+workerConnections: 8192
+## @param containerPorts.http Container port for HTTP
+## @param containerPorts.https Container port for HTTPS
+## @param containerPorts.health Container port for the probes. No Service has it
+##
+containerPorts:
+  http: 8080
+  https: 8443
+  health: 8081
+## @param extraContainerPorts Extra ports of the NGINX container
+## e.g.
+## extraContainerPorts:
+##   - name: myservice
+##     containerPort: 9090
+##
+extraContainerPorts: []
+## @param extraHttpConfig Extra lines for the http block
+##
+extraHttpConfig: ""
+## @param extraServerConfig Extra lines for the server block of the mirror
+##
+extraServerConfig: ""
+## @param command Override the command of the container. The default waits for the running downloads when the pod stops
+##
+command: []
+## @param args Override the args of the container
+##
+args: []
+## @param extraEnvVars Extra environment variables for the container
+## e.g.
+## extraEnvVars:
+##   - name: TZ
+##     value: UTC
+##
+extraEnvVars: []
+## @param extraEnvVarsCM Name of an existing ConfigMap with extra environment variables
+##
+extraEnvVarsCM: ""
+## @param extraEnvVarsSecret Name of an existing Secret with extra environment variables
+##
+extraEnvVarsSecret: ""
+## @param lifecycleHooks Lifecycle hooks of the container. By default it waits for `preStopSleepSeconds` before it stops
+##
+lifecycleHooks: {}
+## NGINX containers' Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+## @param containerSecurityContext.enabled Enable the Security Context of the container
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the container
+## @param containerSecurityContext.runAsUser Set runAsUser
+## @param containerSecurityContext.runAsGroup Set runAsGroup
+## @param containerSecurityContext.runAsNonRoot Set runAsNonRoot
+## @param containerSecurityContext.privileged Set privileged
+## @param containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem
+## @param containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
+## @param containerSecurityContext.seccompProfile.type Set seccomp profile
+##
+containerSecurityContext:
+  enabled: true
+  seLinuxOptions: {}
+  runAsUser: 101
+  runAsGroup: 101
+  runAsNonRoot: true
+  privileged: false
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: "RuntimeDefault"
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set
+## ref: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+##
+resourcesPreset: "none"
+## @param resources [object] Set container requests and limits for different resources like CPU or memory. By default 250m CPU and 256Mi memory are requested, with a limit of 1Gi memory
+##
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+## Probes: NGINX itself answers. Traffic Server is left out on purpose: when it is away, removing all pods helps nobody
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
+## @param startupProbe.enabled Enable startupProbe
+## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+## @param startupProbe.periodSeconds Period seconds for startupProbe
+## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
+## @param startupProbe.failureThreshold Failure threshold for startupProbe
+## @param startupProbe.successThreshold Success threshold for startupProbe
+##
+startupProbe:
+  enabled: false
+  initialDelaySeconds: 0
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 12
+  successThreshold: 1
+## @param livenessProbe.enabled Enable livenessProbe
+## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+## @param livenessProbe.periodSeconds Period seconds for livenessProbe
+## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+## @param livenessProbe.failureThreshold Failure threshold for livenessProbe
+## @param livenessProbe.successThreshold Success threshold for livenessProbe
+##
+livenessProbe:
+  enabled: true
+  initialDelaySeconds: 0
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+  successThreshold: 1
+## @param readinessProbe.enabled Enable readinessProbe
+## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+## @param readinessProbe.periodSeconds Period seconds for readinessProbe
+## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+## @param readinessProbe.failureThreshold Failure threshold for readinessProbe
+## @param readinessProbe.successThreshold Success threshold for readinessProbe
+##
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 0
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+  successThreshold: 1
+## @param customStartupProbe Override default startup probe
+##
+customStartupProbe: {}
+## @param customLivenessProbe Override default liveness probe
+##
+customLivenessProbe: {}
+## @param customReadinessProbe Override default readiness probe
+##
+customReadinessProbe: {}
+## @param extraVolumeMounts Extra volume mounts for the container
+##
+extraVolumeMounts: []
 
 ## @section Deployment parameters
 ##
@@ -395,6 +442,13 @@ preStopSleepSeconds: 15
 ## @param terminationGracePeriodSeconds Seconds that a terminating pod has for its running downloads, preStopSleepSeconds included
 ##
 terminationGracePeriodSeconds: 600
+## @param automountServiceAccountToken Mount Service Account token in the pods. The mirror does not need it
+##
+automountServiceAccountToken: false
+## @param hostAliases Host aliases of the pods
+## https://kubernetes.io/docs/concepts/services-networking/add-entries-to-pod-etc-hosts-with-host-aliases/
+##
+hostAliases: []
 ## @param podLabels Extra labels for the pods
 ##
 podLabels: {}
@@ -436,10 +490,16 @@ schedulerName: ""
 ## Pod Security Context
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
 ## @param podSecurityContext.enabled Enable the Security Context of the pods
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
 ## @param podSecurityContext.fsGroup Group that may read the certificate
 ##
 podSecurityContext:
   enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
   fsGroup: 101
 ## @param extraVolumes Extra volumes for the pods
 ##
@@ -498,6 +558,15 @@ service:
   ## @param service.externalTrafficPolicy External traffic policy. Local keeps the address of the client, which the limits and the log need
   ##
   externalTrafficPolicy: Local
+  ## @param service.sessionAffinity Control where client requests go, to the same pod or round-robin
+  ##
+  sessionAffinity: None
+  ## @param service.sessionAffinityConfig Additional settings for the sessionAffinity
+  ##
+  sessionAffinityConfig: {}
+  ## @param service.extraPorts Extra ports of the Service, e.g. for a container in `sidecars`
+  ##
+  extraPorts: []
   ## @param service.labels Extra labels for the Service
   ##
   labels: {}
@@ -511,12 +580,40 @@ networkPolicy:
   ## @param networkPolicy.enabled Create a NetworkPolicy that opens HTTP and HTTPS to clients, and only DNS and Traffic Server to the pods
   ##
   enabled: true
+  ## @param networkPolicy.allowExternal Accept clients from everywhere. When false, only the namespaces below are accepted
+  ## NOTE: the clients outside of Kubernetes need a rule in extraIngress then
+  ##
+  allowExternal: true
   ## @param networkPolicy.allowExternalEgress Allow the pods to reach every port and destination
   ##
   allowExternalEgress: false
+  ## @param networkPolicy.ingressNSMatchLabels Labels of the namespaces whose pods are accepted, used if `networkPolicy.allowExternal` is false
+  ##
+  ingressNSMatchLabels: {}
+  ## @param networkPolicy.ingressNSPodMatchLabels Labels of the accepted pods in these namespaces
+  ##
+  ingressNSPodMatchLabels: {}
   ## @param networkPolicy.extraIngress Extra ingress rules
   ##
   extraIngress: []
-  ## @param networkPolicy.extraEgress Extra egress rules
+  ## @param networkPolicy.extraEgress Extra egress rules, used if `networkPolicy.allowExternalEgress` is false
   ##
   extraEgress: []
+
+## @section Other parameters
+##
+
+## Service account of the pods
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
+## NOTE: not created by default, because the pods do not use the API. "helm rollback" to a version without
+## it would delete it, but the Deployment would still refer to it, so no new pod could start
+## @param serviceAccount.create Create a ServiceAccount for the pods. The mirror does not need one
+## @param serviceAccount.name Name of the ServiceAccount (defaults to <fullname>, or to `default` when it is not created)
+## @param serviceAccount.annotations Annotations for the ServiceAccount
+## @param serviceAccount.automountServiceAccountToken Mount the token in every pod that uses it. The mirror does not need it
+##
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false

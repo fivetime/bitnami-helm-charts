@@ -39,7 +39,7 @@ spec:
       to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ include "atsmirrors.ats.namespace" . }}
+              kubernetes.io/metadata.name: {{ include "ats-mirrors.ats.namespace" . }}
     {{- if $policy.extraEgress }}
     {{- include "common.tplvalues.render" (dict "value" $policy.extraEgress "context" $) | nindent 4 }}
     {{- end }}
@@ -50,6 +50,19 @@ spec:
         {{- if .Values.tls.enabled }}
         - port: https
         {{- end }}
+      {{- if not $policy.allowExternal }}
+      from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" .Values.commonLabels "context" $) | nindent 14 }}
+        {{- if $policy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" $policy.ingressNSMatchLabels "context" $) | nindent 14 }}
+          {{- if $policy.ingressNSPodMatchLabels }}
+          podSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" $policy.ingressNSPodMatchLabels "context" $) | nindent 14 }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
     {{- if $policy.extraIngress }}
     {{- include "common.tplvalues.render" (dict "value" $policy.extraIngress "context" $) | nindent 4 }}
     {{- end }}

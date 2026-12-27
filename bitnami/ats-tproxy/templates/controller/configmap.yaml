@@ -3,7 +3,7 @@ Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- if include "atstproxy.networks.enabled" . }}
+{{- if include "ats-tproxy.networks.enabled" . }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -18,7 +18,7 @@ data:
   networks.py: |
     {{- .Files.Get "files/networks.py" | nindent 4 }}
   {{- /* One Deployment for each entry. networks.py fills in the placeholders */}}
-  {{- $pod := include "atstproxy.entry" (dict "isolated" true "context" $) | fromYaml }}
+  {{- $pod := include "ats-tproxy.entry" (dict "isolated" true "context" $) | fromYaml }}
   {{- if hasKey $pod "Error" }}
   {{- fail (printf "the pod template of the isolated networks is not valid YAML: %s" $pod.Error) }}
   {{- end }}

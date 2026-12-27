@@ -16,6 +16,9 @@ dns() {
   [ "$(head -c 4 <&4 | wc -c)" = 4 ]
 }
 
+# For the liveness probe of keepalived: it still starts its checks
+: > /run/heartbeat
+
 case "$1" in
   local) http /alive && dns ;;
   ats) http /ats ;;

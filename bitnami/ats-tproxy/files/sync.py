@@ -64,6 +64,7 @@ FORWARD_CLUSTER_DOMAIN = os.environ.get("FORWARD_CLUSTER_DOMAIN", "true") == "tr
 INTERVAL = int(os.environ.get("INTERVAL", "10"))
 SETTLE_SECONDS = int(os.environ.get("SETTLE_SECONDS", "300"))
 OUTPUT_DIR = os.environ.get("OUTPUT_DIR", "/rules")
+HEARTBEAT_FILE = os.path.join(OUTPUT_DIR, "heartbeat")  # its age tells the liveness probe that this program hangs
 CERTIFICATE_FILE = os.environ.get("CERTIFICATE_FILE", "/tls/tls.crt")
 HTTPS_PORT = int(os.environ.get("HTTPS_PORT", "443"))
 SERVICE_ACCOUNT_DIR = os.environ.get("SERVICE_ACCOUNT_DIR", "/var/run/secrets/kubernetes.io/serviceaccount")
@@ -290,6 +291,7 @@ def find_uncovered(hosts, entries=PEERS):
     addresses = {info[4][:2] for info in socket.getaddrinfo(entries, HTTPS_PORT, type=socket.SOCK_STREAM)}
     uncovered, answered = {}, False
     for address in sorted(addresses):
+        heartbeat()  # entries that do not answer take their time
         try:
             names, problem = served_names(address)
         except OSError:
@@ -474,9 +476,15 @@ def main():
         raise
 
 
+def heartbeat():
+    with open(HEARTBEAT_FILE, "w", encoding="utf-8"):
+        pass
+
+
 def run():
     pending = False
     while True:
+        heartbeat()
         try:
             if served_certificate_is_old() and send_signal("haproxy", signal.SIGUSR2):
                 log("INFO", "haproxy reloads the new certificate")

@@ -4,7 +4,7 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- /* The private root CAs, and an issuer for each of them */}}
-{{- if include "atstproxy.ownCA" . }}
+{{- if include "ats-tproxy.ownCA" . }}
 {{- $fullname := include "common.names.fullname" . }}
 {{- $certManager := .Values.tls.certManager }}
 apiVersion: cert-manager.io/v1

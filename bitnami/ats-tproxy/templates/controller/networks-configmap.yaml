@@ -3,11 +3,11 @@ Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- if and .Values.networks (not .Values.networkEntry.existingConfigMap) }}
+{{- if and .Values.networkEntry.networks (not .Values.networkEntry.existingConfigmap) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "atstproxy.networks.configMapName" . }}
+  name: {{ include "ats-tproxy.networks.configMapName" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
     app.kubernetes.io/component: controller
@@ -15,8 +15,8 @@ metadata:
   annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
   {{- end }}
 data:
-  {{- range .Values.networks }}
-  {{ required "networks: every item needs a name" .name }}: |
+  {{- range .Values.networkEntry.networks }}
+  {{ .name }}: |
     {{- range $key, $value := omit . "name" }}
     {{ $key }}: {{ $value }}
     {{- end }}

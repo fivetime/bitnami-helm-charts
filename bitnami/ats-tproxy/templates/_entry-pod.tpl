@@ -8,15 +8,17 @@ SPDX-License-Identifier: APACHE-2.0
 {{/*
 Pod template of an entry, the same for Kubernetes and for isolated networks.
 An isolated one also has keepalived, and placeholders that networks.py fills in.
-{{ include "atstproxy.entry" (dict "isolated" false "context" $) }}
+{{ include "ats-tproxy.entry" (dict "isolated" false "context" $) }}
 */}}
-{{- define "atstproxy.entry" -}}
+{{- define "ats-tproxy.entry" -}}
 {{- $ := .context -}}
 {{- $v := $.Values -}}
 {{- $isolated := .isolated -}}
 {{- $place := ternary $v.networkEntry $v.cluster $isolated -}}
 {{- $component := ternary "network-entry" "entry" $isolated -}}
 {{- $fullname := include "common.names.fullname" $ -}}
+{{- /* Until the load balancer no longer uses the pod. In an isolated network the VIP moves at once */ -}}
+{{- $lifecycle := ternary (dict) (dict "preStop" (dict "exec" (dict "command" (list "sleep" ($v.cluster.preStopSleepSeconds | toString))))) $isolated -}}
 {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list $place.podLabels $v.commonLabels) "context" $) -}}
 metadata:
   labels: {{- include "common.labels.standard" (dict "customLabels" $podLabels "context" $) | nindent 4 }}
@@ -36,10 +38,13 @@ spec:
   {{- $images = append $images $v.keepalived.image }}
   {{- end }}
   {{- include "common.images.renderPullSecrets" (dict "images" $images "context" $) | nindent 2 }}
-  serviceAccountName: {{ include "atstproxy.serviceAccountName" $ }}
+  serviceAccountName: {{ include "ats-tproxy.serviceAccountName" $ }}
   automountServiceAccountToken: false
   enableServiceLinks: false
   terminationGracePeriodSeconds: {{ $place.terminationGracePeriodSeconds }}
+  {{- if $v.hostAliases }}
+  hostAliases: {{- include "common.tplvalues.render" (dict "value" $v.hostAliases "context" $) | nindent 4 }}
+  {{- end }}
   # The sync container signals dnsmasq and haproxy
   shareProcessNamespace: true
   {{- if $v.podSecurityContext.enabled }}
@@ -72,30 +77,26 @@ spec:
   {{- if $place.schedulerName }}
   schedulerName: {{ $place.schedulerName | quote }}
   {{- end }}
+  {{- if $place.runtimeClassName }}
+  runtimeClassName: {{ $place.runtimeClassName | quote }}
+  {{- end }}
   {{- if $v.initContainers }}
   initContainers: {{- include "common.tplvalues.render" (dict "value" $v.initContainers "context" $) | nindent 4 }}
   {{- end }}
   containers:
     - name: haproxy
-      {{- include "atstproxy.container" (dict "container" $v.haproxy "context" $) | nindent 6 }}
-      {{- if $v.diagnosticMode.enabled }}
-      {{- include "atstproxy.diagnosticCommand" $ | nindent 6 }}
-      {{- else }}
       # -W: the master process reloads on SIGUSR2
-      command: ["haproxy", "-W", "-db", "-f", "/etc/entry/haproxy.cfg"]
-      {{- end }}
+      {{- include "ats-tproxy.container" (dict "container" $v.haproxy "command" (list "haproxy" "-W" "-db" "-f" "/etc/entry/haproxy.cfg") "lifecycle" $lifecycle "context" $) | nindent 6 }}
       ports:
         - name: http
           containerPort: 80
         - name: https
           containerPort: 443
-      {{- if not $isolated }}
-      lifecycle:
-        preStop:
-          exec:
-            command: ["sleep", {{ $v.cluster.preStopSleepSeconds | quote }}]
-      {{- end }}
-      {{- include "atstproxy.probes" (dict "container" $v.haproxy "handler" (dict "httpGet" (dict "path" "/alive" "port" 8404)) "context" $) | trim | nindent 6 }}
+        {{- if $v.metrics.enabled }}
+        - name: http-metrics
+          containerPort: 8404
+        {{- end }}
+      {{- include "ats-tproxy.probes" (dict "container" $v.haproxy "handler" (dict "httpGet" (dict "path" "/alive" "port" 8404)) "context" $) | trim | nindent 6 }}
       volumeMounts:
         - name: config
           mountPath: /etc/entry
@@ -103,7 +104,7 @@ spec:
         - name: tls
           mountPath: /tls
           readOnly: true
-        {{- if include "atstproxy.forwardTlsSecretName" $ }}
+        {{- if include "ats-tproxy.forwardTlsSecretName" $ }}
         - name: tls-forward
           mountPath: /tls-forward
           readOnly: true
@@ -112,16 +113,10 @@ spec:
         {{- include "common.tplvalues.render" (dict "value" $v.haproxy.extraVolumeMounts "context" $) | nindent 8 }}
         {{- end }}
     - name: dnsmasq
-      {{- include "atstproxy.container" (dict "container" $v.dnsmasq "context" $) | nindent 6 }}
-      {{- if $v.diagnosticMode.enabled }}
-      {{- include "atstproxy.diagnosticCommand" $ | nindent 6 }}
-      {{- else }}
       # No answers before the rules exist: clients would cache the public addresses
-      command:
-        - sh
-        - -c
-        - until [ -e /rules/hosts ]; do sleep 1; done; exec dnsmasq --keep-in-foreground --log-facility=- --conf-file=/etc/entry/{{ ternary "dnsmasq-cached-hosts-only.conf" "dnsmasq.conf" (and $isolated $v.networkEntry.dnsCachedHostsOnly) }}
-      {{- end }}
+      {{- $start := "until [ -e /rules/hosts ]; do sleep 1; done; exec dnsmasq --keep-in-foreground --log-facility=- --conf-file=/etc/entry/" }}
+      {{- $file := ternary "dnsmasq-cached-hosts-only.conf" "dnsmasq.conf" (and $isolated $v.networkEntry.dnsCachedHostsOnly) }}
+      {{- include "ats-tproxy.container" (dict "container" $v.dnsmasq "command" (list "sh" "-c" (print $start $file)) "lifecycle" $lifecycle "context" $) | nindent 6 }}
       ports:
         - name: dns
           containerPort: 53
@@ -129,13 +124,7 @@ spec:
         - name: dns-tcp
           containerPort: 53
           protocol: TCP
-      {{- if not $isolated }}
-      lifecycle:
-        preStop:
-          exec:
-            command: ["sleep", {{ $v.cluster.preStopSleepSeconds | quote }}]
-      {{- end }}
-      {{- include "atstproxy.probes" (dict "container" $v.dnsmasq "handler" (dict "exec" (dict "command" (list "timeout" "2" "nslookup" "health.invalid" "127.0.0.1"))) "context" $) | trim | nindent 6 }}
+      {{- include "ats-tproxy.probes" (dict "container" $v.dnsmasq "handler" (dict "exec" (dict "command" (list "timeout" "2" "nslookup" "health.invalid" "127.0.0.1"))) "context" $) | trim | nindent 6 }}
       volumeMounts:
         - name: config
           mountPath: /etc/entry
@@ -147,68 +136,9 @@ spec:
         {{- include "common.tplvalues.render" (dict "value" $v.dnsmasq.extraVolumeMounts "context" $) | nindent 8 }}
         {{- end }}
     - name: sync
-      {{- include "atstproxy.container" (dict "container" $v.sync "context" $) | nindent 6 }}
-      {{- if $v.diagnosticMode.enabled }}
-      {{- include "atstproxy.diagnosticCommand" $ | nindent 6 }}
-      {{- else }}
-      command: ["python3", "/etc/entry/sync.py"]
-      {{- end }}
-      env:
-        - name: NAMESPACE
-          value: {{ include "common.names.namespace" $ | quote }}
-        - name: ATS_NAMESPACE
-          value: {{ include "atstproxy.ats.namespace" $ | quote }}
-        - name: REMAP_CONFIGMAP
-          value: {{ include "atstproxy.ats.remapConfigMapName" $ | quote }}
-        {{- if $isolated }}
-        - name: ADDRESSES
-          value: "__ADDRESSES__"
-        {{- else }}
-        - name: SERVICE
-          value: {{ $fullname | quote }}
-        {{- end }}
-        {{- if include "atstproxy.ownCA" $ }}
-        - name: CA_BUNDLE
-          value: {{ include "atstproxy.caBundleName" $ | quote }}
-        - name: CAS
-          value: {{ include "atstproxy.caNames" $ | quote }}
-        {{- range $v.tls.certManager.cas }}
-        {{- if eq .name $v.tls.certManager.signingCA }}
-        - name: PERMITTED_DOMAINS
-          value: {{ join " " .permittedDomains | quote }}
-        {{- end }}
-        {{- end }}
-        {{- end }}
-        {{- if not $v.tls.existingSecret }}
-        - name: CERTIFICATE
-          value: {{ include "atstproxy.tlsSecretName" $ | quote }}
-        {{- end }}
-        - name: PEERS
-          value: {{ printf "%s-peers.%s.svc.%s" $fullname (include "common.names.namespace" $) $v.clusterDomain | quote }}
-        {{- if $v.passthrough }}
-        - name: PASSTHROUGH
-          value: {{ range $i, $_ := $v.passthrough }}{{ if $i }} {{ end }}{{ .host }}{{ end }}
-        {{- end }}
-        {{- if $v.forward }}
-        - name: FORWARD
-          value: {{ range $i, $_ := $v.forward }}{{ if $i }} {{ end }}{{ .host }}{{ end }}
-        {{- end }}
-        {{- if include "atstproxy.forwardTlsSecretName" $ }}
-        - name: FORWARD_CERTIFICATE_FILE
-          value: /tls-forward/tls.crt
-        {{- end }}
-        - name: ALLOW_HTTP_ORIGINS
-          value: {{ $v.ats.allowHttpOrigins | quote }}
-        - name: SETTLE_SECONDS
-          value: {{ $v.ats.settleSeconds | quote }}
-        - name: CLUSTER_DOMAIN
-          value: {{ $v.clusterDomain | quote }}
-        # Machines of an isolated network have no business with the names of the cluster
-        - name: FORWARD_CLUSTER_DOMAIN
-          value: {{ not $isolated | quote }}
-        {{- if $v.sync.extraEnvVars }}
-        {{- include "common.tplvalues.render" (dict "value" $v.sync.extraEnvVars "context" $) | nindent 8 }}
-        {{- end }}
+      {{- $env := include "ats-tproxy.sync.env" (dict "isolated" $isolated "context" $) }}
+      {{- include "ats-tproxy.container" (dict "container" $v.sync "command" (list "python3" "/etc/entry/sync.py") "env" $env "context" $) | nindent 6 }}
+      {{- include "ats-tproxy.probes" (dict "container" $v.sync "handler" (include "ats-tproxy.heartbeat" (dict "file" "/rules/heartbeat" "minutes" 5) | fromYaml) "context" $) | trim | nindent 6 }}
       volumeMounts:
         - name: config
           mountPath: /etc/entry
@@ -218,12 +148,12 @@ spec:
         - name: tls-public
           mountPath: /tls
           readOnly: true
-        {{- if include "atstproxy.forwardTlsSecretName" $ }}
+        {{- if include "ats-tproxy.forwardTlsSecretName" $ }}
         - name: tls-forward-public
           mountPath: /tls-forward
           readOnly: true
         {{- end }}
-        {{- if include "atstproxy.ownCA" $ }}
+        {{- if include "ats-tproxy.ownCA" $ }}
         - name: cas-public
           mountPath: /cas
           readOnly: true
@@ -236,12 +166,8 @@ spec:
         {{- end }}
     {{- if $isolated }}
     - name: keepalived
-      {{- include "atstproxy.container" (dict "container" $v.keepalived "extraResources" (dict (printf "ovs-cni.network.kubevirt.io/%s" $v.networkEntry.bridge) "1") "context" $) | nindent 6 }}
-      {{- if $v.diagnosticMode.enabled }}
-      {{- include "atstproxy.diagnosticCommand" $ | nindent 6 }}
-      {{- else }}
-      command: ["keepalived", "-n", "-l", "-D", "-P", "-f", "/etc/keepalived-entry/keepalived.conf"]
-      {{- end }}
+      {{- include "ats-tproxy.container" (dict "container" $v.keepalived "extraResources" (dict (printf "ovs-cni.network.kubevirt.io/%s" $v.networkEntry.bridge) "1") "command" (list "keepalived" "-n" "-l" "-D" "-P" "-f" "/etc/keepalived-entry/keepalived.conf") "context" $) | nindent 6 }}
+      {{- include "ats-tproxy.probes" (dict "container" $v.keepalived "handler" (include "ats-tproxy.heartbeat" (dict "file" "/run/heartbeat" "minutes" 2) | fromYaml) "context" $) | trim | nindent 6 }}
       volumeMounts:
         - name: config
           mountPath: /etc/entry
@@ -251,6 +177,9 @@ spec:
           readOnly: true
         - name: run
           mountPath: /run
+        {{- if $v.keepalived.extraVolumeMounts }}
+        {{- include "common.tplvalues.render" (dict "value" $v.keepalived.extraVolumeMounts "context" $) | nindent 8 }}
+        {{- end }}
     {{- end }}
     {{- if $v.sidecars }}
     {{- include "common.tplvalues.render" (dict "value" $v.sidecars "context" $) | nindent 4 }}
@@ -261,15 +190,15 @@ spec:
         name: {{ $fullname }}
     - name: tls
       secret:
-        secretName: {{ include "atstproxy.tlsSecretName" $ }}
+        secretName: {{ include "ats-tproxy.tlsSecretName" $ }}
     # Without the key
     - name: tls-public
       secret:
-        secretName: {{ include "atstproxy.tlsSecretName" $ }}
+        secretName: {{ include "ats-tproxy.tlsSecretName" $ }}
         items:
           - key: tls.crt
             path: tls.crt
-    {{- with include "atstproxy.forwardTlsSecretName" $ }}
+    {{- with include "ats-tproxy.forwardTlsSecretName" $ }}
     - name: tls-forward
       secret:
         secretName: {{ . }}
@@ -280,7 +209,7 @@ spec:
           - key: tls.crt
             path: tls.crt
     {{- end }}
-    {{- if include "atstproxy.ownCA" $ }}
+    {{- if include "ats-tproxy.ownCA" $ }}
     - name: cas-public
       projected:
         sources:
@@ -306,8 +235,83 @@ spec:
     - name: run
       emptyDir: {}
     {{- end }}
-    {{- include "atstproxy.apiAccess" $ | nindent 4 }}
+    {{- include "ats-tproxy.apiAccess" $ | nindent 4 }}
     {{- if $v.extraVolumes }}
     {{- include "common.tplvalues.render" (dict "value" $v.extraVolumes "context" $) | nindent 4 }}
     {{- end }}
+{{- end -}}
+
+{{/*
+Environment of the sync container
+{{ include "ats-tproxy.sync.env" (dict "isolated" false "context" $) }}
+*/}}
+{{- define "ats-tproxy.sync.env" -}}
+{{- $ := .context -}}
+{{- $v := $.Values -}}
+{{- $isolated := .isolated -}}
+{{- $fullname := include "common.names.fullname" $ -}}
+- name: NAMESPACE
+  value: {{ include "common.names.namespace" $ | quote }}
+- name: ATS_NAMESPACE
+  value: {{ include "ats-tproxy.ats.namespace" $ | quote }}
+- name: REMAP_CONFIGMAP
+  value: {{ include "ats-tproxy.ats.remapConfigMapName" $ | quote }}
+{{- if $isolated }}
+- name: ADDRESSES
+  value: "__ADDRESSES__"
+{{- else }}
+- name: SERVICE
+  value: {{ $fullname | quote }}
+{{- end }}
+{{- if include "ats-tproxy.ownCA" $ }}
+- name: CA_BUNDLE
+  value: {{ include "ats-tproxy.caBundleName" $ | quote }}
+- name: CAS
+  value: {{ include "ats-tproxy.caNames" $ | quote }}
+{{- range $v.tls.certManager.cas }}
+{{- if eq .name $v.tls.certManager.signingCA }}
+- name: PERMITTED_DOMAINS
+  value: {{ join " " .permittedDomains | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not $v.tls.existingSecret }}
+- name: CERTIFICATE
+  value: {{ include "ats-tproxy.tlsSecretName" $ | quote }}
+{{- end }}
+- name: PEERS
+  value: {{ printf "%s-peers.%s.svc.%s" $fullname (include "common.names.namespace" $) $v.clusterDomain | quote }}
+{{- if $v.passthrough }}
+- name: PASSTHROUGH
+  value: {{ range $i, $_ := $v.passthrough }}{{ if $i }} {{ end }}{{ .host }}{{ end }}
+{{- end }}
+{{- if $v.forward }}
+- name: FORWARD
+  value: {{ range $i, $_ := $v.forward }}{{ if $i }} {{ end }}{{ .host }}{{ end }}
+{{- end }}
+{{- if include "ats-tproxy.forwardTlsSecretName" $ }}
+- name: FORWARD_CERTIFICATE_FILE
+  value: /tls-forward/tls.crt
+{{- end }}
+- name: ALLOW_HTTP_ORIGINS
+  value: {{ $v.ats.allowHttpOrigins | quote }}
+- name: SETTLE_SECONDS
+  value: {{ $v.ats.settleSeconds | quote }}
+- name: CLUSTER_DOMAIN
+  value: {{ $v.clusterDomain | quote }}
+# Machines of an isolated network have no business with the names of the cluster
+- name: FORWARD_CLUSTER_DOMAIN
+  value: {{ not $isolated | quote }}
+{{- end -}}
+
+{{/*
+Handler of a probe that fails when a program has not touched its file for some minutes
+{{ include "ats-tproxy.heartbeat" (dict "file" "/rules/heartbeat" "minutes" 5) }}
+*/}}
+{{- define "ats-tproxy.heartbeat" -}}
+exec:
+  command:
+    - sh
+    - -c
+    - test -n "$(find {{ .file }} -mmin -{{ .minutes }})"
 {{- end -}}

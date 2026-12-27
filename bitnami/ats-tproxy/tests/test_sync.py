@@ -15,6 +15,7 @@ os.environ.update(NAMESPACE="n", REMAP_CONFIGMAP="r", PEERS="p", ADDRESSES="10.0
 spec = importlib.util.spec_from_file_location("sync", pathlib.Path(__file__).parent.parent / "files/sync.py")
 sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
+sync.HEARTBEAT_FILE = os.devnull  # /rules only exists in the pod
 
 
 class Remap(unittest.TestCase):
@@ -33,6 +34,15 @@ regex_map http://(.*).b.org/ https://$1.b.org/
 """)
         self.assertEqual(hosts, {"a.org"})
         self.assertEqual(set(skipped), {"plain.org", "mixed.org", "http://(.*).b.org/"})
+
+
+class Heartbeat(unittest.TestCase):
+    def test_file_is_touched(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(sync, "HEARTBEAT_FILE", f"{directory}/heartbeat"):
+            sync.heartbeat()
+            os.utime(sync.HEARTBEAT_FILE, (0, 0))
+            sync.heartbeat()
+            self.assertGreater(os.stat(sync.HEARTBEAT_FILE).st_mtime, time.time() - 60)
 
 
 class Sync(unittest.TestCase):

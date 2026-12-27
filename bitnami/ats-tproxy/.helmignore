@@ -24,6 +24,7 @@
 *.tmproj
 .vscode/
 # Not part of the package
+CHANGELOG.md
 CLAUDE.md
 tests/
 __pycache__/

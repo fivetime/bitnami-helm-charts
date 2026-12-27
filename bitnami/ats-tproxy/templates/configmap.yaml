@@ -7,10 +7,10 @@ SPDX-License-Identifier: APACHE-2.0
 {{- $passthrough := .Values.passthrough }}
 {{- $forward := .Values.forward }}
 {{- /* The hosts in "forward" have a certificate of their own, see certificate.yaml */}}
-{{- $forwardCrt := ternary " crt /tls-forward/tls.crt" "" (not (empty (include "atstproxy.forwardTlsSecretName" .))) }}
+{{- $forwardCrt := ternary " crt /tls-forward/tls.crt" "" (not (empty (include "ats-tproxy.forwardTlsSecretName" .))) }}
 {{- /* Condition for the rules that are only meant for Traffic Server */}}
 {{- $cached := ternary " unless { var(txn.passthrough) -m found }" "" (not (empty $passthrough)) }}
-{{- $headless := printf "%s.%s.svc.%s" ($ats.headlessService | default (printf "%s-headless" $ats.name)) (include "atstproxy.ats.namespace" .) .Values.clusterDomain }}
+{{- $headless := printf "%s.%s.svc.%s" ($ats.headlessService | default (printf "%s-headless" $ats.name)) (include "ats-tproxy.ats.namespace" .) .Values.clusterDomain }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -29,9 +29,9 @@ data:
       # HTTPS connections of cached hosts count twice, see "frontend https"
       maxconn {{ mul 2 (int .Values.haproxy.maxConnections) }}
       {{- else }}
-      maxconn {{ .Values.haproxy.maxConnections }}
+      maxconn {{ int .Values.haproxy.maxConnections }}
       {{- end }}
-      nbthread {{ .Values.haproxy.threads }}
+      nbthread {{ int .Values.haproxy.threads }}
       hard-stop-after 1h
       # tls.crt goes with tls.key
       ssl-load-extra-del-ext
@@ -61,7 +61,7 @@ data:
       bind :::80 v4v6
       {{- if $passthrough }}
       bind abns@https accept-proxy ssl crt /tls/tls.crt{{ $forwardCrt }} alpn h2,http/1.1
-      maxconn {{ .Values.haproxy.maxConnections }}
+      maxconn {{ int .Values.haproxy.maxConnections }}
       # Only on port 80. On port 443 the name in the TLS handshake decides
       http-request set-var(txn.passthrough) req.hdr(host),field(1,:),lower if !{ ssl_fc } { req.hdr(host),field(1,:) -m str -i{{ range $passthrough }} {{ .host }}{{ end }} }
       {{- else }}
@@ -104,7 +104,7 @@ data:
       mode tcp
       option tcplog
       bind :::443 v4v6
-      maxconn {{ .Values.haproxy.maxConnections }}
+      maxconn {{ int .Values.haproxy.maxConnections }}
       tcp-request inspect-delay 5s
       # The ones of cached hosts are logged there
       tcp-request content set-log-level silent if !{ req.ssl_sni -m str -i{{ range $passthrough }} {{ .host }}{{ end }} }
@@ -150,10 +150,13 @@ data:
       server ats-{{ $i }} {{ $ats.name }}-{{ $i }}.{{ $headless }}:{{ $ats.port }} id {{ add $i 1 }}
       {{- end }}
 
-    # For keepalived and the probes. No Service and no security group opens this port
+    # For keepalived, the probes and the metrics. No security group opens this port
     frontend health
       bind :::8404 v4v6
       option dontlog-normal
+      {{- if .Values.metrics.enabled }}
+      http-request use-service prometheus-exporter if { path /metrics }
+      {{- end }}
       http-request return status 200 if { path /alive }
       monitor-uri /ats
       monitor fail if { nbsrv(ats) lt 1 }
@@ -166,8 +169,8 @@ data:
     {{- range .Values.dnsmasq.upstreamServers }}
     server={{ . }}
     {{- end }}
-    cache-size={{ .Values.dnsmasq.cacheSize }}
-    local-ttl={{ .Values.dnsmasq.localTTL }}
+    cache-size={{ int .Values.dnsmasq.cacheSize }}
+    local-ttl={{ int .Values.dnsmasq.localTTL }}
     # For the probes, answered without any upstream
     local=/health.invalid/
     host-record=health.invalid,127.0.0.1
@@ -177,14 +180,14 @@ data:
     {{- if .Values.dnsmasq.extraConfig }}
     {{- include "common.tplvalues.render" (dict "value" .Values.dnsmasq.extraConfig "context" $) | nindent 4 }}
     {{- end }}
-  {{- if and (include "atstproxy.networks.enabled" .) .Values.networkEntry.dnsCachedHostsOnly }}
+  {{- if and (include "ats-tproxy.networks.enabled" .) .Values.networkEntry.dnsCachedHostsOnly }}
   dnsmasq-cached-hosts-only.conf: |
     port=53
     pid-file=
     no-resolv
     no-hosts
     # No resolver, so every name that is not in the files below is refused
-    local-ttl={{ .Values.dnsmasq.localTTL }}
+    local-ttl={{ int .Values.dnsmasq.localTTL }}
     # For the probes
     local=/health.invalid/
     host-record=health.invalid,127.0.0.1

@@ -8,7 +8,7 @@ kind: RoleBinding
 apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
 metadata:
   name: {{ include "common.names.fullname" . }}-rules
-  namespace: {{ include "atstproxy.ats.namespace" . | quote }}
+  namespace: {{ include "ats-tproxy.ats.namespace" . | quote }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
     app.kubernetes.io/component: entry
   {{- if .Values.commonAnnotations }}
@@ -20,6 +20,6 @@ roleRef:
   name: {{ include "common.names.fullname" . }}-rules
 subjects:
   - kind: ServiceAccount
-    name: {{ include "atstproxy.serviceAccountName" . }}
+    name: {{ include "ats-tproxy.serviceAccountName" . }}
     namespace: {{ include "common.names.namespace" . | quote }}
 {{- end }}

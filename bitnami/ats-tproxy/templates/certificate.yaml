@@ -8,7 +8,7 @@ SPDX-License-Identifier: APACHE-2.0
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "atstproxy.tlsSecretName" . }}
+  name: {{ include "ats-tproxy.tlsSecretName" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
     app.kubernetes.io/component: entry
@@ -16,7 +16,7 @@ metadata:
   annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
   {{- end }}
 spec:
-  secretName: {{ include "atstproxy.tlsSecretName" . }}
+  secretName: {{ include "ats-tproxy.tlsSecretName" . }}
   # No dnsNames here: sync.py adds the hosts, and Helm does not touch what it does not render
   commonName: ATS Transparent Proxy
   duration: {{ $certManager.duration }}
@@ -41,7 +41,7 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "atstproxy.forwardTlsSecretName" . }}
+  name: {{ include "ats-tproxy.forwardTlsSecretName" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
     app.kubernetes.io/component: entry
@@ -49,7 +49,7 @@ metadata:
   annotations: {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
   {{- end }}
 spec:
-  secretName: {{ include "atstproxy.forwardTlsSecretName" . }}
+  secretName: {{ include "ats-tproxy.forwardTlsSecretName" . }}
   commonName: ATS Transparent Proxy
   # Known here, unlike the cached hosts
   dnsNames:

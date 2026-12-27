@@ -34,7 +34,6 @@ global:
 ##
 kubeVersion: ""
 ## @param nameOverride String to partially override common.names.fullname
-## Set it to "ats-transparent-proxy" to upgrade a release of the former chart of that name, see README.md
 ##
 nameOverride: ""
 ## @param fullnameOverride String to fully override common.names.fullname
@@ -72,7 +71,7 @@ diagnosticMode:
     - infinity
 
 ## @section Traffic Server parameters
-## Traffic Server is installed with the traffic-server chart. The hosts to take over are
+## Traffic Server is installed with the trafficserver chart. The hosts to take over are
 ## read from its remap.config: every "map http://host/ https://origin/" rule.
 ##
 
@@ -193,13 +192,16 @@ forward: []
 ## Entry pods' Security Context
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
 ## @param podSecurityContext.enabled Enable the Security Context of the entry pods
-## @param podSecurityContext.sysctls [array] Kernel settings of the entry pods. The default one allows the ports 53, 80 and 443 without root
+## @param podSecurityContext.sysctls [array] Kernel settings of the entry pods. By default net.ipv4.ip_unprivileged_port_start=0, which allows the ports 53, 80 and 443 without root
 ##
 podSecurityContext:
   enabled: true
   sysctls:
     - name: net.ipv4.ip_unprivileged_port_start
       value: "0"
+## @param hostAliases Host aliases of the entry pods
+##
+hostAliases: []
 ## @param extraVolumes Extra volumes for the entry pods
 ##
 extraVolumes: []
@@ -265,7 +267,11 @@ haproxy:
   ## ref: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
   ##
   resourcesPreset: "none"
-  ## @param haproxy.resources [object] Set container requests and limits for different resources like CPU or memory
+  ## Container requests and limits.
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param haproxy.resources.requests.cpu The requested CPU of the container
+  ## @param haproxy.resources.requests.memory The requested memory of the container
+  ## @param haproxy.resources.limits.memory The memory limit of the container
   ##
   resources:
     requests:
@@ -275,6 +281,20 @@ haproxy:
       memory: 1Gi
   ## Probes: haproxy itself answers on port 8404
   ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
+  ## @param haproxy.startupProbe.enabled Enable startupProbe
+  ## @param haproxy.startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+  ## @param haproxy.startupProbe.periodSeconds Period seconds for startupProbe
+  ## @param haproxy.startupProbe.timeoutSeconds Timeout seconds for startupProbe
+  ## @param haproxy.startupProbe.failureThreshold Failure threshold for startupProbe
+  ## @param haproxy.startupProbe.successThreshold Success threshold for startupProbe
+  ##
+  startupProbe:
+    enabled: false
+    initialDelaySeconds: 0
+    periodSeconds: 3
+    timeoutSeconds: 3
+    failureThreshold: 20
+    successThreshold: 1
   ## @param haproxy.livenessProbe.enabled Enable livenessProbe
   ## @param haproxy.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
   ## @param haproxy.livenessProbe.periodSeconds Period seconds for livenessProbe
@@ -303,12 +323,33 @@ haproxy:
     timeoutSeconds: 3
     failureThreshold: 3
     successThreshold: 1
+  ## @param haproxy.customStartupProbe Override default startup probe
+  ##
+  customStartupProbe: {}
   ## @param haproxy.customLivenessProbe Override default liveness probe
   ##
   customLivenessProbe: {}
   ## @param haproxy.customReadinessProbe Override default readiness probe
   ##
   customReadinessProbe: {}
+  ## @param haproxy.command Override default container command (useful when using custom images)
+  ##
+  command: []
+  ## @param haproxy.args Override default container args (useful when using custom images)
+  ##
+  args: []
+  ## @param haproxy.lifecycleHooks Lifecycle hooks of the container. By default the entries in Kubernetes wait for `cluster.preStopSleepSeconds` before they stop
+  ##
+  lifecycleHooks: {}
+  ## @param haproxy.extraEnvVars Extra environment variables for the container
+  ##
+  extraEnvVars: []
+  ## @param haproxy.extraEnvVarsCM Name of an existing ConfigMap with extra environment variables
+  ##
+  extraEnvVarsCM: ""
+  ## @param haproxy.extraEnvVarsSecret Name of an existing Secret with extra environment variables
+  ##
+  extraEnvVarsSecret: ""
   ## @param haproxy.extraVolumeMounts Extra volume mounts for the container
   ##
   extraVolumeMounts: []
@@ -370,7 +411,11 @@ dnsmasq:
   ## @param dnsmasq.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if dnsmasq.resources is set
   ##
   resourcesPreset: "none"
-  ## @param dnsmasq.resources [object] Set container requests and limits for different resources like CPU or memory
+  ## Container requests and limits.
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param dnsmasq.resources.requests.cpu The requested CPU of the container
+  ## @param dnsmasq.resources.requests.memory The requested memory of the container
+  ## @param dnsmasq.resources.limits.memory The memory limit of the container
   ##
   resources:
     requests:
@@ -432,6 +477,24 @@ dnsmasq:
   ## @param dnsmasq.customReadinessProbe Override default readiness probe
   ##
   customReadinessProbe: {}
+  ## @param dnsmasq.command Override default container command (useful when using custom images)
+  ##
+  command: []
+  ## @param dnsmasq.args Override default container args (useful when using custom images)
+  ##
+  args: []
+  ## @param dnsmasq.lifecycleHooks Lifecycle hooks of the container. By default the entries in Kubernetes wait for `cluster.preStopSleepSeconds` before they stop
+  ##
+  lifecycleHooks: {}
+  ## @param dnsmasq.extraEnvVars Extra environment variables for the container
+  ##
+  extraEnvVars: []
+  ## @param dnsmasq.extraEnvVarsCM Name of an existing ConfigMap with extra environment variables
+  ##
+  extraEnvVarsCM: ""
+  ## @param dnsmasq.extraEnvVarsSecret Name of an existing Secret with extra environment variables
+  ##
+  extraEnvVarsSecret: ""
   ## @param dnsmasq.extraVolumeMounts Extra volume mounts for the container
   ##
   extraVolumeMounts: []
@@ -483,7 +546,11 @@ sync:
   ## @param sync.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if sync.resources is set
   ##
   resourcesPreset: "none"
-  ## @param sync.resources [object] Set container requests and limits for different resources like CPU or memory
+  ## Container requests and limits.
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param sync.resources.requests.cpu The requested CPU of the container
+  ## @param sync.resources.requests.memory The requested memory of the container
+  ## @param sync.resources.limits.memory The memory limit of the container
   ##
   resources:
     requests:
@@ -491,9 +558,45 @@ sync:
       memory: 48Mi
     limits:
       memory: 128Mi
+  ## Fails when the program has not finished a step for 5 minutes. dnsmasq and haproxy go on meanwhile
+  ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
+  ## @param sync.livenessProbe.enabled Enable livenessProbe
+  ## @param sync.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param sync.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param sync.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param sync.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param sync.livenessProbe.successThreshold Success threshold for livenessProbe
+  ## @param sync.livenessProbe.terminationGracePeriodSeconds Seconds that the container has to stop after a failed livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 60
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+    terminationGracePeriodSeconds: 30
+  ## @param sync.customLivenessProbe Override default liveness probe
+  ##
+  customLivenessProbe: {}
+  ## @param sync.command Override default container command (useful when using custom images)
+  ##
+  command: []
+  ## @param sync.args Override default container args (useful when using custom images)
+  ##
+  args: []
+  ## @param sync.lifecycleHooks Lifecycle hooks of the container
+  ##
+  lifecycleHooks: {}
   ## @param sync.extraEnvVars Extra environment variables for the container
   ##
   extraEnvVars: []
+  ## @param sync.extraEnvVarsCM Name of an existing ConfigMap with extra environment variables
+  ##
+  extraEnvVarsCM: ""
+  ## @param sync.extraEnvVarsSecret Name of an existing Secret with extra environment variables
+  ##
+  extraEnvVarsSecret: ""
   ## @param sync.extraVolumeMounts Extra volume mounts for the container
   ##
   extraVolumeMounts: []
@@ -569,10 +672,34 @@ cluster:
   ## @param cluster.schedulerName Name of the scheduler (other than default)
   ##
   schedulerName: ""
+  ## @param cluster.runtimeClassName Name of the runtime class of the pods
+  ##
+  runtimeClassName: ""
   service:
     ## @param cluster.service.type Service type. The cached hosts resolve to the load balancer addresses, or to the cluster IPs for the other types
     ##
     type: LoadBalancer
+    ## Node ports. The ports of the Service itself are fixed, since clients do not know that they talk to a proxy
+    ## @param cluster.service.nodePorts.dns Node port for DNS over UDP
+    ## @param cluster.service.nodePorts.dnsTcp Node port for DNS over TCP
+    ## @param cluster.service.nodePorts.http Node port for HTTP
+    ## @param cluster.service.nodePorts.https Node port for HTTPS
+    ## NOTE: choose port between <30000-32767>
+    ##
+    nodePorts:
+      dns: ""
+      dnsTcp: ""
+      http: ""
+      https: ""
+    ## @param cluster.service.sessionAffinity Control where client requests go, to the same pod or round-robin
+    ##
+    sessionAffinity: None
+    ## @param cluster.service.sessionAffinityConfig Additional settings for the sessionAffinity
+    ##
+    sessionAffinityConfig: {}
+    ## @param cluster.service.extraPorts Extra ports of the Service, e.g. for a container in `sidecars`
+    ##
+    extraPorts: []
     ## @param cluster.service.ipFamilyPolicy IP family policy of the Service
     ##
     ipFamilyPolicy: PreferDualStack
@@ -611,61 +738,32 @@ cluster:
     create: true
     minAvailable: ""
     maxUnavailable: ""
-  ## Network Policy for the entries in Kubernetes
-  ## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
-  ##
-  networkPolicy:
-    ## @param cluster.networkPolicy.enabled Create a NetworkPolicy that only opens DNS, HTTP and HTTPS
-    ##
-    enabled: false
-    ## @param cluster.networkPolicy.allowExternal Accept clients from everywhere. When false, only the namespaces below are accepted, besides the entries themselves
-    ##
-    allowExternal: true
-    ## @param cluster.networkPolicy.allowExternalEgress Allow the entries to reach every port and destination
-    ##
-    allowExternalEgress: true
-    ## @param cluster.networkPolicy.kubeAPIServerPorts [array] Ports of the Kubernetes API server, used if `cluster.networkPolicy.allowExternalEgress` is false
-    ##
-    kubeAPIServerPorts: [443, 6443, 8443]
-    ## @param cluster.networkPolicy.ingressNSMatchLabels Labels of the namespaces whose pods are accepted, used if `cluster.networkPolicy.allowExternal` is false
-    ##
-    ingressNSMatchLabels: {}
-    ## @param cluster.networkPolicy.ingressNSPodMatchLabels Labels of the accepted pods in these namespaces
-    ##
-    ingressNSPodMatchLabels: {}
-    ## @param cluster.networkPolicy.extraIngress Extra ingress rules
-    ##
-    extraIngress: []
-    ## @param cluster.networkPolicy.extraEgress Extra egress rules, used if `cluster.networkPolicy.allowExternalEgress` is false
-    ##
-    extraEgress: []
 
 ## @section Entry parameters for isolated OVN networks
 ## Each network gets two entries that share the VIPs with keepalived. Ports, security group
 ## and addresses are created in Neutron. The result is in the ConfigMap <fullname>-networks-status
 ##
 
-## @param networks Isolated networks, each with a name and the ID of the Neutron network
-## e.g.
-## networks:
-##   - name: lab
-##     network: 11111111-2222-3333-4444-555555555555
-##     atsVipV4: ""     # the cached hosts resolve to it. Empty: pick a free address
-##     atsVipV6: ""
-##     dnsVipV4: ""     # empty: same as atsVip
-##     dnsVipV6: ""
-##     mtu: ""          # empty: the one of the network
-##     delete: false    # true: remove the entries AND give the addresses back
-##
-networks: []
-
 networkEntry:
-  ## @param networkEntry.existingConfigMap Read the networks from this ConfigMap instead of the list above. Edits apply without a Helm upgrade
+  ## @param networkEntry.networks Isolated networks, each with a name and the ID of the Neutron network
+  ## e.g.
+  ## networks:
+  ##   - name: lab
+  ##     network: 11111111-2222-3333-4444-555555555555
+  ##     atsVipV4: ""     # the cached hosts resolve to it. Empty: pick a free address
+  ##     atsVipV6: ""
+  ##     dnsVipV4: ""     # empty: same as atsVip
+  ##     dnsVipV6: ""
+  ##     mtu: ""          # empty: the one of the network
+  ##     delete: false    # true: remove the entries AND give the addresses back
   ##
-  existingConfigMap: ""
-  ## @param networkEntry.openstackSecret Secret with the OS_* variables of an account that can manage ports in these networks
+  networks: []
+  ## @param networkEntry.existingConfigmap Read the networks from this ConfigMap instead of the list above. Edits apply without a Helm upgrade
   ##
-  openstackSecret: ""
+  existingConfigmap: ""
+  ## @param networkEntry.existingSecret Secret with the OS_* variables of an account that can manage ports in these networks
+  ##
+  existingSecret: ""
   ## @param networkEntry.dnsCachedHostsOnly Answer only for the cached hosts and refuse every other name
   ## Nothing is forwarded, and dnsmasq.upstreamServers and dnsmasq.extraConfig do not apply. For clients that send only these hosts here
   ##
@@ -703,6 +801,9 @@ networkEntry:
   ## @param networkEntry.schedulerName Name of the scheduler (other than default)
   ##
   schedulerName: ""
+  ## @param networkEntry.runtimeClassName Name of the runtime class of the pods
+  ##
+  runtimeClassName: ""
 
 keepalived:
   ## Keepalived image. It needs bash and timeout
@@ -726,6 +827,7 @@ keepalived:
   ## @param keepalived.containerSecurityContext.enabled Enable the Security Context of the container
   ## @param keepalived.containerSecurityContext.runAsUser Set runAsUser
   ## @param keepalived.containerSecurityContext.privileged Set privileged
+  ## @param keepalived.containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem
   ## @param keepalived.containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation
   ## @param keepalived.containerSecurityContext.capabilities.drop List of capabilities to be dropped
   ## @param keepalived.containerSecurityContext.capabilities.add List of capabilities to be added
@@ -735,6 +837,7 @@ keepalived:
     enabled: true
     runAsUser: 0
     privileged: false
+    readOnlyRootFilesystem: true
     allowPrivilegeEscalation: false
     capabilities:
       drop: ["ALL"]
@@ -744,7 +847,11 @@ keepalived:
   ## @param keepalived.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if keepalived.resources is set
   ##
   resourcesPreset: "none"
-  ## @param keepalived.resources [object] Set container requests and limits for different resources like CPU or memory. The one of the OVS bridge is added
+  ## Container requests and limits. The one of the OVS bridge is added
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param keepalived.resources.requests.cpu The requested CPU of the container
+  ## @param keepalived.resources.requests.memory The requested memory of the container
+  ## @param keepalived.resources.limits.memory The memory limit of the container
   ##
   resources:
     requests:
@@ -752,6 +859,46 @@ keepalived:
       memory: 32Mi
     limits:
       memory: 64Mi
+  ## Fails when keepalived has not started a check script for 2 minutes
+  ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
+  ## @param keepalived.livenessProbe.enabled Enable livenessProbe
+  ## @param keepalived.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param keepalived.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param keepalived.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param keepalived.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param keepalived.livenessProbe.successThreshold Success threshold for livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param keepalived.customLivenessProbe Override default liveness probe
+  ##
+  customLivenessProbe: {}
+  ## @param keepalived.command Override default container command (useful when using custom images)
+  ##
+  command: []
+  ## @param keepalived.args Override default container args (useful when using custom images)
+  ##
+  args: []
+  ## @param keepalived.lifecycleHooks Lifecycle hooks of the container
+  ##
+  lifecycleHooks: {}
+  ## @param keepalived.extraEnvVars Extra environment variables for the container
+  ##
+  extraEnvVars: []
+  ## @param keepalived.extraEnvVarsCM Name of an existing ConfigMap with extra environment variables
+  ##
+  extraEnvVarsCM: ""
+  ## @param keepalived.extraEnvVarsSecret Name of an existing Secret with extra environment variables
+  ##
+  extraEnvVarsSecret: ""
+  ## @param keepalived.extraVolumeMounts Extra volume mounts for the container
+  ##
+  extraVolumeMounts: []
 
 ## The program that creates the ports and the entries. It is not in the data path, and its image is sync.image
 ##
@@ -759,6 +906,20 @@ controller:
   ## @param controller.interval Seconds between two checks of the networks
   ##
   interval: 30
+  ## Controller pod's Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+  ## @param controller.podSecurityContext.enabled Enable the Security Context of the pod
+  ## @param controller.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+  ## @param controller.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+  ## @param controller.podSecurityContext.supplementalGroups Set filesystem extra groups
+  ## @param controller.podSecurityContext.fsGroup Set fsGroup
+  ##
+  podSecurityContext:
+    enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
+    fsGroup: 1001
   ## Controller containers' Security Context
   ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
   ## @param controller.containerSecurityContext.enabled Enable the Security Context of the container
@@ -786,7 +947,11 @@ controller:
   ## @param controller.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if controller.resources is set
   ##
   resourcesPreset: "none"
-  ## @param controller.resources [object] Set container requests and limits for different resources like CPU or memory
+  ## Container requests and limits.
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param controller.resources.requests.cpu The requested CPU of the container
+  ## @param controller.resources.requests.memory The requested memory of the container
+  ## @param controller.resources.limits.memory The memory limit of the container
   ##
   resources:
     requests:
@@ -794,9 +959,52 @@ controller:
       memory: 48Mi
     limits:
       memory: 128Mi
+  ## Fails when the program has not finished a step for 10 minutes
+  ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
+  ## @param controller.livenessProbe.enabled Enable livenessProbe
+  ## @param controller.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param controller.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param controller.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param controller.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param controller.livenessProbe.successThreshold Success threshold for livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 60
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param controller.customLivenessProbe Override default liveness probe
+  ##
+  customLivenessProbe: {}
+  ## @param controller.command Override default container command (useful when using custom images)
+  ##
+  command: []
+  ## @param controller.args Override default container args (useful when using custom images)
+  ##
+  args: []
+  ## @param controller.lifecycleHooks Lifecycle hooks of the container
+  ##
+  lifecycleHooks: {}
   ## @param controller.extraEnvVars Extra environment variables for the container
   ##
   extraEnvVars: []
+  ## @param controller.extraEnvVarsCM Name of an existing ConfigMap with extra environment variables
+  ##
+  extraEnvVarsCM: ""
+  ## @param controller.extraEnvVarsSecret Name of an existing Secret with extra environment variables
+  ##
+  extraEnvVarsSecret: ""
+  ## @param controller.extraVolumes Extra volumes for the pod
+  ##
+  extraVolumes: []
+  ## @param controller.extraVolumeMounts Extra volume mounts for the container
+  ##
+  extraVolumeMounts: []
+  ## @param controller.hostAliases Host aliases of the pod
+  ##
+  hostAliases: []
   ## @param controller.podLabels Extra labels for the pod
   ##
   podLabels: {}
@@ -815,6 +1023,12 @@ controller:
   ## @param controller.priorityClassName Priority class of the pod
   ##
   priorityClassName: ""
+  ## @param controller.schedulerName Name of the scheduler (other than default)
+  ##
+  schedulerName: ""
+  ## @param controller.runtimeClassName Name of the runtime class of the pod
+  ##
+  runtimeClassName: ""
   ## ServiceAccount of the controller
   ## @param controller.serviceAccount.create Create a ServiceAccount
   ## @param controller.serviceAccount.name Name of the ServiceAccount (defaults to <fullname>-controller)
@@ -826,6 +1040,112 @@ controller:
     name: ""
     annotations: {}
     automountServiceAccountToken: false
+
+## @section Network policy parameters
+##
+
+## Network Policies, one for each kind of pod. In isolated networks they do not apply to the
+## network itself, where the security group in Neutron does the same
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Create NetworkPolicies for the entries and the controller
+  ##
+  enabled: true
+  ## @param networkPolicy.allowExternal Accept clients from everywhere. When false, only the namespaces below are accepted, besides the entries themselves
+  ## NOTE: the clients outside of Kubernetes need a rule in extraIngress then
+  ##
+  allowExternal: true
+  ## @param networkPolicy.allowExternalEgress Allow the pods to reach every port and destination
+  ##
+  allowExternalEgress: true
+  ## @param networkPolicy.kubeAPIServerPorts [array] Ports of the Kubernetes API server, by default 443, 6443 and 8443. Used if `networkPolicy.allowExternalEgress` is false
+  ##
+  kubeAPIServerPorts: [443, 6443, 8443]
+  ## @param networkPolicy.openstackPorts [array] Ports of Keystone and Neutron, by default 443, 5000 and 9696. Used by the controller if `networkPolicy.allowExternalEgress` is false
+  ##
+  openstackPorts: [443, 5000, 9696]
+  ## @param networkPolicy.ingressNSMatchLabels Labels of the namespaces whose pods are accepted, used if `networkPolicy.allowExternal` is false
+  ##
+  ingressNSMatchLabels: {}
+  ## @param networkPolicy.ingressNSPodMatchLabels Labels of the accepted pods in these namespaces
+  ##
+  ingressNSPodMatchLabels: {}
+  ## @param networkPolicy.extraIngress Extra ingress rules for the entries in Kubernetes
+  ##
+  extraIngress: []
+  ## @param networkPolicy.extraEgress Extra egress rules for all pods, used if `networkPolicy.allowExternalEgress` is false
+  ##
+  extraEgress: []
+
+## @section Metrics parameters
+##
+
+metrics:
+  ## @param metrics.enabled Expose the Prometheus metrics of HAProxy, on port 8404 of all entries
+  ##
+  enabled: false
+  ## @param metrics.service.ports.metrics Metrics service port
+  ## @param metrics.service.annotations [object] Annotations for the metrics service. By default the ones that let Prometheus find it
+  ##
+  service:
+    ports:
+      metrics: 8404
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/path: /metrics
+      prometheus.io/port: "{{ .Values.metrics.service.ports.metrics }}"
+  ## Prometheus Operator ServiceMonitor configuration
+  ##
+  serviceMonitor:
+    ## @param metrics.serviceMonitor.enabled Create ServiceMonitor Resource for scraping metrics using Prometheus Operator
+    ##
+    enabled: false
+    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor Resource (defaults to the Release Namespace)
+    ##
+    namespace: ""
+    ## @param metrics.serviceMonitor.interval Interval at which metrics should be scraped.
+    ##
+    interval: ""
+    ## @param metrics.serviceMonitor.scrapeTimeout Timeout after which the scrape is ended
+    ##
+    scrapeTimeout: ""
+    ## @param metrics.serviceMonitor.labels Additional labels that can be used so ServiceMonitor will be discovered by Prometheus
+    ##
+    labels: {}
+    ## @param metrics.serviceMonitor.annotations Annotations for the ServiceMonitor
+    ##
+    annotations: {}
+    ## @param metrics.serviceMonitor.selector Prometheus instance selector labels
+    ##
+    selector: {}
+    ## @param metrics.serviceMonitor.jobLabel The name of the label on the target service to use as the job name in prometheus.
+    ##
+    jobLabel: ""
+    ## @param metrics.serviceMonitor.honorLabels honorLabels chooses the metric's labels on collisions with target labels
+    ##
+    honorLabels: false
+    ## @param metrics.serviceMonitor.relabelings RelabelConfigs to apply to samples before scraping
+    ##
+    relabelings: []
+    ## @param metrics.serviceMonitor.metricRelabelings MetricRelabelConfigs to apply to samples before ingestion
+    ##
+    metricRelabelings: []
+  ## Prometheus Operator PrometheusRule configuration
+  ##
+  prometheusRule:
+    ## @param metrics.prometheusRule.enabled Create a PrometheusRule for Prometheus Operator
+    ##
+    enabled: false
+    ## @param metrics.prometheusRule.namespace Namespace for the PrometheusRule Resource (defaults to the Release Namespace)
+    ##
+    namespace: ""
+    ## @param metrics.prometheusRule.labels Additional labels that can be used so PrometheusRule will be discovered by Prometheus
+    ##
+    labels: {}
+    ## @param metrics.prometheusRule.rules PrometheusRule rules to configure
+    ##
+    rules: []
 
 ## @section Other parameters
 ##

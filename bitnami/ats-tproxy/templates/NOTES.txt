@@ -31,7 +31,7 @@ DNS for Kubernetes and everything that reaches its load balancer:
   kubectl get service --namespace {{ $namespace }} {{ $fullname }}
 {{- end }}
 
-{{- if include "atstproxy.networks.enabled" . }}
+{{- if include "ats-tproxy.networks.enabled" . }}
 
 Addresses in the isolated networks:
 
@@ -41,10 +41,10 @@ Addresses in the isolated networks:
 {{- if not .Values.tls.existingSecret }}
 
 CA:
-{{ if include "atstproxy.ownCA" . }}
-  kubectl get configmap --namespace {{ $namespace }} {{ include "atstproxy.caBundleName" . }} -o jsonpath='{.data.ca\.crt}'
+{{ if include "ats-tproxy.ownCA" . }}
+  kubectl get configmap --namespace {{ $namespace }} {{ include "ats-tproxy.caBundleName" . }} -o jsonpath='{.data.ca\.crt}'
 {{- else }}
-  kubectl get secret --namespace {{ $namespace }} {{ include "atstproxy.tlsSecretName" . }} -o jsonpath='{.data.ca\.crt}' | base64 -d
+  kubectl get secret --namespace {{ $namespace }} {{ include "ats-tproxy.tlsSecretName" . }} -o jsonpath='{.data.ca\.crt}' | base64 -d
 {{- end }}
 {{- end }}
 
@@ -57,4 +57,4 @@ Hosts that are taken over, and the reason if one is not:
 {{- include "common.warnings.rollingTag" .Values.dnsmasq.image }}
 {{- include "common.warnings.rollingTag" .Values.sync.image }}
 {{- include "common.warnings.rollingTag" .Values.keepalived.image }}
-{{- include "atstproxy.validateValues" . }}
+{{- include "ats-tproxy.validateValues" . }}

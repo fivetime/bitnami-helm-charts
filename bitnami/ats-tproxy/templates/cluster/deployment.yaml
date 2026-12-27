@@ -25,5 +25,5 @@ spec:
   selector:
     matchLabels: {{- include "common.labels.matchLabels" (dict "customLabels" $podLabels "context" $) | nindent 6 }}
       app.kubernetes.io/component: entry
-  template: {{- include "atstproxy.entry" (dict "isolated" false "context" $) | nindent 4 }}
+  template: {{- include "ats-tproxy.entry" (dict "isolated" false "context" $) | nindent 4 }}
 {{- end }}

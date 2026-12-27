@@ -3,7 +3,7 @@ Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- if include "atstproxy.networks.enabled" . }}
+{{- if include "ats-tproxy.networks.enabled" . }}
 {{- $fullname := include "common.names.fullname" . }}
 apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
 kind: Deployment
@@ -36,8 +36,14 @@ spec:
         {{- end }}
     spec:
       {{- include "common.images.renderPullSecrets" (dict "images" (list .Values.sync.image) "context" $) | nindent 6 }}
-      serviceAccountName: {{ include "atstproxy.controller.serviceAccountName" . }}
+      serviceAccountName: {{ include "ats-tproxy.controller.serviceAccountName" . }}
       automountServiceAccountToken: false
+      {{- if .Values.controller.hostAliases }}
+      hostAliases: {{- include "common.tplvalues.render" (dict "value" .Values.controller.hostAliases "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.controller.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.controller.podSecurityContext "context" $) | nindent 8 }}
+      {{- end }}
       {{- if .Values.controller.affinity }}
       affinity: {{- include "common.tplvalues.render" (dict "value" .Values.controller.affinity "context" $) | nindent 8 }}
       {{- end }}
@@ -50,35 +56,18 @@ spec:
       {{- if .Values.controller.priorityClassName }}
       priorityClassName: {{ .Values.controller.priorityClassName | quote }}
       {{- end }}
+      {{- if .Values.controller.schedulerName }}
+      schedulerName: {{ .Values.controller.schedulerName | quote }}
+      {{- end }}
+      {{- if .Values.controller.runtimeClassName }}
+      runtimeClassName: {{ .Values.controller.runtimeClassName | quote }}
+      {{- end }}
       containers:
         - name: controller
-          {{- include "atstproxy.container" (dict "container" .Values.controller "image" .Values.sync.image "context" $) | nindent 10 }}
-          {{- if .Values.diagnosticMode.enabled }}
-          {{- include "atstproxy.diagnosticCommand" . | nindent 10 }}
-          {{- else }}
-          command: ["python3", "/etc/ats-networks/networks.py"]
-          {{- end }}
-          envFrom:
-            - secretRef:
-                name: {{ include "common.tplvalues.render" (dict "value" .Values.networkEntry.openstackSecret "context" $) }}
-          env:
-            - name: NAMESPACE
-              value: {{ include "common.names.namespace" . | quote }}
-            - name: RELEASE
-              value: {{ $fullname | quote }}
-            - name: NETWORKS_CONFIGMAP
-              value: {{ include "atstproxy.networks.configMapName" . | quote }}
-            - name: STATUS_CONFIGMAP
-              value: {{ printf "%s-networks-status" $fullname | quote }}
-            - name: OWNER_DEPLOYMENT
-              value: {{ printf "%s-controller" $fullname | quote }}
-            - name: BRIDGE
-              value: {{ .Values.networkEntry.bridge | quote }}
-            - name: INTERVAL
-              value: {{ .Values.controller.interval | quote }}
-            {{- if .Values.controller.extraEnvVars }}
-            {{- include "common.tplvalues.render" (dict "value" .Values.controller.extraEnvVars "context" $) | nindent 12 }}
-            {{- end }}
+          {{- $env := include "ats-tproxy.controller.env" . }}
+          {{- $envFrom := printf "- secretRef:\n    name: %s" (include "common.tplvalues.render" (dict "value" .Values.networkEntry.existingSecret "context" $)) }}
+          {{- include "ats-tproxy.container" (dict "container" .Values.controller "image" .Values.sync.image "command" (list "python3" "/etc/ats-networks/networks.py") "env" $env "envFrom" $envFrom "context" $) | nindent 10 }}
+          {{- include "ats-tproxy.probes" (dict "container" .Values.controller "handler" (include "ats-tproxy.heartbeat" (dict "file" "/tmp/heartbeat" "minutes" 10) | fromYaml) "context" $) | trim | nindent 10 }}
           volumeMounts:
             - name: config
               mountPath: /etc/ats-networks
@@ -86,9 +75,39 @@ spec:
             - name: api-access
               mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true
+            - name: empty-dir
+              mountPath: /tmp
+              subPath: tmp-dir
+            {{- if .Values.controller.extraVolumeMounts }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.controller.extraVolumeMounts "context" $) | nindent 12 }}
+            {{- end }}
       volumes:
         - name: config
           configMap:
             name: {{ $fullname }}-controller
-        {{- include "atstproxy.apiAccess" . | nindent 8 }}
+        - name: empty-dir
+          emptyDir: {}
+        {{- include "ats-tproxy.apiAccess" . | nindent 8 }}
+        {{- if .Values.controller.extraVolumes }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.controller.extraVolumes "context" $) | nindent 8 }}
+        {{- end }}
 {{- end }}
+
+{{- /* Environment of the controller */}}
+{{- define "ats-tproxy.controller.env" -}}
+{{- $fullname := include "common.names.fullname" . -}}
+- name: NAMESPACE
+  value: {{ include "common.names.namespace" . | quote }}
+- name: RELEASE
+  value: {{ $fullname | quote }}
+- name: NETWORKS_CONFIGMAP
+  value: {{ include "ats-tproxy.networks.configMapName" . | quote }}
+- name: STATUS_CONFIGMAP
+  value: {{ printf "%s-networks-status" $fullname | quote }}
+- name: OWNER_DEPLOYMENT
+  value: {{ printf "%s-controller" $fullname | quote }}
+- name: BRIDGE
+  value: {{ .Values.networkEntry.bridge | quote }}
+- name: INTERVAL
+  value: {{ .Values.controller.interval | quote }}
+{{- end -}}

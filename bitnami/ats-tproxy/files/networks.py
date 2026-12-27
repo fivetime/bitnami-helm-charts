@@ -47,6 +47,7 @@ OWNER_DEPLOYMENT = os.environ["OWNER_DEPLOYMENT"]
 TEMPLATE = os.environ.get("TEMPLATE", "/etc/ats-networks/entry.json")
 BRIDGE = os.environ.get("BRIDGE", "br-int")
 INTERVAL = int(os.environ.get("INTERVAL", "30"))
+HEARTBEAT_FILE = os.environ.get("HEARTBEAT_FILE", "/tmp/heartbeat")  # its age tells the liveness probe that this program hangs
 SERVICE_ACCOUNT_DIR = os.environ.get("SERVICE_ACCOUNT_DIR", "/var/run/secrets/kubernetes.io/serviceaccount")
 
 SLOTS = ("a", "b")
@@ -514,6 +515,11 @@ def sync_network(kubernetes, neutron, name, text, old):
     return {**status, "state": "Ready" if ready else "Creating", "message": "" if ready else "the entries are starting"}
 
 
+def heartbeat():
+    with open(HEARTBEAT_FILE, "w", encoding="utf-8"):
+        pass
+
+
 def describe(error):
     if isinstance(error, urllib.error.HTTPError):
         return f"{error.code} {error.url}: {error.read(400).decode(errors='replace')}"
@@ -529,6 +535,7 @@ def sync(kubernetes, neutron, seen):
     stored = (kubernetes.get("ConfigMap", STATUS_CONFIGMAP) or {}).get("data") or {}
     result = {}
     for name in sorted(networks.keys() | stored.keys()):
+        heartbeat()
         old = parse_status(stored.get(name))
         addresses = {k: v for k, v in old.items() if k == "network" or k in VIP_FIELDS}
         try:
@@ -561,6 +568,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     kubernetes, neutron, seen = Kubernetes(), Neutron(), {}
     while True:
+        heartbeat()
         try:
             sync(kubernetes, neutron, seen)
         except (OSError, ValueError, KeyError) as error:

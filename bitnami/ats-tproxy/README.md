@@ -1,8 +1,18 @@
 <!--- app-name: ATS Transparent Proxy -->
 
-# Bitnami 风格 Helm Chart for ATS Transparent Proxy
+# ATS Transparent Proxy packaged by Broadcom
 
 Apache Traffic Server（ATS）前面的透明 HTTPS 缓存。机器照常访问 `https://archive.ubuntu.com`，**不改任何下载地址**，内容就会走 ATS 缓存。
+
+## TL;DR
+
+```console
+helm install ats-tproxy oci://REGISTRY_NAME/REPOSITORY_NAME/ats-tproxy --namespace ats-tproxy --create-namespace --set ats.namespace=ATS_NAMESPACE
+```
+
+> 注意：把 `REGISTRY_NAME` 和 `REPOSITORY_NAME` 换成 chart 所在仓库的地址和名字，`ATS_NAMESPACE` 换成 ATS 的命名空间。
+
+## Introduction
 
 ```text
 apt 访问 https://archive.ubuntu.com/ubuntu/...
@@ -11,30 +21,54 @@ apt 访问 https://archive.ubuntu.com/ubuntu/...
   3. 按网址固定交给某个 ATS Pod：命中直接返回，没有就用 HTTPS 回源
 ```
 
-没有被接管的域名照常解析到公网，流量不经过这里。ATS 只做缓存，用 `traffic-server` chart 部署，不需要为此改证书或端口。
+没有被接管的域名照常解析到公网，流量不经过这里。ATS 只做缓存，用 `trafficserver` chart 部署，不需要为此改证书或端口。
 
 客户端只需要两件事：**DNS 指向入口**，**信任私有 CA**。
 
 > 只给自己管理的机器用。不要把这套 DNS 和 CA 用于租户虚拟机：持有 CA 私钥的人可以冒充任何网站。
 
-## TL;DR
+每个入口 Pod 有三个容器：`haproxy`（解密和转发）、`dnsmasq`（DNS）、`sync`（按 ATS 的规则更新证书和 DNS）。隔离网络的入口另有 `keepalived`，由 `controller` 创建和维护。
 
-```bash
-helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
-helm install ats-tproxy fivetime/ats-tproxy -n ats-tproxy --create-namespace --set ats.namespace=<ATS 的命名空间>
+## Prerequisites
+
+- Kubernetes 1.25+
+- Helm 3.8.0+
+- 用 `trafficserver` chart 部署好的 ATS
+- cert-manager，除非自己提供证书（`tls.existingSecret`）
+- 隔离网络另有[要求](#要求)
+
+## Installing the Chart
+
+```console
+helm install ats-tproxy oci://REGISTRY_NAME/REPOSITORY_NAME/ats-tproxy --namespace ats-tproxy --create-namespace --values values.yaml
+```
+
+`values.yaml` 至少要写 ATS 在哪里，见 [K8s 场景](#k8s-场景)。第一次安装要等证书签发，通常约一分钟：
+
+```console
+kubectl get pods --namespace ats-tproxy --selector app.kubernetes.io/instance=ats-tproxy
 ```
 
 下文的命令都按 release 名 `ats-tproxy`、命名空间 `ats-tproxy` 写。release 名里不含 `ats-tproxy` 时，资源名是 `<release>-ats-tproxy`。
 
-## 前提条件
+## Uninstalling the Chart
 
-- Kubernetes 1.23+
-- Helm 3.8.0+
-- 用 `traffic-server` chart 部署好的 ATS
-- cert-manager，除非自己提供证书（`tls.existingSecret`）
-- 隔离网络另有[要求](#要求)
+```console
+helm uninstall ats-tproxy --namespace ats-tproxy
+```
 
-## 配置和安装详情
+⚠ 先把客户端的 DNS 改走，否则它们会失去全部解析。以下内容会留下：
+
+- **CA 和证书的 Secret**（`ats-tproxy-ca`、`ats-tproxy-tls` 等）。重新安装会继续用同一份 CA，客户端不用重新信任。不再使用时要删除，因为拿到 `ats-tproxy-ca` 的人可以冒充网站。
+- **隔离网络在 Neutron 里的端口、地址和安全组**。要一起清理，请在卸载前[写 `delete: true`](#删除)。
+
+确定不再使用这份 CA 时才执行，删除后无法恢复，所有客户端都要重新信任新的 CA：
+
+```console
+kubectl delete secret --namespace ats-tproxy ats-tproxy-ca ats-tproxy-tls ats-tproxy-tls-forward
+```
+
+## Configuration and installation details
 
 ### 接管哪些域名
 
@@ -65,10 +99,6 @@ cluster:
     labels: {}              # 负载均衡器需要的标签
 ```
 
-```bash
-helm install ats-tproxy fivetime/ats-tproxy -n ats-tproxy --create-namespace -f values.yaml
-```
-
 得到一个负载均衡地址，同时提供 DNS（53）、HTTP（80）和 HTTPS（443）。Pod 使用：
 
 ```yaml
@@ -84,7 +114,7 @@ spec:
 
 取 CA：
 
-```bash
+```console
 kubectl get configmap -n ats-tproxy ats-tproxy-ca-bundle -o jsonpath='{.data.ca\.crt}'
 ```
 
@@ -165,7 +195,7 @@ tls:
 2. 所有客户端都更新了 `ca-bundle` 之后，把 `signingCA` 改成新 CA。只信任旧 CA 的客户端从这时起会报证书错误。需要新 CA 才能签的域名也从这时起才会接管。
 3. 稳定后从 `cas` 里删掉旧 CA，并删除留下的私钥：
 
-```bash
+```console
 kubectl delete secret -n ats-tproxy ats-tproxy-<旧名字> ats-tproxy-<旧名字>-tls
 ```
 
@@ -176,14 +206,14 @@ kubectl delete secret -n ats-tproxy ats-tproxy-<旧名字> ats-tproxy-<旧名字
 给没有路由器、连不到 K8s 的 OVN 网络各放两个入口，用 keepalived 共享 VIP。只需要写网络 ID，端口、安全组、地址和 Pod 都自动创建：
 
 ```yaml
-networks:
-  - name: lab
-    network: <Neutron 网络 ID>
-    atsVipV6: "fc00::10"   # 以下都可不写。VIP 不写就自动分配
-    dnsVipV6: "fc00::11"   # 不写就和 atsVip 相同
-    mtu: 1442              # 不写就用网络的 MTU
 networkEntry:
-  openstackSecret: openstack
+  existingSecret: openstack
+  networks:
+    - name: lab
+      network: <Neutron 网络 ID>
+      atsVipV6: "fc00::10"   # 以下都可不写。VIP 不写就自动分配
+      dnsVipV6: "fc00::11"   # 不写就和 atsVip 相同
+      mtu: 1442              # 不写就用网络的 MTU
   nodeSelector: {example.com/network-node: "true"}
   tolerations:
     - {key: node-role.kubernetes.io/network, operator: Exists}
@@ -191,7 +221,7 @@ networkEntry:
 
 地址和状态：
 
-```bash
+```console
 kubectl get configmap -n ats-tproxy ats-tproxy-networks-status -o yaml
 ```
 
@@ -208,7 +238,7 @@ networkEntry:
 
 #### 用 ConfigMap 管理
 
-想直接用 `kubectl edit` 修改、不经过 Helm，就自己建 ConfigMap，并设 `networkEntry.existingConfigMap`：
+想直接用 `kubectl edit` 修改、不经过 Helm，就自己建 ConfigMap，并设 `networkEntry.existingConfigmap`：
 
 ```yaml
 data:
@@ -221,7 +251,7 @@ data:
 #### 要求
 
 - 节点上有 Multus 和 ovs-cni，至少两台（两个入口必须在不同节点）。
-- `openstackSecret` 里放 `OS_*` 变量。用网络所属项目的 **member 权限**即可，不需要 admin，建议用应用凭据：
+- `networkEntry.existingSecret` 里放 `OS_*` 变量。用网络所属项目的 **member 权限**即可，不需要 admin，建议用应用凭据：
   `OS_AUTH_URL`、`OS_REGION_NAME`、`OS_APPLICATION_CREDENTIAL_ID`、`OS_APPLICATION_CREDENTIAL_SECRET`。
 - 编排程序能在自己的命名空间里创建 Pod，所以**给这个 chart 单独一个命名空间**。
 
@@ -244,20 +274,61 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 
 ### 网络策略
 
-`cluster.networkPolicy.enabled: true` 只开放 53、80、443，默认关闭。它只管 K8s 入口，隔离网络由 Neutron 安全组控制。
+默认创建三份 NetworkPolicy：
 
-- `allowExternal: false`：只接受 `ingressNSMatchLabels` 选中的命名空间。
-- `allowExternalEgress: false`：只允许访问解析器、K8s API、ATS、其他入口，以及 `passthrough` 和 `forward` 目标所在的命名空间。目标不是普通 Pod 时（例如 Cilium 的 Ingress），要用 `extraEgress` 另外放行。API 端口不是 443、6443、8443 时要改 `kubeAPIServerPorts`。
+| Pod | 允许进入 |
+| --- | --- |
+| K8s 入口 | 53、80、443，来源不限 |
+| 隔离网络的入口（集群网络这一侧） | 只有其他入口可以访问 443，用来检查证书 |
+| `controller` | 不允许 |
+
+启用指标后，所有入口另外开放 8404。隔离网络那一侧不归 NetworkPolicy 管，由 Neutron 安全组控制。
+
+可以收紧：
+
+- `networkPolicy.allowExternal: false`：K8s 入口只接受带标签 `ats-tproxy-client: "true"` 的同命名空间 Pod，以及 `ingressNSMatchLabels` 选中的命名空间。集群外的客户端要用 `extraIngress` 放行。
+- `networkPolicy.allowExternalEgress: false`：入口只能访问解析器、K8s API、ATS、其他入口，以及 `passthrough` 和 `forward` 目标所在的命名空间；`controller` 只能访问解析器、K8s API 和 OpenStack API。
+  - 目标不是普通 Pod 时（例如 Cilium 的 Ingress），用 `extraEgress` 放行。
+  - API 端口和默认值不同时，改 `kubeAPIServerPorts` 和 `openstackPorts`。OpenStack API 通过 80 端口提供时，要写 `openstackPorts: [80]`。
+
+### Prometheus 指标
+
+```yaml
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true   # 需要 Prometheus Operator
+```
+
+HAProxy 的指标在所有入口的 8404 端口 `/metrics`，包括隔离网络的入口；从隔离网络里访问不到。常用的有：
+
+| 指标 | 含义 |
+| --- | --- |
+| `haproxy_backend_active_servers{proxy="ats"}` | 可用的 ATS 数量，0 表示缓存全部不可用 |
+| `haproxy_backend_http_responses_total{proxy="ats",code="5xx"}` | 缓存返回的错误 |
+| `haproxy_process_current_connections`、`haproxy_process_max_connections` | 当前连接数和上限 |
+
+告警规则写在 `metrics.prometheusRule.rules`。DNS 和 VIP 没有指标，建议另外从客户端的位置探测。
+
+### 存活探针
+
+`sync`、`keepalived` 和 `controller` 每完成一步就更新一个文件，文件太久没有更新时容器会被重启：
+
+| 容器 | 多久没有更新算卡死 | 卡死期间 |
+| --- | --- | --- |
+| `sync` | 5 分钟 | 已接管的域名不受影响，规则和证书不更新 |
+| `keepalived` | 2 分钟 | 另一个入口在几秒内接管 VIP |
+| `controller` | 10 分钟 | 入口不受影响，网络配置不更新 |
 
 ### 资源请求和限制
 
-每个容器都有默认的 `resources`。也可以清空它（`resources: null`），改用 `resourcesPreset`。生产环境请按实际流量设置。
+每个容器都有实测过的默认 `resources`，所以 `resourcesPreset` 默认不生效。要改用它，先清空 `resources`（写 `resources: null`）。生产环境请按实际流量设置。
 
 ### 诊断模式
 
 `diagnosticMode.enabled: true` 会把所有容器的命令换成 `sleep` 并关闭探针。⚠ 入口此时不应答 DNS，以它为 DNS 的机器会失去全部解析。
 
-## 实测
+### 实测
 
 测试环境：ATS 10.2.1 三副本、HDD 存储，客户端持续发 DNS 查询和新建 HTTPS 连接。
 
@@ -342,7 +413,8 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | Name                                                        | Description                                                                                                                                                                    | Value                   |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
 | `podSecurityContext.enabled`                                | Enable the Security Context of the entry pods                                                                                                                                  | `true`                  |
-| `podSecurityContext.sysctls`                                | Kernel settings of the entry pods. The default one allows the ports 53, 80 and 443 without root                                                                                | `[]`                    |
+| `podSecurityContext.sysctls`                                | Kernel settings of the entry pods. By default net.ipv4.ip_unprivileged_port_start=0, which allows the ports 53, 80 and 443 without root                                        | `[]`                    |
+| `hostAliases`                                               | Host aliases of the entry pods                                                                                                                                                 | `[]`                    |
 | `extraVolumes`                                              | Extra volumes for the entry pods                                                                                                                                               | `[]`                    |
 | `initContainers`                                            | Extra init containers for the entry pods                                                                                                                                       | `[]`                    |
 | `sidecars`                                                  | Extra containers for the entry pods. They share the process namespace                                                                                                          | `[]`                    |
@@ -365,7 +437,15 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `haproxy.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                             | `["ALL"]`               |
 | `haproxy.containerSecurityContext.seccompProfile.type`      | Set seccomp profile                                                                                                                                                            | `RuntimeDefault`        |
 | `haproxy.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if haproxy.resources is set | `none`                  |
-| `haproxy.resources`                                         | Set container requests and limits for different resources like CPU or memory                                                                                                   | `{}`                    |
+| `haproxy.resources.requests.cpu`                            | The requested CPU of the container                                                                                                                                             | `250m`                  |
+| `haproxy.resources.requests.memory`                         | The requested memory of the container                                                                                                                                          | `256Mi`                 |
+| `haproxy.resources.limits.memory`                           | The memory limit of the container                                                                                                                                              | `1Gi`                   |
+| `haproxy.startupProbe.enabled`                              | Enable startupProbe                                                                                                                                                            | `false`                 |
+| `haproxy.startupProbe.initialDelaySeconds`                  | Initial delay seconds for startupProbe                                                                                                                                         | `0`                     |
+| `haproxy.startupProbe.periodSeconds`                        | Period seconds for startupProbe                                                                                                                                                | `3`                     |
+| `haproxy.startupProbe.timeoutSeconds`                       | Timeout seconds for startupProbe                                                                                                                                               | `3`                     |
+| `haproxy.startupProbe.failureThreshold`                     | Failure threshold for startupProbe                                                                                                                                             | `20`                    |
+| `haproxy.startupProbe.successThreshold`                     | Success threshold for startupProbe                                                                                                                                             | `1`                     |
 | `haproxy.livenessProbe.enabled`                             | Enable livenessProbe                                                                                                                                                           | `true`                  |
 | `haproxy.livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                        | `0`                     |
 | `haproxy.livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                               | `10`                    |
@@ -378,8 +458,15 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `haproxy.readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                                             | `3`                     |
 | `haproxy.readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                                           | `3`                     |
 | `haproxy.readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                                           | `1`                     |
+| `haproxy.customStartupProbe`                                | Override default startup probe                                                                                                                                                 | `{}`                    |
 | `haproxy.customLivenessProbe`                               | Override default liveness probe                                                                                                                                                | `{}`                    |
 | `haproxy.customReadinessProbe`                              | Override default readiness probe                                                                                                                                               | `{}`                    |
+| `haproxy.command`                                           | Override default container command (useful when using custom images)                                                                                                           | `[]`                    |
+| `haproxy.args`                                              | Override default container args (useful when using custom images)                                                                                                              | `[]`                    |
+| `haproxy.lifecycleHooks`                                    | Lifecycle hooks of the container. By default the entries in Kubernetes wait for `cluster.preStopSleepSeconds` before they stop                                                 | `{}`                    |
+| `haproxy.extraEnvVars`                                      | Extra environment variables for the container                                                                                                                                  | `[]`                    |
+| `haproxy.extraEnvVarsCM`                                    | Name of an existing ConfigMap with extra environment variables                                                                                                                 | `""`                    |
+| `haproxy.extraEnvVarsSecret`                                | Name of an existing Secret with extra environment variables                                                                                                                    | `""`                    |
 | `haproxy.extraVolumeMounts`                                 | Extra volume mounts for the container                                                                                                                                          | `[]`                    |
 | `dnsmasq.image.registry`                                    | Dnsmasq image registry                                                                                                                                                         | `ghcr.io`               |
 | `dnsmasq.image.repository`                                  | Dnsmasq image repository                                                                                                                                                       | `fivetime/dnsmasq`      |
@@ -401,7 +488,9 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `dnsmasq.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                             | `["ALL"]`               |
 | `dnsmasq.containerSecurityContext.seccompProfile.type`      | Set seccomp profile                                                                                                                                                            | `RuntimeDefault`        |
 | `dnsmasq.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if dnsmasq.resources is set | `none`                  |
-| `dnsmasq.resources`                                         | Set container requests and limits for different resources like CPU or memory                                                                                                   | `{}`                    |
+| `dnsmasq.resources.requests.cpu`                            | The requested CPU of the container                                                                                                                                             | `50m`                   |
+| `dnsmasq.resources.requests.memory`                         | The requested memory of the container                                                                                                                                          | `32Mi`                  |
+| `dnsmasq.resources.limits.memory`                           | The memory limit of the container                                                                                                                                              | `128Mi`                 |
 | `dnsmasq.startupProbe.enabled`                              | Enable startupProbe                                                                                                                                                            | `true`                  |
 | `dnsmasq.startupProbe.initialDelaySeconds`                  | Initial delay seconds for startupProbe                                                                                                                                         | `0`                     |
 | `dnsmasq.startupProbe.periodSeconds`                        | Period seconds for startupProbe                                                                                                                                                | `3`                     |
@@ -423,6 +512,12 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `dnsmasq.customStartupProbe`                                | Override default startup probe                                                                                                                                                 | `{}`                    |
 | `dnsmasq.customLivenessProbe`                               | Override default liveness probe                                                                                                                                                | `{}`                    |
 | `dnsmasq.customReadinessProbe`                              | Override default readiness probe                                                                                                                                               | `{}`                    |
+| `dnsmasq.command`                                           | Override default container command (useful when using custom images)                                                                                                           | `[]`                    |
+| `dnsmasq.args`                                              | Override default container args (useful when using custom images)                                                                                                              | `[]`                    |
+| `dnsmasq.lifecycleHooks`                                    | Lifecycle hooks of the container. By default the entries in Kubernetes wait for `cluster.preStopSleepSeconds` before they stop                                                 | `{}`                    |
+| `dnsmasq.extraEnvVars`                                      | Extra environment variables for the container                                                                                                                                  | `[]`                    |
+| `dnsmasq.extraEnvVarsCM`                                    | Name of an existing ConfigMap with extra environment variables                                                                                                                 | `""`                    |
+| `dnsmasq.extraEnvVarsSecret`                                | Name of an existing Secret with extra environment variables                                                                                                                    | `""`                    |
 | `dnsmasq.extraVolumeMounts`                                 | Extra volume mounts for the container                                                                                                                                          | `[]`                    |
 | `sync.image.registry`                                       | Python image registry                                                                                                                                                          | `docker.io`             |
 | `sync.image.repository`                                     | Python image repository                                                                                                                                                        | `library/python`        |
@@ -440,64 +535,79 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `sync.containerSecurityContext.capabilities.drop`           | List of capabilities to be dropped                                                                                                                                             | `["ALL"]`               |
 | `sync.containerSecurityContext.seccompProfile.type`         | Set seccomp profile                                                                                                                                                            | `RuntimeDefault`        |
 | `sync.resourcesPreset`                                      | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if sync.resources is set    | `none`                  |
-| `sync.resources`                                            | Set container requests and limits for different resources like CPU or memory                                                                                                   | `{}`                    |
+| `sync.resources.requests.cpu`                               | The requested CPU of the container                                                                                                                                             | `20m`                   |
+| `sync.resources.requests.memory`                            | The requested memory of the container                                                                                                                                          | `48Mi`                  |
+| `sync.resources.limits.memory`                              | The memory limit of the container                                                                                                                                              | `128Mi`                 |
+| `sync.livenessProbe.enabled`                                | Enable livenessProbe                                                                                                                                                           | `true`                  |
+| `sync.livenessProbe.initialDelaySeconds`                    | Initial delay seconds for livenessProbe                                                                                                                                        | `0`                     |
+| `sync.livenessProbe.periodSeconds`                          | Period seconds for livenessProbe                                                                                                                                               | `60`                    |
+| `sync.livenessProbe.timeoutSeconds`                         | Timeout seconds for livenessProbe                                                                                                                                              | `5`                     |
+| `sync.livenessProbe.failureThreshold`                       | Failure threshold for livenessProbe                                                                                                                                            | `3`                     |
+| `sync.livenessProbe.successThreshold`                       | Success threshold for livenessProbe                                                                                                                                            | `1`                     |
+| `sync.livenessProbe.terminationGracePeriodSeconds`          | Seconds that the container has to stop after a failed livenessProbe                                                                                                            | `30`                    |
+| `sync.customLivenessProbe`                                  | Override default liveness probe                                                                                                                                                | `{}`                    |
+| `sync.command`                                              | Override default container command (useful when using custom images)                                                                                                           | `[]`                    |
+| `sync.args`                                                 | Override default container args (useful when using custom images)                                                                                                              | `[]`                    |
+| `sync.lifecycleHooks`                                       | Lifecycle hooks of the container                                                                                                                                               | `{}`                    |
 | `sync.extraEnvVars`                                         | Extra environment variables for the container                                                                                                                                  | `[]`                    |
+| `sync.extraEnvVarsCM`                                       | Name of an existing ConfigMap with extra environment variables                                                                                                                 | `""`                    |
+| `sync.extraEnvVarsSecret`                                   | Name of an existing Secret with extra environment variables                                                                                                                    | `""`                    |
 | `sync.extraVolumeMounts`                                    | Extra volume mounts for the container                                                                                                                                          | `[]`                    |
 
 ### Entry parameters for Kubernetes
 
-| Name                                                  | Description                                                                                                        | Value                                                        |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| `cluster.enabled`                                     | Deploy the entry for Kubernetes                                                                                    | `true`                                                       |
-| `cluster.replicaCount`                                | Number of entries                                                                                                  | `3`                                                          |
-| `cluster.revisionHistoryLimit`                        | Number of old ReplicaSets to retain to allow rollback                                                              | `10`                                                         |
-| `cluster.minReadySeconds`                             | Seconds that a new pod must be ready before the update goes on                                                     | `5`                                                          |
-| `cluster.updateStrategy.type`                         | Update strategy type                                                                                               | `RollingUpdate`                                              |
-| `cluster.updateStrategy.rollingUpdate.maxUnavailable` | Pods that may be missing during an update                                                                          | `0`                                                          |
-| `cluster.updateStrategy.rollingUpdate.maxSurge`       | Pods that may be added during an update                                                                            | `1`                                                          |
-| `cluster.preStopSleepSeconds`                         | Seconds that a terminating pod keeps working, until the load balancer no longer uses it                            | `20`                                                         |
-| `cluster.terminationGracePeriodSeconds`               | Seconds that a terminating pod has for its running downloads, preStopSleepSeconds included                         | `600`                                                        |
-| `cluster.podLabels`                                   | Extra labels for the pods                                                                                          | `{}`                                                         |
-| `cluster.podAnnotations`                              | Annotations for the pods                                                                                           | `{}`                                                         |
-| `cluster.podAffinityPreset`                           | Pod affinity preset. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`                        | `""`                                                         |
-| `cluster.podAntiAffinityPreset`                       | Pod anti-affinity preset. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`                   | `soft`                                                       |
-| `cluster.nodeAffinityPreset.type`                     | Node affinity preset type. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`                  | `""`                                                         |
-| `cluster.nodeAffinityPreset.key`                      | Node label key to match. Ignored if `cluster.affinity` is set                                                      | `""`                                                         |
-| `cluster.nodeAffinityPreset.values`                   | Node label values to match. Ignored if `cluster.affinity` is set                                                   | `[]`                                                         |
-| `cluster.affinity`                                    | Affinity for pod assignment                                                                                        | `{}`                                                         |
-| `cluster.nodeSelector`                                | Node labels for pod assignment                                                                                     | `{}`                                                         |
-| `cluster.tolerations`                                 | Tolerations for pod assignment                                                                                     | `[]`                                                         |
-| `cluster.topologySpreadConstraints`                   | Topology Spread Constraints for pod assignment                                                                     | `[]`                                                         |
-| `cluster.priorityClassName`                           | Priority class of the pods                                                                                         | `""`                                                         |
-| `cluster.schedulerName`                               | Name of the scheduler (other than default)                                                                         | `""`                                                         |
-| `cluster.service.type`                                | Service type. The cached hosts resolve to the load balancer addresses, or to the cluster IPs for the other types   | `LoadBalancer`                                               |
-| `cluster.service.ipFamilyPolicy`                      | IP family policy of the Service                                                                                    | `PreferDualStack`                                            |
-| `cluster.service.clusterIP`                           | Cluster IP of the Service                                                                                          | `""`                                                         |
-| `cluster.service.loadBalancerIP`                      | Load balancer IP                                                                                                   | `""`                                                         |
-| `cluster.service.loadBalancerClass`                   | Load balancer class                                                                                                | `""`                                                         |
-| `cluster.service.loadBalancerSourceRanges`            | Networks that may use the load balancer. An empty list allows everyone: never do that on a public address          | `["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","fc00::/7"]` |
-| `cluster.service.externalTrafficPolicy`               | External traffic policy                                                                                            | `Cluster`                                                    |
-| `cluster.service.labels`                              | Extra labels for the Service                                                                                       | `{}`                                                         |
-| `cluster.service.annotations`                         | Annotations for the Service                                                                                        | `{}`                                                         |
-| `cluster.pdb.create`                                  | Create a PodDisruptionBudget                                                                                       | `true`                                                       |
-| `cluster.pdb.minAvailable`                            | Minimum number or percentage of pods that must remain available                                                    | `""`                                                         |
-| `cluster.pdb.maxUnavailable`                          | Maximum number or percentage of pods that may be unavailable. Defaults to `1` if both are empty                    | `""`                                                         |
-| `cluster.networkPolicy.enabled`                       | Create a NetworkPolicy that only opens DNS, HTTP and HTTPS                                                         | `false`                                                      |
-| `cluster.networkPolicy.allowExternal`                 | Accept clients from everywhere. When false, only the namespaces below are accepted, besides the entries themselves | `true`                                                       |
-| `cluster.networkPolicy.allowExternalEgress`           | Allow the entries to reach every port and destination                                                              | `true`                                                       |
-| `cluster.networkPolicy.kubeAPIServerPorts`            | Ports of the Kubernetes API server, used if `cluster.networkPolicy.allowExternalEgress` is false                   | `[]`                                                         |
-| `cluster.networkPolicy.ingressNSMatchLabels`          | Labels of the namespaces whose pods are accepted, used if `cluster.networkPolicy.allowExternal` is false           | `{}`                                                         |
-| `cluster.networkPolicy.ingressNSPodMatchLabels`       | Labels of the accepted pods in these namespaces                                                                    | `{}`                                                         |
-| `cluster.networkPolicy.extraIngress`                  | Extra ingress rules                                                                                                | `[]`                                                         |
-| `cluster.networkPolicy.extraEgress`                   | Extra egress rules, used if `cluster.networkPolicy.allowExternalEgress` is false                                   | `[]`                                                         |
+| Name                                                  | Description                                                                                                      | Value                                                        |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `cluster.enabled`                                     | Deploy the entry for Kubernetes                                                                                  | `true`                                                       |
+| `cluster.replicaCount`                                | Number of entries                                                                                                | `3`                                                          |
+| `cluster.revisionHistoryLimit`                        | Number of old ReplicaSets to retain to allow rollback                                                            | `10`                                                         |
+| `cluster.minReadySeconds`                             | Seconds that a new pod must be ready before the update goes on                                                   | `5`                                                          |
+| `cluster.updateStrategy.type`                         | Update strategy type                                                                                             | `RollingUpdate`                                              |
+| `cluster.updateStrategy.rollingUpdate.maxUnavailable` | Pods that may be missing during an update                                                                        | `0`                                                          |
+| `cluster.updateStrategy.rollingUpdate.maxSurge`       | Pods that may be added during an update                                                                          | `1`                                                          |
+| `cluster.preStopSleepSeconds`                         | Seconds that a terminating pod keeps working, until the load balancer no longer uses it                          | `20`                                                         |
+| `cluster.terminationGracePeriodSeconds`               | Seconds that a terminating pod has for its running downloads, preStopSleepSeconds included                       | `600`                                                        |
+| `cluster.podLabels`                                   | Extra labels for the pods                                                                                        | `{}`                                                         |
+| `cluster.podAnnotations`                              | Annotations for the pods                                                                                         | `{}`                                                         |
+| `cluster.podAffinityPreset`                           | Pod affinity preset. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`                      | `""`                                                         |
+| `cluster.podAntiAffinityPreset`                       | Pod anti-affinity preset. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`                 | `soft`                                                       |
+| `cluster.nodeAffinityPreset.type`                     | Node affinity preset type. Ignored if `cluster.affinity` is set. Allowed values: `soft` or `hard`                | `""`                                                         |
+| `cluster.nodeAffinityPreset.key`                      | Node label key to match. Ignored if `cluster.affinity` is set                                                    | `""`                                                         |
+| `cluster.nodeAffinityPreset.values`                   | Node label values to match. Ignored if `cluster.affinity` is set                                                 | `[]`                                                         |
+| `cluster.affinity`                                    | Affinity for pod assignment                                                                                      | `{}`                                                         |
+| `cluster.nodeSelector`                                | Node labels for pod assignment                                                                                   | `{}`                                                         |
+| `cluster.tolerations`                                 | Tolerations for pod assignment                                                                                   | `[]`                                                         |
+| `cluster.topologySpreadConstraints`                   | Topology Spread Constraints for pod assignment                                                                   | `[]`                                                         |
+| `cluster.priorityClassName`                           | Priority class of the pods                                                                                       | `""`                                                         |
+| `cluster.schedulerName`                               | Name of the scheduler (other than default)                                                                       | `""`                                                         |
+| `cluster.runtimeClassName`                            | Name of the runtime class of the pods                                                                            | `""`                                                         |
+| `cluster.service.type`                                | Service type. The cached hosts resolve to the load balancer addresses, or to the cluster IPs for the other types | `LoadBalancer`                                               |
+| `cluster.service.nodePorts.dns`                       | Node port for DNS over UDP                                                                                       | `""`                                                         |
+| `cluster.service.nodePorts.dnsTcp`                    | Node port for DNS over TCP                                                                                       | `""`                                                         |
+| `cluster.service.nodePorts.http`                      | Node port for HTTP                                                                                               | `""`                                                         |
+| `cluster.service.nodePorts.https`                     | Node port for HTTPS                                                                                              | `""`                                                         |
+| `cluster.service.sessionAffinity`                     | Control where client requests go, to the same pod or round-robin                                                 | `None`                                                       |
+| `cluster.service.sessionAffinityConfig`               | Additional settings for the sessionAffinity                                                                      | `{}`                                                         |
+| `cluster.service.extraPorts`                          | Extra ports of the Service, e.g. for a container in `sidecars`                                                   | `[]`                                                         |
+| `cluster.service.ipFamilyPolicy`                      | IP family policy of the Service                                                                                  | `PreferDualStack`                                            |
+| `cluster.service.clusterIP`                           | Cluster IP of the Service                                                                                        | `""`                                                         |
+| `cluster.service.loadBalancerIP`                      | Load balancer IP                                                                                                 | `""`                                                         |
+| `cluster.service.loadBalancerClass`                   | Load balancer class                                                                                              | `""`                                                         |
+| `cluster.service.loadBalancerSourceRanges`            | Networks that may use the load balancer. An empty list allows everyone: never do that on a public address        | `["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","fc00::/7"]` |
+| `cluster.service.externalTrafficPolicy`               | External traffic policy                                                                                          | `Cluster`                                                    |
+| `cluster.service.labels`                              | Extra labels for the Service                                                                                     | `{}`                                                         |
+| `cluster.service.annotations`                         | Annotations for the Service                                                                                      | `{}`                                                         |
+| `cluster.pdb.create`                                  | Create a PodDisruptionBudget                                                                                     | `true`                                                       |
+| `cluster.pdb.minAvailable`                            | Minimum number or percentage of pods that must remain available                                                  | `""`                                                         |
+| `cluster.pdb.maxUnavailable`                          | Maximum number or percentage of pods that may be unavailable. Defaults to `1` if both are empty                  | `""`                                                         |
 
 ### Entry parameters for isolated OVN networks
 
 | Name                                                           | Description                                                                                                                                                                       | Value                              |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `networks`                                                     | Isolated networks, each with a name and the ID of the Neutron network                                                                                                             | `[]`                               |
-| `networkEntry.existingConfigMap`                               | Read the networks from this ConfigMap instead of the list above. Edits apply without a Helm upgrade                                                                               | `""`                               |
-| `networkEntry.openstackSecret`                                 | Secret with the OS_* variables of an account that can manage ports in these networks                                                                                              | `""`                               |
+| `networkEntry.networks`                                        | Isolated networks, each with a name and the ID of the Neutron network                                                                                                             | `[]`                               |
+| `networkEntry.existingConfigmap`                               | Read the networks from this ConfigMap instead of the list above. Edits apply without a Helm upgrade                                                                               | `""`                               |
+| `networkEntry.existingSecret`                                  | Secret with the OS_* variables of an account that can manage ports in these networks                                                                                              | `""`                               |
 | `networkEntry.dnsCachedHostsOnly`                              | Answer only for the cached hosts and refuse every other name                                                                                                                      | `false`                            |
 | `networkEntry.bridge`                                          | OVS bridge of the nodes                                                                                                                                                           | `br-int`                           |
 | `networkEntry.terminationGracePeriodSeconds`                   | Seconds that the pods need to terminate gracefully                                                                                                                                | `30`                               |
@@ -510,6 +620,7 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `networkEntry.tolerations`                                     | Tolerations for pod assignment                                                                                                                                                    | `[]`                               |
 | `networkEntry.priorityClassName`                               | Priority class of the pods                                                                                                                                                        | `""`                               |
 | `networkEntry.schedulerName`                                   | Name of the scheduler (other than default)                                                                                                                                        | `""`                               |
+| `networkEntry.runtimeClassName`                                | Name of the runtime class of the pods                                                                                                                                             | `""`                               |
 | `keepalived.image.registry`                                    | Keepalived image registry                                                                                                                                                         | `quay.io`                          |
 | `keepalived.image.repository`                                  | Keepalived image repository                                                                                                                                                       | `openstack.kolla/keepalived`       |
 | `keepalived.image.tag`                                         | Keepalived image tag                                                                                                                                                              | `2026.1-debian-trixie`             |
@@ -519,13 +630,35 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `keepalived.containerSecurityContext.enabled`                  | Enable the Security Context of the container                                                                                                                                      | `true`                             |
 | `keepalived.containerSecurityContext.runAsUser`                | Set runAsUser                                                                                                                                                                     | `0`                                |
 | `keepalived.containerSecurityContext.privileged`               | Set privileged                                                                                                                                                                    | `false`                            |
+| `keepalived.containerSecurityContext.readOnlyRootFilesystem`   | Set readOnlyRootFilesystem                                                                                                                                                        | `true`                             |
 | `keepalived.containerSecurityContext.allowPrivilegeEscalation` | Set allowPrivilegeEscalation                                                                                                                                                      | `false`                            |
 | `keepalived.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                | `["ALL"]`                          |
 | `keepalived.containerSecurityContext.capabilities.add`         | List of capabilities to be added                                                                                                                                                  | `["NET_ADMIN","NET_RAW","SETGID"]` |
 | `keepalived.containerSecurityContext.seccompProfile.type`      | Set seccomp profile                                                                                                                                                               | `RuntimeDefault`                   |
 | `keepalived.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if keepalived.resources is set | `none`                             |
-| `keepalived.resources`                                         | Set container requests and limits for different resources like CPU or memory. The one of the OVS bridge is added                                                                  | `{}`                               |
+| `keepalived.resources.requests.cpu`                            | The requested CPU of the container                                                                                                                                                | `20m`                              |
+| `keepalived.resources.requests.memory`                         | The requested memory of the container                                                                                                                                             | `32Mi`                             |
+| `keepalived.resources.limits.memory`                           | The memory limit of the container                                                                                                                                                 | `64Mi`                             |
+| `keepalived.livenessProbe.enabled`                             | Enable livenessProbe                                                                                                                                                              | `true`                             |
+| `keepalived.livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                           | `0`                                |
+| `keepalived.livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                                  | `30`                               |
+| `keepalived.livenessProbe.timeoutSeconds`                      | Timeout seconds for livenessProbe                                                                                                                                                 | `5`                                |
+| `keepalived.livenessProbe.failureThreshold`                    | Failure threshold for livenessProbe                                                                                                                                               | `3`                                |
+| `keepalived.livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                                               | `1`                                |
+| `keepalived.customLivenessProbe`                               | Override default liveness probe                                                                                                                                                   | `{}`                               |
+| `keepalived.command`                                           | Override default container command (useful when using custom images)                                                                                                              | `[]`                               |
+| `keepalived.args`                                              | Override default container args (useful when using custom images)                                                                                                                 | `[]`                               |
+| `keepalived.lifecycleHooks`                                    | Lifecycle hooks of the container                                                                                                                                                  | `{}`                               |
+| `keepalived.extraEnvVars`                                      | Extra environment variables for the container                                                                                                                                     | `[]`                               |
+| `keepalived.extraEnvVarsCM`                                    | Name of an existing ConfigMap with extra environment variables                                                                                                                    | `""`                               |
+| `keepalived.extraEnvVarsSecret`                                | Name of an existing Secret with extra environment variables                                                                                                                       | `""`                               |
+| `keepalived.extraVolumeMounts`                                 | Extra volume mounts for the container                                                                                                                                             | `[]`                               |
 | `controller.interval`                                          | Seconds between two checks of the networks                                                                                                                                        | `30`                               |
+| `controller.podSecurityContext.enabled`                        | Enable the Security Context of the pod                                                                                                                                            | `true`                             |
+| `controller.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                | `Always`                           |
+| `controller.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                    | `[]`                               |
+| `controller.podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                       | `[]`                               |
+| `controller.podSecurityContext.fsGroup`                        | Set fsGroup                                                                                                                                                                       | `1001`                             |
 | `controller.containerSecurityContext.enabled`                  | Enable the Security Context of the container                                                                                                                                      | `true`                             |
 | `controller.containerSecurityContext.runAsUser`                | Set runAsUser                                                                                                                                                                     | `1001`                             |
 | `controller.containerSecurityContext.runAsGroup`               | Set runAsGroup                                                                                                                                                                    | `1001`                             |
@@ -536,18 +669,74 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `controller.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                | `["ALL"]`                          |
 | `controller.containerSecurityContext.seccompProfile.type`      | Set seccomp profile                                                                                                                                                               | `RuntimeDefault`                   |
 | `controller.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if controller.resources is set | `none`                             |
-| `controller.resources`                                         | Set container requests and limits for different resources like CPU or memory                                                                                                      | `{}`                               |
+| `controller.resources.requests.cpu`                            | The requested CPU of the container                                                                                                                                                | `20m`                              |
+| `controller.resources.requests.memory`                         | The requested memory of the container                                                                                                                                             | `48Mi`                             |
+| `controller.resources.limits.memory`                           | The memory limit of the container                                                                                                                                                 | `128Mi`                            |
+| `controller.livenessProbe.enabled`                             | Enable livenessProbe                                                                                                                                                              | `true`                             |
+| `controller.livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                           | `0`                                |
+| `controller.livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                                  | `60`                               |
+| `controller.livenessProbe.timeoutSeconds`                      | Timeout seconds for livenessProbe                                                                                                                                                 | `5`                                |
+| `controller.livenessProbe.failureThreshold`                    | Failure threshold for livenessProbe                                                                                                                                               | `3`                                |
+| `controller.livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                                               | `1`                                |
+| `controller.customLivenessProbe`                               | Override default liveness probe                                                                                                                                                   | `{}`                               |
+| `controller.command`                                           | Override default container command (useful when using custom images)                                                                                                              | `[]`                               |
+| `controller.args`                                              | Override default container args (useful when using custom images)                                                                                                                 | `[]`                               |
+| `controller.lifecycleHooks`                                    | Lifecycle hooks of the container                                                                                                                                                  | `{}`                               |
 | `controller.extraEnvVars`                                      | Extra environment variables for the container                                                                                                                                     | `[]`                               |
+| `controller.extraEnvVarsCM`                                    | Name of an existing ConfigMap with extra environment variables                                                                                                                    | `""`                               |
+| `controller.extraEnvVarsSecret`                                | Name of an existing Secret with extra environment variables                                                                                                                       | `""`                               |
+| `controller.extraVolumes`                                      | Extra volumes for the pod                                                                                                                                                         | `[]`                               |
+| `controller.extraVolumeMounts`                                 | Extra volume mounts for the container                                                                                                                                             | `[]`                               |
+| `controller.hostAliases`                                       | Host aliases of the pod                                                                                                                                                           | `[]`                               |
 | `controller.podLabels`                                         | Extra labels for the pod                                                                                                                                                          | `{}`                               |
 | `controller.podAnnotations`                                    | Annotations for the pod                                                                                                                                                           | `{}`                               |
 | `controller.affinity`                                          | Affinity for pod assignment                                                                                                                                                       | `{}`                               |
 | `controller.nodeSelector`                                      | Node labels for pod assignment                                                                                                                                                    | `{}`                               |
 | `controller.tolerations`                                       | Tolerations for pod assignment                                                                                                                                                    | `[]`                               |
 | `controller.priorityClassName`                                 | Priority class of the pod                                                                                                                                                         | `""`                               |
+| `controller.schedulerName`                                     | Name of the scheduler (other than default)                                                                                                                                        | `""`                               |
+| `controller.runtimeClassName`                                  | Name of the runtime class of the pod                                                                                                                                              | `""`                               |
 | `controller.serviceAccount.create`                             | Create a ServiceAccount                                                                                                                                                           | `true`                             |
 | `controller.serviceAccount.name`                               | Name of the ServiceAccount (defaults to <fullname>-controller)                                                                                                                    | `""`                               |
 | `controller.serviceAccount.annotations`                        | Annotations for the ServiceAccount                                                                                                                                                | `{}`                               |
 | `controller.serviceAccount.automountServiceAccountToken`       | Mount the token in every pod. The controller does not need it                                                                                                                     | `false`                            |
+
+### Network policy parameters
+
+| Name                                    | Description                                                                                                                          | Value  |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| `networkPolicy.enabled`                 | Create NetworkPolicies for the entries and the controller                                                                            | `true` |
+| `networkPolicy.allowExternal`           | Accept clients from everywhere. When false, only the namespaces below are accepted, besides the entries themselves                   | `true` |
+| `networkPolicy.allowExternalEgress`     | Allow the pods to reach every port and destination                                                                                   | `true` |
+| `networkPolicy.kubeAPIServerPorts`      | Ports of the Kubernetes API server, by default 443, 6443 and 8443. Used if `networkPolicy.allowExternalEgress` is false              | `[]`   |
+| `networkPolicy.openstackPorts`          | Ports of Keystone and Neutron, by default 443, 5000 and 9696. Used by the controller if `networkPolicy.allowExternalEgress` is false | `[]`   |
+| `networkPolicy.ingressNSMatchLabels`    | Labels of the namespaces whose pods are accepted, used if `networkPolicy.allowExternal` is false                                     | `{}`   |
+| `networkPolicy.ingressNSPodMatchLabels` | Labels of the accepted pods in these namespaces                                                                                      | `{}`   |
+| `networkPolicy.extraIngress`            | Extra ingress rules for the entries in Kubernetes                                                                                    | `[]`   |
+| `networkPolicy.extraEgress`             | Extra egress rules for all pods, used if `networkPolicy.allowExternalEgress` is false                                                | `[]`   |
+
+### Metrics parameters
+
+| Name                                       | Description                                                                           | Value   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- | ------- |
+| `metrics.enabled`                          | Expose the Prometheus metrics of HAProxy, on port 8404 of all entries                 | `false` |
+| `metrics.service.ports.metrics`            | Metrics service port                                                                  | `8404`  |
+| `metrics.service.annotations`              | Annotations for the metrics service. By default the ones that let Prometheus find it  | `{}`    |
+| `metrics.serviceMonitor.enabled`           | Create ServiceMonitor Resource for scraping metrics using Prometheus Operator         | `false` |
+| `metrics.serviceMonitor.namespace`         | Namespace for the ServiceMonitor Resource (defaults to the Release Namespace)         | `""`    |
+| `metrics.serviceMonitor.interval`          | Interval at which metrics should be scraped.                                          | `""`    |
+| `metrics.serviceMonitor.scrapeTimeout`     | Timeout after which the scrape is ended                                               | `""`    |
+| `metrics.serviceMonitor.labels`            | Additional labels that can be used so ServiceMonitor will be discovered by Prometheus | `{}`    |
+| `metrics.serviceMonitor.annotations`       | Annotations for the ServiceMonitor                                                    | `{}`    |
+| `metrics.serviceMonitor.selector`          | Prometheus instance selector labels                                                   | `{}`    |
+| `metrics.serviceMonitor.jobLabel`          | The name of the label on the target service to use as the job name in prometheus.     | `""`    |
+| `metrics.serviceMonitor.honorLabels`       | honorLabels chooses the metric's labels on collisions with target labels              | `false` |
+| `metrics.serviceMonitor.relabelings`       | RelabelConfigs to apply to samples before scraping                                    | `[]`    |
+| `metrics.serviceMonitor.metricRelabelings` | MetricRelabelConfigs to apply to samples before ingestion                             | `[]`    |
+| `metrics.prometheusRule.enabled`           | Create a PrometheusRule for Prometheus Operator                                       | `false` |
+| `metrics.prometheusRule.namespace`         | Namespace for the PrometheusRule Resource (defaults to the Release Namespace)         | `""`    |
+| `metrics.prometheusRule.labels`            | Additional labels that can be used so PrometheusRule will be discovered by Prometheus | `{}`    |
+| `metrics.prometheusRule.rules`             | PrometheusRule rules to configure                                                     | `[]`    |
 
 ### Other parameters
 
@@ -559,43 +748,53 @@ OVN 负载均衡在没有路由器的网络里不通：同一子网内没有谁�
 | `serviceAccount.automountServiceAccountToken` | Mount the token in every container. The entries do not need it                         | `false` |
 | `rbac.create`                                 | Create the Roles and RoleBindings, one pair of them in the namespace of Traffic Server | `true`  |
 
-## 升级
+## Troubleshooting
 
-### 升级到 0.5.0
+| 现象 | 原因和处理 |
+| --- | --- |
+| 第一次安装后 Pod 一直未就绪 | 看 `sync` 的日志。`certificate … is being issued` 表示 cert-manager 还没签发，用 `kubectl describe certificate` 查原因 |
+| `sync` 日志里有 `404`，提到 ConfigMap | `ats.name`、`ats.namespace` 或 `ats.remapConfigMap` 不对，或 ATS 还没部署 |
+| 某个域名没有被接管 | `sync` 日志里的 `is not taken over` 后面写了原因 |
+| 客户端报证书错误 | 没有信任 `ats-tproxy-ca-bundle` 里的 CA，或程序用自己的信任库（Java、部分容器镜像） |
+| 返回 421 | 设了 `forward` 之后，握手域名和 `Host` 必须一致 |
+| 隔离网络的入口没有创建 | 看 `ats-tproxy-networks-status`，`state: Error` 后面写了原因；另看 `controller` 的日志 |
+| 启用严格的出口策略后，日志里有 `timed out` | 有端口没有放行，见[网络策略](#网络策略) |
 
-- 新增 `forward`，默认为空，为空时行为不变。
-- 设了 `forward` 之后，握手域名和 `Host` 不一致的 HTTPS 请求返回 421，对所有域名生效。
-- 从 0.4.0 升级并同时加上 `forward`：滚动更新期间，原有域名不受影响；新域名的 DNS 在旧 Pod 全部退出后才切换过来。
+查看 `sync` 的日志：
 
-### 升级到 0.4.0
-
-- 新增 `passthrough`，默认为空，为空时转发行为不变。
-- K8s 入口更新时，会等客户端收完正在下载的数据才退出，`cluster.terminationGracePeriodSeconds` 默认从 120 改为 600。隔离网络的入口更新时 VIP 会立即切走，正在进行的下载仍会中断。实测新连接中断不超过约 4 秒，apt 会自动续传；dnf 断一次能恢复，两个入口接连更新时，大文件可能报 `No more mirrors to try`，重跑即可。
-
-### 从 `ats-transparent-proxy` chart 升级（0.1.x、0.2.x）
-
-chart 改了名，**原来的 release 必须设**：
-
-```yaml
-nameOverride: ats-transparent-proxy
+```console
+kubectl logs --namespace ats-tproxy --selector ats-tproxy/serves=hosts --container sync
 ```
 
-⚠ 不设的话，所有资源都会换名字：旧的负载均衡被删除，还会生成一份客户端不信任的新 CA。设了之后 release、CA、地址和 selector 都不变，只是一次滚动更新（从 0.1.1 升级实测：HTTPS 失败 0/19106，DNS 丢 5/15498）。
+Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
-改了位置的参数：
+## Upgrading
 
-| 以前 | 现在 |
-|---|---|
-| `dns.*` | `dnsmasq.*` |
-| `images.<容器>` | `<容器>.image.registry`、`.repository`、`.tag`（`images.python` 是 `sync.image`） |
-| `images.pullPolicy`、`images.pullSecrets` | `<容器>.image.pullPolicy`、`.pullSecrets`，或 `global.imagePullSecrets` |
-| `resources.<容器>` | `<容器>.resources`（`resources.python` 是 `sync.resources` 和 `controller.resources`） |
-| `cluster.clientCIDRs` | `cluster.service.loadBalancerSourceRanges` |
-| `networkEntry.interval` | `controller.interval` |
+### To 1.0.0
 
-`ats.*`、`tls.*`、`haproxy.*`、`networks`、`cluster` 和 `networkEntry` 的其他参数不变。
+参数有这些变化，不支持旧的名字，用了旧名字时升级会直接报错：
 
-## 许可证
+| 0.5.0 | 1.0.0 |
+| --- | --- |
+| `networks` | `networkEntry.networks` |
+| `networkEntry.openstackSecret` | `networkEntry.existingSecret` |
+| `networkEntry.existingConfigMap` | `networkEntry.existingConfigmap` |
+| `cluster.networkPolicy.*` | `networkPolicy.*` |
+
+其他变化：
+
+- NetworkPolicy 默认开启，见[网络策略](#网络策略)。
+- 需要 Kubernetes 1.25+。
+- 资源名、selector、CA、入口地址和转发规则都不变。
+
+⚠ 隔离网络的两个入口会依次更新，VIP 每次切换时，正在进行的下载会中断。实测（每个客户端持续发新请求）：
+
+| | K8s 入口 | 隔离网络 |
+| --- | --- | --- |
+| 新建 HTTPS 连接失败 | 0/515 | 4/519，都在 VIP 切换的瞬间 |
+| DNS 查询失败 | 1/2640 | 2/2631 |
+
+## License
 
 Copyright &copy; 2026 Broadcom. The term "Broadcom" refers to Broadcom Inc. and/or its subsidiaries.
 

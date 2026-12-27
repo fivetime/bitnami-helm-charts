@@ -20,6 +20,6 @@ roleRef:
   name: {{ include "common.names.fullname" . }}
 subjects:
   - kind: ServiceAccount
-    name: {{ include "atstproxy.serviceAccountName" . }}
+    name: {{ include "ats-tproxy.serviceAccountName" . }}
     namespace: {{ include "common.names.namespace" . | quote }}
 {{- end }}

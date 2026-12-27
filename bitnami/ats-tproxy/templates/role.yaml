@@ -19,16 +19,16 @@ rules:
     resources: ["services"]
     resourceNames: [{{ include "common.names.fullname" . | quote }}]
     verbs: ["get"]
-  {{- if include "atstproxy.ownCA" . }}
+  {{- if include "ats-tproxy.ownCA" . }}
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: [{{ include "atstproxy.caBundleName" . | quote }}]
+    resourceNames: [{{ include "ats-tproxy.caBundleName" . | quote }}]
     verbs: ["get", "patch"]
   {{- end }}
   {{- if not .Values.tls.existingSecret }}
   - apiGroups: ["cert-manager.io"]
     resources: ["certificates"]
-    resourceNames: [{{ include "atstproxy.tlsSecretName" . | quote }}]
+    resourceNames: [{{ include "ats-tproxy.tlsSecretName" . | quote }}]
     verbs: ["get", "patch"]
   {{- end }}
 {{- end }}

@@ -5,17 +5,17 @@ SPDX-License-Identifier: APACHE-2.0
 
 {{- /* What clients trust: the public part of all CAs. sync.py fills it in, and Helm does not
 touch what it does not render */}}
-{{- if include "atstproxy.ownCA" . }}
+{{- if include "ats-tproxy.ownCA" . }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "atstproxy.caBundleName" . }}
+  name: {{ include "ats-tproxy.caBundleName" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
     app.kubernetes.io/component: ca
   annotations:
     # Only pods that know the same CAs write it
-    ats-tproxy/cas: {{ include "atstproxy.caNames" . | quote }}
+    ats-tproxy/cas: {{ include "ats-tproxy.caNames" . | quote }}
     {{- if .Values.commonAnnotations }}
     {{- include "common.tplvalues.render" (dict "value" .Values.commonAnnotations "context" $) | nindent 4 }}
     {{- end }}

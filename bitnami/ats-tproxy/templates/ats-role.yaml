@@ -9,7 +9,7 @@ kind: Role
 apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
 metadata:
   name: {{ include "common.names.fullname" . }}-rules
-  namespace: {{ include "atstproxy.ats.namespace" . | quote }}
+  namespace: {{ include "ats-tproxy.ats.namespace" . | quote }}
   labels: {{- include "common.labels.standard" (dict "customLabels" .Values.commonLabels "context" $) | nindent 4 }}
     app.kubernetes.io/component: entry
   {{- if .Values.commonAnnotations }}
@@ -18,6 +18,6 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: [{{ include "atstproxy.ats.remapConfigMapName" . | quote }}]
+    resourceNames: [{{ include "ats-tproxy.ats.remapConfigMapName" . | quote }}]
     verbs: ["get"]
 {{- end }}

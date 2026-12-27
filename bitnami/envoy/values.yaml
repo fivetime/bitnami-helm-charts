@@ -160,6 +160,14 @@ overrideConfiguration: {}
 ## It must have a listener on `containerPorts.metrics` that serves /ready, /healthz and /stats/prometheus, or custom probes are necessary
 ##
 existingConfigMap: ""
+## Admin interface. It can stop Envoy and has no authentication
+## With a Unix socket, no TCP port of the pod leads to it, also when Envoy proxies to addresses that others choose
+## @param admin.socketPath Path of a Unix socket for the admin interface, instead of the port `containerPorts.admin`. Its folder must exist and be writable, see `extraVolumes` and `extraVolumeMounts`
+## @param admin.socketMode Permissions of the Unix socket, in octal and in quotes
+##
+admin:
+  socketPath: ""
+  socketMode: "0600"
 ## @param overloadManager.enabled Limit the number of downstream connections
 ## @param overloadManager.maxActiveDownstreamConnections Maximum number of downstream connections of each replica. Adapt it to the memory limit
 ##
@@ -196,7 +204,7 @@ updateStrategy:
 
 ## @param containerPorts.http Container port of the main listener. The control plane must send a listener for this port
 ## @param containerPorts.metrics Container port for the probes and the metrics
-## @param containerPorts.admin Port of the admin interface. It only listens on 127.0.0.1
+## @param containerPorts.admin Port of the admin interface. It only listens on 127.0.0.1. Not used if `admin.socketPath` is set
 ##
 containerPorts:
   http: 10000

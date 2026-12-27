@@ -143,6 +143,24 @@ kubectl port-forward deploy/envoy 9901:9901
 curl http://127.0.0.1:9901/config_dump
 ```
 
+如果 Envoy 会转发到由他人填写的地址，建议改用 Unix socket。这样 Pod 内没有通往管理接口的 TCP 端口，后端地址即使填成 `127.0.0.1` 也访问不到它（NetworkPolicy 管不到 Pod 内的回环地址）：
+
+```yaml
+admin:
+  socketPath: /run/envoy/admin.sock
+extraVolumes:
+  - name: admin-socket
+    emptyDir: {}
+extraVolumeMounts:
+  - name: admin-socket
+    mountPath: /run/envoy
+```
+
+- 探针和指标不受影响，仍使用 9902 端口。
+- 不能再用端口转发访问。Envoy 镜像里没有 HTTP 客户端，要在 `sidecars` 里加一个挂载同一目录的容器，然后执行 `curl --unix-socket /run/envoy/admin.sock http://localhost/config_dump`。
+- `admin.socketMode` 默认是 `"0600"`，只有相同用户（默认 UID 101）的容器可以访问。sidecar 使用其他用户、但属于 `fsGroup` 时，改为 `"0660"`。
+- 使用 `existingConfigMap` 时，这两个参数不起作用。
+
 ### Rolling updates
 
 删除 Pod 时，Envoy 会先继续服务 `preStopSleepSeconds` 秒（默认 15），等负载均衡把它摘除，然后**立即退出，不等待未完成的请求**。
@@ -262,6 +280,8 @@ metrics:
 | `extraStaticClusters`                               | Clusters to add to the static ones of the generated configuration, for example for tracing                                                                                                 | `[]`                    |
 | `overrideConfiguration`                             | Values to merge into the generated configuration. A list replaces the whole generated list                                                                                                 | `{}`                    |
 | `existingConfigMap`                                 | Name of a ConfigMap with the whole configuration in the key `envoy.yaml`. The parameters above are not used then                                                                           | `""`                    |
+| `admin.socketPath`                                  | Path of a Unix socket for the admin interface, instead of the port `containerPorts.admin`. Its folder must exist and be writable, see `extraVolumes` and `extraVolumeMounts`               | `""`                    |
+| `admin.socketMode`                                  | Permissions of the Unix socket, in octal and in quotes                                                                                                                                     | `0600`                  |
 | `overloadManager.enabled`                           | Limit the number of downstream connections                                                                                                                                                 | `true`                  |
 | `overloadManager.maxActiveDownstreamConnections`    | Maximum number of downstream connections of each replica. Adapt it to the memory limit                                                                                                     | `50000`                 |
 | `logLevel`                                          | Envoy log level. Allowed values: `trace`, `debug`, `info`, `warning`, `error`, `critical` or `off`                                                                                         | `info`                  |
@@ -275,7 +295,7 @@ metrics:
 | `updateStrategy.rollingUpdate`                      | Envoy deployment rolling update configuration parameters                                                                                                                                   | `{}`                    |
 | `containerPorts.http`                               | Container port of the main listener. The control plane must send a listener for this port                                                                                                  | `10000`                 |
 | `containerPorts.metrics`                            | Container port for the probes and the metrics                                                                                                                                              | `9902`                  |
-| `containerPorts.admin`                              | Port of the admin interface. It only listens on 127.0.0.1                                                                                                                                  | `9901`                  |
+| `containerPorts.admin`                              | Port of the admin interface. It only listens on 127.0.0.1. Not used if `admin.socketPath` is set                                                                                           | `9901`                  |
 | `extraContainerPorts`                               | Container ports of more listeners                                                                                                                                                          | `[]`                    |
 | `command`                                           | Override default container command (useful when using custom images)                                                                                                                       | `[]`                    |
 | `args`                                              | Override default container args (useful when using custom images)                                                                                                                          | `[]`                    |

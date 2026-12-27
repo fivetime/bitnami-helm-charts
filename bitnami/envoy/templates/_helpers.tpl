@@ -85,14 +85,27 @@ route:
 {{- end -}}
 
 {{/*
+Return the address of the admin interface: a Unix socket or a port on 127.0.0.1
+*/}}
+{{- define "envoy.adminAddress" -}}
+{{- if .Values.admin.socketPath -}}
+pipe:
+  path: {{ .Values.admin.socketPath | quote }}
+  # {{ .Values.admin.socketMode }} in octal
+  mode: {{ .Values.admin.socketMode | toString | toDecimal }}
+{{- else -}}
+socket_address:
+  address: 127.0.0.1
+  port_value: {{ .Values.containerPorts.admin }}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Generated configuration of Envoy
 */}}
 {{- define "envoy.configuration" -}}
 admin:
-  address:
-    socket_address:
-      address: 127.0.0.1
-      port_value: {{ .Values.containerPorts.admin }}
+  address: {{- include "envoy.adminAddress" . | nindent 4 }}
 node:
   # The name of the pod replaces the ID, unless node.id is set
   id: {{ default (include "common.names.fullname" .) .Values.node.id | quote }}
@@ -202,10 +215,7 @@ static_resources:
         endpoints:
           - lb_endpoints:
               - endpoint:
-                  address:
-                    socket_address:
-                      address: 127.0.0.1
-                      port_value: {{ .Values.containerPorts.admin }}
+                  address: {{- include "envoy.adminAddress" . | nindent 20 }}
     {{- if .Values.extraStaticClusters }}
     {{- include "common.tplvalues.render" (dict "value" .Values.extraStaticClusters "context" .) | nindent 4 }}
     {{- end }}
@@ -258,6 +268,7 @@ Compile all warnings into a single message, and call fail.
 {{- $messages := list -}}
 {{- $messages = append $messages (include "envoy.validateValues.controlPlane" .) -}}
 {{- $messages = append $messages (include "envoy.validateValues.tls" .) -}}
+{{- $messages = append $messages (include "envoy.validateValues.admin" .) -}}
 {{- $messages = append $messages (include "envoy.validateValues.logLevel" .) -}}
 {{- $messages = append $messages (include "envoy.validateValues.preStop" .) -}}
 {{- $messages = append $messages (include "envoy.validateValues.hpa" .) -}}
@@ -301,6 +312,21 @@ envoy: controlPlane.tls.certCAFilename
 {{- if ne (empty .Values.controlPlane.tls.certFilename) (empty .Values.controlPlane.tls.certKeyFilename) }}
 envoy: controlPlane.tls.certFilename, controlPlane.tls.certKeyFilename
     Set both for mutual TLS, or none of them.
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Envoy - Admin interface */}}
+{{- define "envoy.validateValues.admin" -}}
+{{- if and .Values.admin.socketPath (not .Values.existingConfigMap) -}}
+{{- if or (not (hasPrefix "/" .Values.admin.socketPath)) (gt (len .Values.admin.socketPath) 107) }}
+envoy: admin.socketPath
+    It must be an absolute path of at most 107 characters.
+{{- end -}}
+{{- /* Without quotes, YAML reads 0660 as the decimal number 432 */}}
+{{- if not (and (kindIs "string" .Values.admin.socketMode) (regexMatch "^0[0-7]{3}$" (toString .Values.admin.socketMode))) }}
+envoy: admin.socketMode
+    It must be an octal mode in quotes, for example "0600".
 {{- end -}}
 {{- end -}}
 {{- end -}}

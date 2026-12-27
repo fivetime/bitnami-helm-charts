@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0 (2026-12-27)
+
+* [bitnami/envoy] Add `admin.socketPath` and `admin.socketMode`, to serve the admin interface on a Unix socket instead of a TCP port
+
 ## 2.0.0 (2026-12-27)
 
 * [bitnami/envoy] Update Envoy to 1.40.2

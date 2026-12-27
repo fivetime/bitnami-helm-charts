@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0 (2026-12-27)
+
+* [bitnami/envoy] Support TLS 1.3 to the control plane, and add `controlPlane.tls.minProtocolVersion` and `controlPlane.tls.maxProtocolVersion`. Envoy only used TLS 1.2 before
+
 ## 2.2.0 (2026-12-27)
 
 * [bitnami/envoy] Add `kind: StatefulSet` and `persistence`, to give each replica a volume for access logs that outlives the pod

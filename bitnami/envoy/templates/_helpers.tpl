@@ -206,6 +206,10 @@ static_resources:
           {{- end }}
           common_tls_context:
             alpn_protocols: ["h2"]
+            # As a client, Envoy would not use more than TLS 1.2 by default
+            tls_params:
+              tls_minimum_protocol_version: {{ .Values.controlPlane.tls.minProtocolVersion }}
+              tls_maximum_protocol_version: {{ .Values.controlPlane.tls.maxProtocolVersion }}
             {{- if .Values.controlPlane.tls.certFilename }}
             tls_certificate_sds_secret_configs:
               - name: xds_certificate
@@ -374,6 +378,16 @@ envoy: controlPlane.tls.certCAFilename
 {{- if ne (empty .Values.controlPlane.tls.certFilename) (empty .Values.controlPlane.tls.certKeyFilename) }}
 envoy: controlPlane.tls.certFilename, controlPlane.tls.certKeyFilename
     Set both for mutual TLS, or none of them.
+{{- end -}}
+{{- $versions := list "TLSv1_2" "TLSv1_3" -}}
+{{- $min := .Values.controlPlane.tls.minProtocolVersion -}}
+{{- $max := .Values.controlPlane.tls.maxProtocolVersion -}}
+{{- if or (not (has $min $versions)) (not (has $max $versions)) }}
+envoy: controlPlane.tls.minProtocolVersion, controlPlane.tls.maxProtocolVersion
+    Allowed values are TLSv1_2 and TLSv1_3.
+{{- else if and (eq $min "TLSv1_3") (eq $max "TLSv1_2") }}
+envoy: controlPlane.tls.minProtocolVersion, controlPlane.tls.maxProtocolVersion
+    The lowest version is higher than the highest one.
 {{- end -}}
 {{- end -}}
 {{- end -}}

@@ -133,6 +133,8 @@ controlPlane:
   ## @param controlPlane.tls.certFilename Key of the client certificate, for mutual TLS
   ## @param controlPlane.tls.certKeyFilename Key of the private key of the client certificate, for mutual TLS
   ## @param controlPlane.tls.serverName Name or IP address that must be in the certificate of the control plane. Defaults to `controlPlane.host`
+  ## @param controlPlane.tls.minProtocolVersion Lowest TLS version for the control plane: `TLSv1_2` or `TLSv1_3`
+  ## @param controlPlane.tls.maxProtocolVersion Highest TLS version for the control plane: `TLSv1_2` or `TLSv1_3`. The default of Envoy itself would be TLS 1.2
   ##
   tls:
     enabled: false
@@ -141,6 +143,8 @@ controlPlane:
     certFilename: ""
     certKeyFilename: ""
     serverName: ""
+    minProtocolVersion: TLSv1_2
+    maxProtocolVersion: TLSv1_3
 ## Identity of Envoy, which the control plane can use to select the configuration
 ##
 node:

@@ -99,6 +99,7 @@ controlPlane:
 ```
 
 - 控制面的证书必须包含 `controlPlane.host`，也可以用 `controlPlane.tls.serverName` 指定另一个名字或 IP。
+- 默认支持 TLS 1.2 和 1.3，优先用 1.3。只允许 1.3 时，设 `controlPlane.tls.minProtocolVersion: TLSv1_3`。
 - Secret 更新后，Envoy 会自动加载新证书，下次连接时使用，不需要重启。
 
 ### Node identity
@@ -314,6 +315,8 @@ metrics:
 | `controlPlane.tls.certFilename`                     | Key of the client certificate, for mutual TLS                                                                                                                                              | `""`                    |
 | `controlPlane.tls.certKeyFilename`                  | Key of the private key of the client certificate, for mutual TLS                                                                                                                           | `""`                    |
 | `controlPlane.tls.serverName`                       | Name or IP address that must be in the certificate of the control plane. Defaults to `controlPlane.host`                                                                                   | `""`                    |
+| `controlPlane.tls.minProtocolVersion`               | Lowest TLS version for the control plane: `TLSv1_2` or `TLSv1_3`                                                                                                                           | `TLSv1_2`               |
+| `controlPlane.tls.maxProtocolVersion`               | Highest TLS version for the control plane: `TLSv1_2` or `TLSv1_3`. The default of Envoy itself would be TLS 1.2                                                                            | `TLSv1_3`               |
 | `node.id`                                           | Envoy node ID, the same for all replicas. Defaults to the name of the pod                                                                                                                  | `""`                    |
 | `node.cluster`                                      | Envoy node cluster. Defaults to the full name of the release                                                                                                                               | `""`                    |
 | `extraStaticListeners`                              | Listeners to add to the static ones of the generated configuration                                                                                                                         | `[]`                    |
@@ -513,6 +516,10 @@ metrics:
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 2.3.0
+
+启用 `controlPlane.tls` 时，连接控制面现在会优先使用 TLS 1.3，以前最高只到 1.2。用 `overrideConfiguration` 补过 `tls_params` 的，可以去掉那一段。
 
 ### To 2.2.0
 

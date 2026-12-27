@@ -1,0 +1,31 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if not .Values.existingRecordsConfigmap }}
+{{- $records := .Values.recordsConfig | deepCopy }}
+{{- if not (dig "records" "http" "server_ports" "" $records) }}
+{{- $ports := list (printf "%v" .Values.containerPorts.http) (printf "%v:ipv6" .Values.containerPorts.http) }}
+{{- if .Values.containerPorts.https }}
+{{- $ports = concat $ports (list (printf "%v:ssl" .Values.containerPorts.https) (printf "%v:ssl:ipv6" .Values.containerPorts.https)) }}
+{{- end }}
+{{- $records = mergeOverwrite $records (dict "records" (dict "http" (dict "server_ports" (join " " $ports)))) }}
+{{- end }}
+{{- if .Values.clusterMode.enabled }}
+{{- $override := dict "records" (dict "url_remap" (dict "strategies" (dict "filename" "/opt/var/trafficserver/strategies.yaml"))) }}
+{{- $records = mergeOverwrite $records $override }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-records" (include "common.names.fullname" .) }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+data:
+  records.yaml: |
+    {{- $records | toYaml | nindent 4 }}
+{{- end }}

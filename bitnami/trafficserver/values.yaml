@@ -16,6 +16,9 @@ global:
   ##   - myRegistryKeySecretName
   ##
   imagePullSecrets: []
+  ## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
+  ##
+  defaultStorageClass: ""
   ## Security parameters
   ##
   security:
@@ -83,7 +86,6 @@ diagnosticMode:
 ## @param image.digest Apache Traffic Server image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
 ## @param image.pullPolicy Apache Traffic Server image pull policy
 ## @param image.pullSecrets Specify docker-registry secret names as an array
-## @param image.debug Set to true if you would like to see extra information on logs
 ##
 image:
   registry: docker.io
@@ -102,14 +104,11 @@ image:
   ##   - myRegistryKeySecretName
   ##
   pullSecrets: []
-  ## Set to true if you would like to see extra information on logs
-  ##
-  debug: false
 
 ## @param automountServiceAccountToken Mount Service Account token in pod
 ##
 automountServiceAccountToken: false
-## @param hostAliases Deployment pod host aliases
+## @param hostAliases Pod host aliases
 ## https://kubernetes.io/docs/concepts/services-networking/add-entries-to-pod-etc-hosts-with-host-aliases/
 ##
 hostAliases: []
@@ -141,12 +140,12 @@ replicaCount: 1
 ## @param revisionHistoryLimit The number of old history to retain to allow rollback
 ##
 revisionHistoryLimit: 10
-## @param podManagementPolicy StatefulSet pod management policy (Parallel|OrderedReady)
+## @param podManagementPolicy StatefulSet pod management policy (`Parallel` or `OrderedReady`)
 ## Parallel is recommended for cache cluster — all pods start at once
 ##
 podManagementPolicy: Parallel
-## @param updateStrategy.type StatefulSet update strategy type (RollingUpdate|OnDelete)
-## @param updateStrategy.rollingUpdate Rolling update configuration parameters
+## @param updateStrategy.type StatefulSet update strategy type (`RollingUpdate` or `OnDelete`)
+## @param updateStrategy.rollingUpdate [object] Rolling update configuration parameters
 ## ref: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#update-strategies
 ## Note: maxSurge is not supported for StatefulSet — only maxUnavailable / partition
 ##
@@ -159,14 +158,12 @@ updateStrategy:
 ## The other pods keep a copy of what they get from it, so popular files are stored more than once.
 ## A pod failure causes at most 1/N cold misses, not full cache loss.
 ## Each pod gets its own PVC via volumeClaimTemplates (per-pod cache).
-## @param clusterMode.enabled Enable consistent-hash sharded cluster mode
-## @param clusterMode.policy Strategy policy (consistent_hash|round_robin)
-## @param clusterMode.hashKey What to hash (cache_key|url|path|path+query|hostname)
-## @param clusterMode.hashUrl Which URL to hash (request|cache|parent)
+## @param clusterMode.enabled Enable consistent-hash sharded cluster mode. Requires at least two replicas
+## @param clusterMode.hashKey What to hash: `cache_key`, `url`, `path`, `path+query`, `path+fragment` or `hostname`
+## @param clusterMode.hashUrl Which URL to hash: `request`, `cache` or `parent`
 ##
 clusterMode:
   enabled: false
-  policy: consistent_hash
   hashKey: cache_key
   hashUrl: cache
 ## @param podLabels Additional labels for Apache Traffic Server pods
@@ -221,6 +218,7 @@ hostIPC: false
 ## DNS policies can be set on a per-Pod basis. Currently Kubernetes supports the following Pod-specific DNS policies.
 ## Available options: Default, ClusterFirst, ClusterFirstWithHostNet, None
 ## Ref: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-dns-policy
+##
 dnsPolicy: ""
 ## @param dnsConfig Allows users more control on the DNS settings for a Pod. Required if `dnsPolicy` is set to `None`
 ## The dnsConfig field is optional and it can work with any dnsPolicy settings.
@@ -236,6 +234,7 @@ dnsPolicy: ""
 ##     - name: ndots
 ##       value: "2"
 ##     - name: edns0
+##
 dnsConfig: {}
 ## @param nodeSelector Node labels for pod assignment. Evaluated as a template.
 ## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
@@ -255,7 +254,11 @@ schedulerName: ""
 ## @param terminationGracePeriodSeconds In seconds, time the given to the Apache Traffic Server pod needs to terminate gracefully
 ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod/#termination-of-pods
 ##
-terminationGracePeriodSeconds: ""
+terminationGracePeriodSeconds: 60
+## @param preStopSleepSeconds Time that Traffic Server keeps serving after the pod is deleted, until the load balancers stop using it. Not used if `lifecycleHooks` is set
+## Afterwards it closes the open connections within `recordsConfig.records.stop.shutdown_timeout`
+##
+preStopSleepSeconds: 15
 ## @param topologySpreadConstraints Topology Spread Constraints for pod assignment
 ## https://kubernetes.io/docs/concepts/workloads/pods/pod-topology-spread-constraints/
 ## The value is evaluated as a template
@@ -303,7 +306,7 @@ containerSecurityContext:
   runAsGroup: 1001
   runAsNonRoot: true
   privileged: false
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: true
   allowPrivilegeEscalation: false
   capabilities:
     drop: ["ALL"]
@@ -311,14 +314,10 @@ containerSecurityContext:
     type: "RuntimeDefault"
 
 ## Configures the ports Apache Traffic Server listens on.
-## 默认 chart 的 recordsConfig.records.http.server_ports 只配了 HTTP（"8080 8080:ipv6"）。
-## 如需启用 ATS 自身的 HTTPS 监听：
-##   1. 把 containerPorts.https 设回 8443（取消注释）
-##   2. recordsConfig 里把 server_ports 改成 "8080 8080:ipv6 8443:ssl"
-##   3. 配置 sslMulticertConfig 提供证书
-## 大多数部署用前置 Ingress / LB 做 TLS 终结，ATS 不需要监听 HTTPS。
+## The ports go into `server_ports` of records.yaml, unless `recordsConfig.records.http.server_ports` is set.
+## HTTPS also needs certificates, see `sslMulticertConfig`. Most deployments end TLS in front of Traffic Server.
 ## @param containerPorts.http Sets http port inside Apache Traffic Server container
-## @param containerPorts.https Sets https port inside Apache Traffic Server container ("" disables exposure)
+## @param containerPorts.https Sets https port inside Apache Traffic Server container. Traffic Server does not listen for HTTPS if it is empty
 ##
 containerPorts:
   http: 8080
@@ -360,12 +359,13 @@ resources: {}
 ## If you do want to specify lifecycleHooks, uncomment the following
 ## lines, adjust them as necessary, and remove the curly braces on 'lifecycle:{}'.
 ## @param lifecycleHooks Optional lifecycleHooks for the Apache Traffic Server container
+##
 lifecycleHooks: {}
 
 ## Apache Traffic Server containers' startup probe.
 ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
-## 默认走 HTTP GET /_stats，依赖 plugin.config 加载了 stats_over_http.so（chart 默认已加载）。
-## 如果你禁用了该插件，请改 path 或用 customStartupProbe 走 tcpSocket。
+## The probes need the plugin stats_over_http.so, which the default `pluginConfig` loads.
+## Without it, set another path or use a custom probe.
 ## @param startupProbe.enabled Enable startupProbe
 ## @param startupProbe.path HTTP GET path for startupProbe
 ## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
@@ -421,7 +421,7 @@ readinessProbe:
   failureThreshold: 3
   successThreshold: 1
 
-## @param customStartupProbe Custom liveness probe for the Web component
+## @param customStartupProbe Override default startup probe
 ##
 customStartupProbe: {}
 ## @param customLivenessProbe Override default liveness probe
@@ -447,6 +447,7 @@ serviceAccount:
   create: true
   ## @param serviceAccount.name The name of the ServiceAccount to use.
   ## If not set and create is true, a name is generated using the `common.names.fullname` template
+  ##
   name: ""
   ## @param serviceAccount.annotations Annotations for service account. Evaluated as a template.
   ## Only used if `create` is `true`.
@@ -494,7 +495,7 @@ pdb:
 ## @section Apache Traffic Server Configuration parameters
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/
 
-## @param recordsConfig Apache Traffic Server records.yaml configuration
+## @param recordsConfig [object] Apache Traffic Server records.yaml configuration
 ## This will be rendered as YAML and used for /opt/etc/trafficserver/records.yaml
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/records.yaml.en.html
 ## Note: This follows the official ATS 10.x YAML format (records.yaml, not legacy records.config)
@@ -502,6 +503,7 @@ pdb:
 recordsConfig:
   records:
     ## Thread configuration
+    ##
     accept_threads: 1
     task_threads: 2
     exec_thread:
@@ -511,6 +513,7 @@ recordsConfig:
         scale: 1.0
       limit: 2
     ## Cache configuration
+    ##
     cache:
       limits:
         http:
@@ -524,13 +527,23 @@ recordsConfig:
         size: -1
       ram_cache_cutoff: 4194304
       threads_per_disk: 8
-    ## Diagnostics
+    ## Diagnostics. E is the standard error of the container
+    ##
     diags:
+      output:
+        status: E
+        note: E
+        warning: E
+        error: E
+        fatal: E
+        alert: E
+        emergency: E
       debug:
         enabled: 0
         tags: "http|dns"
     dump_mem_info_frequency: 0
     ## HTTP configuration
+    ##
     http:
       accept_no_activity_timeout: 120
       cache:
@@ -546,7 +559,8 @@ recordsConfig:
       connect_attempts_max_retries: 3
       connect_attempts_max_retries_down_server: 1
       connect_attempts_rr_retries: 3
-      connect_attempts_timeout: 30
+      ## Only the time to connect, not to answer. Short, because replicas in cluster mode wait this long for one that is gone
+      connect_attempts_timeout: 5
       down_server:
         cache_time: 60
       forward:
@@ -560,11 +574,13 @@ recordsConfig:
       negative_caching_enabled: 0
       negative_caching_lifetime: 1800
       normalize_ae: 1
+      ## Stop asking a replica of the cluster mode that is gone soon. Traffic Server tries it again after `retry_time`
       parent_proxy:
+        fail_threshold: 2
+        per_parent_connect_attempts: 1
         retry_time: 300
         consistent_hash_algorithm: siphash24
       push_method_enabled: 0
-      server_ports: "8080 8080:ipv6"
       slow:
         log:
           threshold: 0
@@ -574,16 +590,18 @@ recordsConfig:
       transaction_no_activity_timeout_out: 30
       uncacheable_requests_bypass_parent: 1
     ## Logging configuration
+    ##
     log:
       auto_delete_rolled_files: 1
       logging_enabled: 3
-      max_space_mb_for_logs: 25000
-      max_space_mb_headroom: 1000
+      max_space_mb_for_logs: 5000
+      max_space_mb_headroom: 500
       periodic_tasks_interval: 5
       rolling_enabled: 1
       rolling_interval_sec: 86400
       rolling_size_mb: 10
     ## Network configuration
+    ##
     net:
       connections_throttle: 30000
       default_inactivity_timeout: 86400
@@ -591,42 +609,42 @@ recordsConfig:
       max_requests_in: 0
     res_track_memory: 0
     ## Reverse proxy
+    ##
     reverse_proxy:
       enabled: 1
     ## SSL configuration
+    ##
     ssl:
       client:
+        ## Without it, ENFORCED refuses every origin
+        ##
         CA:
           cert:
-            filename: null
+            path: /etc/ssl/certs
+            filename: ca-certificates.crt
         cert:
           filename: null
         verify:
           server:
-            policy: PERMISSIVE
+            policy: ENFORCED
             properties: ALL
-      ## Enable HTTPS to origin servers
-      origin_server:
-        max_retry: 3
+    ## Time to serve the open connections after the signal to stop, see also `preStopSleepSeconds`
+    ##
+    stop:
+      shutdown_timeout: 10
     ## URL remap
-    ## filename 指向 remap.d/ 目录里的 remap.config（chart 把 remap ConfigMap 改成目录挂载，
-    ## 让 kubectl edit cm 后内容能自动 sync 进容器，无需 helm upgrade）。
-    ## 路径相对于 /opt/etc/trafficserver/，所以最终是 /opt/etc/trafficserver/remap.d/remap.config
+    ## Relative to /opt/etc/trafficserver. The file is in a folder of its own, because Kubernetes
+    ## only updates mounted ConfigMaps in a running pod if they are mounted as a folder
+    ##
     url_remap:
       filename: "remap.d/remap.config"
       pristine_host_hdr: 0
       remap_required: 1
       acl_behavior_policy: 0
 
-## @param remapConfig Apache Traffic Server remap.config configuration
-## 挂载到 /opt/etc/trafficserver/remap.d/remap.config （目录挂载，无 subPath）
-##
-## 两种使用模式：
-##   1. 在此填值（chart 自管模式）：改 values.yaml + helm upgrade 触发 rolling restart 加载新规则
-##   2. 留空 + 设置 existingRemapConfigmap（运维外管模式）：chart 不创建 ConfigMap，
-##      用户自己 kubectl create cm 提供。改完 ConfigMap 后 `traffic_ctl config reload` 热加载，
-##      helm upgrade 永不覆盖。**频繁改 remap 时推荐此模式。**
-##
+## @param remapConfig [default: See values.yaml] Apache Traffic Server remap.config configuration
+## This will be used for /opt/etc/trafficserver/remap.d/remap.config
+## A change replaces the pods one by one. To change the rules without that, see `existingRemapConfigmap`
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/remap.config.en.html
 ##
 remapConfig: |
@@ -709,7 +727,7 @@ remapConfig: |
   # NVIDIA Container Registry
   map http://nvcr.mirrors.local/ https://nvcr.io/
 
-## @param pluginConfig Apache Traffic Server plugin.config configuration
+## @param pluginConfig [default: See values.yaml] Apache Traffic Server plugin.config configuration
 ## This will be used for /opt/etc/trafficserver/plugin.config
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/plugin.config.en.html
 ##
@@ -717,12 +735,13 @@ pluginConfig: |
   # Statistics plugin - provides monitoring metrics
   stats_over_http.so
 
-## @param storageConfig Apache Traffic Server storage.config configuration
+## @param storageConfig [default: See values.yaml] Apache Traffic Server storage.config configuration
 ## This will be used for /opt/etc/trafficserver/storage.config
+## The size must fit into `persistence.size`, with some space for the file system
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/storage.config.en.html
 ##
 storageConfig: |
-  /opt/var/cache/trafficserver 256M
+  /opt/var/cache/trafficserver 7G
 
 ## @param storageYamlConfig Apache Traffic Server storage.yaml configuration (Traffic Server 11 and later)
 ## Traffic Server 11 reads storage.yaml and ignores storage.config. Leave it empty for 10.x.
@@ -738,7 +757,7 @@ storageConfig: |
 ##
 storageYamlConfig: ""
 
-## @param ipAllowConfig Apache Traffic Server ip_allow.yaml configuration
+## @param ipAllowConfig [default: See values.yaml] Apache Traffic Server ip_allow.yaml configuration
 ## This will be used for /opt/etc/trafficserver/ip_allow.yaml
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/ip_allow.yaml.en.html
 ##
@@ -786,12 +805,18 @@ ipAllowConfig: |
 ##
 sniConfig: ""
 
-## @param loggingConfig Apache Traffic Server logging.yaml configuration
+## @param loggingConfig [default: See values.yaml] Apache Traffic Server logging.yaml configuration
 ## This will be used for /opt/etc/trafficserver/logging.yaml
+## The file name `stdout` writes to the console of the container, other names to /opt/var/log/trafficserver, see `logsPersistence`
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/logging.yaml.en.html
 ##
 loggingConfig: |
   logging:
+    filters:
+      # Leave out the probes and Prometheus
+      - name: stats
+        action: reject
+        condition: cqup MATCH _stats,_stats/prometheus
     formats:
       - name: squid
         format: '%<cqtq> %<ttms> %<chi> %<crc>/%<pssc> %<psql> %<cqhm> %<pquc> %<caun> %<phr>/%<shn> %<psct>'
@@ -800,11 +825,13 @@ loggingConfig: |
       - name: extended
         format: '%<chi> - %<caun> [%<cqtn>] "%<cqhm> %<pqu> %<cqpv>" %<pssc> %<pscl> %<sssc> %<sscl> %<cqcl> %<pqcl> %<cqhl> %<pshl> %<pqhl> %<sshl> %<tts>'
     logs:
-      - filename: squid
+      - filename: stdout
         format: squid
-        mode: binary
+        mode: ascii
+        filters:
+          - stats
 
-## @param cacheConfig Apache Traffic Server cache.config configuration
+## @param cacheConfig [default: See values.yaml] Apache Traffic Server cache.config configuration
 ## This will be used for /opt/etc/trafficserver/cache.config
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/cache.config.en.html
 ## Example:
@@ -827,6 +854,7 @@ cacheConfig: |
   # Cache Linux packages for longer time
   url_regex=\.deb$ ttl-in-cache=30d
   url_regex=\.rpm$ ttl-in-cache=30d
+  url_regex=\.apk$ ttl-in-cache=30d
   url_regex=\.pkg\.tar\.(xz|zst)$ ttl-in-cache=30d
 
 ## @param parentConfig Apache Traffic Server parent.config configuration
@@ -909,7 +937,7 @@ splitdnsConfig: ""
 ##
 socksConfig: ""
 
-## @param jsonrpcConfig Apache Traffic Server jsonrpc.yaml configuration
+## @param jsonrpcConfig [default: See values.yaml] Apache Traffic Server jsonrpc.yaml configuration
 ## This will be used for /opt/etc/trafficserver/jsonrpc.yaml
 ## ref: https://docs.trafficserver.apache.org/en/latest/admin-guide/files/jsonrpc.yaml.en.html
 ##
@@ -926,7 +954,7 @@ bodyFactory:
   ## @param bodyFactory.enabled Enable custom error pages
   ##
   enabled: false
-  ## @param bodyFactory.templates Custom error page templates
+  ## @param bodyFactory.templates [object] Custom error page templates. The other templates of the image are kept
   ## Each key is the template name (e.g., "default", "connect#dns_failed")
   ## Available template names:
   ##   - default (generic error)
@@ -1012,9 +1040,8 @@ bodyFactory:
 existingRecordsConfigmap: ""
 ## @param existingRemapConfigmap Name of existing ConfigMap with remap.config configuration
 ## NOTE: This will override remapConfig
-## 设置此值后 chart 不创建 ConfigMap，由用户自己 kubectl create cm 提供。
-## 适合"频繁改 remap、不想 helm upgrade"的场景：kubectl edit cm 改完后
-## `kubectl exec ats-N -- traffic_ctl config reload` 热加载，业务零中断。
+## The chart does not manage this ConfigMap, so the rules can change without `helm upgrade`:
+## edit it, wait until the pods have the new file, and run `traffic_ctl config reload` in each pod
 ##
 existingRemapConfigmap: ""
 ## @param existingPluginConfigmap Name of existing ConfigMap with plugin.config configuration
@@ -1074,131 +1101,6 @@ existingSocksConfigmap: ""
 ##
 existingJsonrpcConfigmap: ""
 
-## @param startupScript Custom startup script for Apache Traffic Server
-## This script will be executed before starting traffic_server
-##
-startupScript: |
-  #!/bin/bash
-  set -e
-
-  echo "=========================================="
-  echo "Starting Apache Traffic Server..."
-  echo "=========================================="
-
-  # Show configuration files
-  echo "Configuration files:"
-  ls -la /opt/etc/trafficserver/
-
-  # Validate configuration (if traffic_ctl is available)
-  if command -v /opt/bin/traffic_ctl &> /dev/null; then
-    echo ""
-    echo "Validating configuration..."
-    # Note: traffic_ctl config requires traffic_server running, skip for now
-  fi
-
-  # Check critical directories
-  echo ""
-  echo "Checking directories..."
-  for dir in /opt/var/cache/trafficserver /opt/var/log/trafficserver /opt/var/trafficserver; do
-    if [ -d "$dir" ]; then
-      echo "  ✓ $dir exists"
-    else
-      echo "  ✗ $dir missing, creating..."
-      mkdir -p "$dir"
-    fi
-  done
-
-  # Check critical config files
-  echo ""
-  echo "Checking configuration files..."
-  if [ ! -f /opt/etc/trafficserver/records.yaml ]; then
-    echo "  ✗ records.yaml missing!"
-    exit 1
-  fi
-  echo "  ✓ records.yaml exists"
-  # remap.config 现在挂在 remap.d/ 目录里（解耦挂载，支持热加载）
-  if [ ! -f /opt/etc/trafficserver/remap.d/remap.config ]; then
-    echo "  ✗ remap.d/remap.config missing!"
-    exit 1
-  fi
-  echo "  ✓ remap.d/remap.config exists"
-
-  # Render strategies.yaml.tpl with per-pod SELF_HOST when cluster mode enabled
-  if [ -f /opt/etc/trafficserver/strategies.yaml.tpl ]; then
-    SELF_HOST="${POD_NAME}.${HEADLESS_SERVICE_NAME}.${POD_NAMESPACE}.svc.${CLUSTER_DOMAIN:-cluster.local}"
-    echo "Rendering strategies.yaml with SELF_HOST=${SELF_HOST}"
-    sed "s|__SELF_HOST__|${SELF_HOST}|g" /opt/etc/trafficserver/strategies.yaml.tpl > /opt/var/trafficserver/strategies.yaml
-  fi
-
-  echo ""
-  echo "Starting traffic_server..."
-  exec /opt/bin/traffic_server
-
-## @param startupScriptWithLogForwarding Startup script with log forwarding to stdout
-## 启用 logsPersistence.toStdout 时使用此脚本，将日志转发到控制台
-##
-startupScriptWithLogForwarding: |
-  #!/bin/bash
-  set -e
-
-  echo "=========================================="
-  echo "Starting Apache Traffic Server with log forwarding..."
-  echo "=========================================="
-
-  # Show configuration files
-  echo "Configuration files:"
-  ls -la /opt/etc/trafficserver/
-
-  # Check critical directories
-  echo ""
-  echo "Checking directories..."
-  for dir in /opt/var/cache/trafficserver /opt/var/log/trafficserver /opt/var/trafficserver; do
-    if [ -d "$dir" ]; then
-      echo "  ✓ $dir exists"
-    else
-      echo "  ✗ $dir missing, creating..."
-      mkdir -p "$dir"
-    fi
-  done
-
-  # Check critical config files
-  echo ""
-  echo "Checking configuration files..."
-  if [ ! -f /opt/etc/trafficserver/records.yaml ]; then
-    echo "  ✗ records.yaml missing!"
-    exit 1
-  fi
-  echo "  ✓ records.yaml exists"
-  # remap.config 现在挂在 remap.d/ 目录里（解耦挂载，支持热加载）
-  if [ ! -f /opt/etc/trafficserver/remap.d/remap.config ]; then
-    echo "  ✗ remap.d/remap.config missing!"
-    exit 1
-  fi
-  echo "  ✓ remap.d/remap.config exists"
-
-  # Render strategies.yaml.tpl with per-pod SELF_HOST when cluster mode enabled
-  if [ -f /opt/etc/trafficserver/strategies.yaml.tpl ]; then
-    SELF_HOST="${POD_NAME}.${HEADLESS_SERVICE_NAME}.${POD_NAMESPACE}.svc.${CLUSTER_DOMAIN:-cluster.local}"
-    echo "Rendering strategies.yaml with SELF_HOST=${SELF_HOST}"
-    sed "s|__SELF_HOST__|${SELF_HOST}|g" /opt/etc/trafficserver/strategies.yaml.tpl > /opt/var/trafficserver/strategies.yaml
-  fi
-
-  # Start traffic_server in background
-  echo ""
-  echo "Starting traffic_server..."
-  /opt/bin/traffic_server &
-  ATS_PID=$!
-
-  # Wait for log files to be created
-  sleep 3
-
-  # Tail logs to stdout for K8s log collection
-  echo "Forwarding logs to stdout for K8s log collection..."
-  tail -F /opt/var/log/trafficserver/*.log 2>/dev/null &
-
-  # Wait for traffic_server process
-  wait $ATS_PID
-
 ## @section Traffic Exposure parameters
 
 ## Apache Traffic Server Service properties
@@ -1209,17 +1111,19 @@ service:
   type: LoadBalancer
   ## @param service.ports.http Service HTTP port
   ## @param service.ports.https Service HTTPS port
+  ## @param service.ports.metrics Service metrics port, if `metrics.enabled` is set
   ##
   ports:
     http: 80
     https: 443
-  ##
+    metrics: 8083
   ## @param service.nodePorts [object] Specify the nodePort(s) value(s) for the LoadBalancer and NodePort service types.
   ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
   ##
   nodePorts:
     http: ""
     https: ""
+    metrics: ""
   ## @param service.targetPort [object] Target port reference value for the Loadbalancer service types can be specified explicitly.
   ## Listeners for the Loadbalancer can be custom mapped to the http or https service.
   ## Example: Mapping the https listener to targetPort http [http: https]
@@ -1270,6 +1174,12 @@ service:
   ## ref https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip
   ##
   externalTrafficPolicy: Cluster
+  ## Headless Service, which gives each replica a name
+  ##
+  headless:
+    ## @param service.headless.annotations Annotations for the headless Service
+    ##
+    annotations: {}
 
 ## Network Policies
 ## Ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
@@ -1278,14 +1188,14 @@ networkPolicy:
   ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created
   ##
   enabled: true
-  ## @param networkPolicy.allowExternal Don't require server label for connections
+  ## @param networkPolicy.allowExternal Don't require the label `<fullname>-client: "true"` for connections
   ## The Policy model to apply. When set to false, only pods with the correct
-  ## server label will have network access to the ports server is listening
+  ## client label will have network access to the ports server is listening
   ## on. When true, server will accept connections from any source
   ## (with the correct destination port).
   ##
   allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
+  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations. Otherwise only DNS, the ports 80 and 443, and the other replicas
   ##
   allowExternalEgress: true
   ## @param networkPolicy.extraIngress [array] Add extra ingress rules to the NetworkPolicy
@@ -1303,8 +1213,9 @@ networkPolicy:
   ##                 operator: In
   ##                 values:
   ##                   - frontend
+  ##
   extraIngress: []
-  ## @param networkPolicy.extraEgress [array] Add extra ingress rules to the NetworkPolicy (ignored if allowExternalEgress=true)
+  ## @param networkPolicy.extraEgress [array] Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)
   ## e.g:
   ## extraEgress:
   ##   - ports:
@@ -1356,7 +1267,6 @@ ingress:
   ## ref: https://github.com/kubernetes/ingress-nginx/blob/main/docs/user-guide/nginx-configuration/annotations.md
   ## Use this parameter to set the required annotations for cert-manager, see
   ## ref: https://cert-manager.io/docs/usage/ingress/#supported-annotations
-  ##
   ## e.g:
   ## annotations:
   ##   kubernetes.io/ingress.class: nginx
@@ -1400,10 +1310,8 @@ ingress:
   ## @param ingress.secrets If you're providing your own certificates, please use this to add the certificates as secrets
   ## key and certificate should start with -----BEGIN CERTIFICATE----- or
   ## -----BEGIN RSA PRIVATE KEY-----
-  ##
   ## name should line up with a tlsSecret set further up
   ## If you're using cert-manager, this is unneeded, as it will create the secret for you if it is not set
-  ##
   ## It is also possible to create and manage the certificates outside of this helm chart
   ## Please see README.md for more information
   ## e.g:
@@ -1419,33 +1327,28 @@ ingress:
 
 ## @section Persistence parameters
 
-## Persistence Parameters
-## ref: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
-##
-## Note: this chart uses StatefulSet volumeClaimTemplates — each pod gets its
-## own dedicated PVC. ReadWriteOnce on RBD/block storage is the right choice
-## for ATS (CephFS does NOT support O_DIRECT well, hurts cache performance).
+## Cache. Use block storage: Traffic Server opens the cache with O_DIRECT, which is slow on network file systems,
+## and each replica needs a cache of its own.
+## NOTE: a StatefulSet does not allow changing these values later. Delete it with `--cascade=orphan` first
 ##
 persistence:
-  ## @param persistence.enabled Enable Apache Traffic Server data persistence using PVC
+  ## @param persistence.enabled Enable cache persistence using a PVC for each replica. Otherwise the cache is lost with the pod
   ##
   enabled: true
-  ## @param persistence.storageClass PVC Storage Class for Apache Traffic Server data volume
-  ## Recommend RBD block storage class (e.g. hdd-rep3-rbd-pool) — NOT CephFS.
-  ## ATS cache.db uses O_DIRECT + pwritev, which performs poorly on CephFS.
+  ## @param persistence.existingClaim Name of an existing PVC to use for the cache, only for one replica
+  ##
+  existingClaim: ""
+  ## @param persistence.storageClass Storage class of the cache volumes. If set to "-", no storage class is used
   ##
   storageClass: ""
-  ## @param persistence.accessModes PVC Access Modes for Apache Traffic Server data volume
-  ## With StatefulSet volumeClaimTemplates, each pod has its own PVC, so RWO is correct.
+  ## @param persistence.accessModes Access modes of the cache volumes
   ##
   accessModes:
     - ReadWriteOnce
-  ## @param persistence.size PVC Storage Request for Apache Traffic Server data volume
-  ## Per-pod cache size. For ATS, max 1 TiB per file (CephFS) — set storage.config
-  ## accordingly to match.
+  ## @param persistence.size Size of the cache volume of each replica. Set the size of the cache in `storageConfig` as well
   ##
-  size: 100Gi
-  ## @param persistence.annotations Annotations for the PVC
+  size: 8Gi
+  ## @param persistence.annotations Annotations for the cache PVCs
   ##
   annotations: {}
   ## @param persistence.selector Selector to match an existing Persistent Volume (this value is evaluated as a template)
@@ -1454,44 +1357,37 @@ persistence:
   ##     app: my-app
   ##
   selector: {}
-  ## @param persistence.existingClaim Name of an existing PVC to use (only in `standalone` mode)
-  ##
-  existingClaim: ""
 
-## Logs Persistence Parameters
-## 日志持久化配置
+## Log files, for `loggingConfig` with file names. The default configuration writes the access log to the console
 ##
 logsPersistence:
-  ## @param logsPersistence.enabled Enable Apache Traffic Server logs persistence using PVC
-  ## 如果禁用，使用 emptyDir（Pod 重启后日志丢失）
+  ## @param logsPersistence.enabled Enable logs persistence using a PVC for each replica. Otherwise the files are lost with the pod
   ##
   enabled: false
-  ## @param logsPersistence.toStdout Forward logs to stdout for Kubernetes log collection (Fluentd, Loki, etc.)
-  ## 启用后日志会输出到控制台，便于 K8s 日志采集系统收集（云原生最佳实践）
+  ## @param logsPersistence.existingClaim Name of an existing PVC to use for the logs, only for one replica
   ##
-  toStdout: true
-  ## @param logsPersistence.storageClass PVC Storage Class for logs volume
+  existingClaim: ""
+  ## @param logsPersistence.storageClass Storage class of the logs volumes. If set to "-", no storage class is used
   ##
   storageClass: ""
-  ## @param logsPersistence.accessModes PVC Access Modes for logs volume
+  ## @param logsPersistence.accessModes Access modes of the logs volumes
   ##
   accessModes:
     - ReadWriteOnce
-  ## @param logsPersistence.size PVC Storage Request for logs volume
+  ## @param logsPersistence.size Size of the logs volume of each replica. `recordsConfig.records.log.max_space_mb_for_logs` must fit into it
   ##
-  size: 10Gi
-  ## @param logsPersistence.annotations Annotations for the logs PVC
+  size: 8Gi
+  ## @param logsPersistence.annotations Annotations for the logs PVCs
   ##
   annotations: {}
-  ## @param logsPersistence.existingClaim Name of an existing PVC to use for logs
+  ## @param logsPersistence.selector Selector to match an existing Persistent Volume (this value is evaluated as a template)
   ##
-  existingClaim: ""
+  selector: {}
 
-## @section RBAC parameter
-## Specifies whether a ServiceAccount should be created
+## @section RBAC parameters
 ##
 rbac:
-  ## @param rbac.create Whether to create and use RBAC resources or not
+  ## @param rbac.create Whether to create a Role with `rbac.rules`. Traffic Server itself does not use the Kubernetes API
   ##
   create: false
   ## @param rbac.rules Custom RBAC rules
@@ -1509,19 +1405,16 @@ rbac:
 
 ## @section Metrics parameters
 
-## Prometheus Exporter / Metrics
+## Prometheus metrics
 ##
 metrics:
-  ## @param metrics.enabled Start a Prometheus exporter sidecar container
+  ## @param metrics.enabled Expose the metrics of the plugin stats_over_http.so on a port of the Service
   ##
   enabled: false
-  ## @param metrics.port Prometheus metrics port
+  ## @param metrics.path Path of the metrics in the Prometheus format
   ##
-  port: 8083
-  ## @param metrics.path Prometheus metrics path
-  ##
-  path: /_stats
-  ## @param metrics.podAnnotations Additional annotations for metrics exporter pod
+  path: /_stats/prometheus
+  ## @param metrics.podAnnotations Additional pod annotations if the metrics are enabled
   ##
   podAnnotations: {}
   ## Prometheus Operator ServiceMonitor configuration
@@ -1550,12 +1443,11 @@ metrics:
     scrapeTimeout: ""
     ## @param metrics.serviceMonitor.selector Prometheus instance selector labels
     ## ref: https://github.com/bitnami/charts/tree/main/bitnami/prometheus-operator#prometheus-configuration
-    ##
     ## selector:
     ##   prometheus: my-prometheus
     ##
     selector: {}
-    ## @param metrics.serviceMonitor.labels Additional labels that can be used so PodMonitor will be discovered by Prometheus
+    ## @param metrics.serviceMonitor.labels Additional labels that can be used so ServiceMonitor will be discovered by Prometheus
     ##
     labels: {}
     ## @param metrics.serviceMonitor.relabelings RelabelConfigs to apply to samples before scraping

@@ -1,6 +1,6 @@
 # ATS Mirrors Helm Chart
 
-ATS 前面的软件包镜像站，用法见 README.md，这里只写开发时要知道的。ATS 由 `../traffic-server` 部署，透明接入在 `../ats-tproxy`。
+ATS 前面的软件包镜像站，用法见 README.md，这里只写开发时要知道的。ATS 由 `../trafficserver` 部署，透明接入在 `../ats-tproxy`。
 
 ## 检查
 

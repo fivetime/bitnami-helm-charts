@@ -14,8 +14,18 @@ metadata:
   {{- end }}
 data:
   start-ats.sh: |
-    {{- if and .Values.logsPersistence .Values.logsPersistence.toStdout }}
-    {{- .Values.startupScriptWithLogForwarding | nindent 4 }}
-    {{- else }}
-    {{- .Values.startupScript | nindent 4 }}
+    #!/bin/bash
+    set -o errexit
+    set -o nounset
+    set -o pipefail
+
+    mkdir -p /opt/var/cache/trafficserver /opt/var/log/trafficserver /opt/var/trafficserver
+    {{- if .Values.clusterMode.enabled }}
+
+    # Each replica has to know its own name in the list of the replicas
+    self="${POD_NAME}.${HEADLESS_SERVICE_NAME}.${POD_NAMESPACE}.svc.${CLUSTER_DOMAIN}"
+    sed "s|__SELF_HOST__|${self}|g" /opt/etc/trafficserver/strategies.yaml.tpl > /opt/var/trafficserver/strategies.yaml
     {{- end }}
+
+    # Replace the shell, so that Traffic Server gets the signal to stop
+    exec /opt/bin/traffic_server

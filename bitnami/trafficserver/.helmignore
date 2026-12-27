@@ -23,3 +23,5 @@
 .idea/
 *.tmproj
 .vscode/
+# Changelog
+CHANGELOG.md

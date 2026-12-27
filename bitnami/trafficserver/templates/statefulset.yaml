@@ -1,5 +1,5 @@
 {{- /*
-Apache Traffic Server cluster mode (StatefulSet)
+Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
@@ -13,9 +13,9 @@ metadata:
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
-  serviceName: {{ include "common.names.fullname" . }}-headless
+  serviceName: {{ include "trafficserver.headless.fullname" . }}
   replicas: {{ .Values.replicaCount }}
-  podManagementPolicy: {{ .Values.podManagementPolicy | default "Parallel" }}
+  podManagementPolicy: {{ .Values.podManagementPolicy }}
   revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
   {{- if .Values.updateStrategy }}
   updateStrategy: {{- toYaml .Values.updateStrategy | nindent 4 }}
@@ -145,12 +145,17 @@ spec:
           {{- else if .Values.args }}
           args: {{- include "common.tplvalues.render" (dict "value" .Values.args "context" $) | nindent 12 }}
           {{- end }}
-          {{- if .Values.lifecycleHooks }}
+          {{- if and .Values.lifecycleHooks (not .Values.diagnosticMode.enabled) }}
           lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.lifecycleHooks "context" $) | nindent 12 }}
+          {{- else if and .Values.preStopSleepSeconds (not .Values.diagnosticMode.enabled) }}
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - sleep
+                  - {{ .Values.preStopSleepSeconds | quote }}
           {{- end }}
           env:
-            - name: BITNAMI_DEBUG
-              value: {{ ternary "true" "false" .Values.image.debug | quote }}
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -161,9 +166,9 @@ spec:
                   fieldPath: metadata.namespace
             {{- if .Values.clusterMode.enabled }}
             - name: HEADLESS_SERVICE_NAME
-              value: {{ printf "%s-headless" (include "common.names.fullname" .) | quote }}
+              value: {{ include "trafficserver.headless.fullname" . | quote }}
             - name: CLUSTER_DOMAIN
-              value: {{ .Values.clusterDomain | default "cluster.local" | quote }}
+              value: {{ .Values.clusterDomain | quote }}
             {{- end }}
             {{- if .Values.extraEnvVars }}
             {{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" $) | nindent 12 }}
@@ -233,9 +238,7 @@ spec:
             - name: records-config
               mountPath: /opt/etc/trafficserver/records.yaml
               subPath: records.yaml
-            {{- /* remap-config 改为目录挂载（不用 subPath），让 ConfigMap 变更能被 kubelet 自动 sync 进容器（~60s）。
-                   ATS 的 records.yaml 里 url_remap.filename 已指向 remap.d/remap.config。
-                   修改 ConfigMap 后需手动: kubectl exec <pod> -- /opt/bin/traffic_ctl config reload */}}
+            {{- /* Mounted as a folder: with subPath, the kubelet would not update the file in a running pod */}}
             - name: remap-config
               mountPath: /opt/etc/trafficserver/remap.d
             - name: plugin-config
@@ -314,8 +317,12 @@ spec:
               subPath: jsonrpc.yaml
             {{- end }}
             {{- if .Values.bodyFactory.enabled }}
+            {{- /* Mount the files one by one, to keep the other templates of the image. The key of a ConfigMap cannot contain "#" */}}
+            {{- range $name, $content := .Values.bodyFactory.templates }}
             - name: body-factory
-              mountPath: /opt/etc/trafficserver/body_factory/default
+              mountPath: {{ printf "/opt/etc/trafficserver/body_factory/default/%s" $name | quote }}
+              subPath: {{ $name | replace "#" "__" | quote }}
+            {{- end }}
             {{- end }}
             - name: startup-script
               mountPath: /start-ats.sh
@@ -327,13 +334,16 @@ spec:
         {{- include "common.tplvalues.render" ( dict "value" .Values.sidecars "context" $) | nindent 8 }}
         {{- end }}
       volumes:
-        - name: logs
-          {{- if and .Values.logsPersistence .Values.logsPersistence.enabled }}
-          persistentVolumeClaim:
-            claimName: {{ .Values.logsPersistence.existingClaim | default (printf "%s-logs" (include "common.names.fullname" .)) }}
-          {{- else }}
+        {{- range $name, $persistence := dict "cache" .Values.persistence "logs" .Values.logsPersistence }}
+        {{- if not $persistence.enabled }}
+        - name: {{ $name }}
           emptyDir: {}
-          {{- end }}
+        {{- else if $persistence.existingClaim }}
+        - name: {{ $name }}
+          persistentVolumeClaim:
+            claimName: {{ tpl $persistence.existingClaim $ }}
+        {{- end }}
+        {{- end }}
         - name: state
           emptyDir: {}
         - name: records-config
@@ -418,22 +428,30 @@ spec:
         {{- if .Values.extraVolumes }}
         {{- include "common.tplvalues.render" ( dict "value" .Values.extraVolumes "context" $) | nindent 8 }}
         {{- end }}
+  {{- /* They cannot be changed later, so there are no labels with a version */}}
+  {{- $claims := dict }}
+  {{- range $name, $persistence := dict "cache" .Values.persistence "logs" .Values.logsPersistence }}
+  {{- if and $persistence.enabled (not $persistence.existingClaim) }}
+  {{- $_ := set $claims $name $persistence }}
+  {{- end }}
+  {{- end }}
+  {{- if $claims }}
   volumeClaimTemplates:
+    {{- range $name, $persistence := $claims }}
     - metadata:
-        name: cache
-        {{- if or .Values.persistence.annotations .Values.commonAnnotations }}
-        {{- $annotations := include "common.tplvalues.merge" ( dict "values" ( list .Values.persistence.annotations .Values.commonAnnotations ) "context" . ) }}
+        name: {{ $name }}
+        {{- if or $persistence.annotations $.Values.commonAnnotations }}
+        {{- $annotations := include "common.tplvalues.merge" ( dict "values" ( list $persistence.annotations $.Values.commonAnnotations ) "context" $ ) }}
         annotations: {{- include "common.tplvalues.render" ( dict "value" $annotations "context" $) | nindent 10 }}
         {{- end }}
       spec:
-        accessModes:
-          {{- range .Values.persistence.accessModes }}
-          - {{ . | quote }}
-          {{- end }}
+        accessModes: {{- toYaml $persistence.accessModes | nindent 10 }}
         resources:
           requests:
-            storage: {{ .Values.persistence.size | quote }}
-        {{- if .Values.persistence.selector }}
-        selector: {{- include "common.tplvalues.render" (dict "value" .Values.persistence.selector "context" $) | nindent 10 }}
+            storage: {{ $persistence.size | quote }}
+        {{- if $persistence.selector }}
+        selector: {{- include "common.tplvalues.render" (dict "value" $persistence.selector "context" $) | nindent 10 }}
         {{- end }}
-        {{- include "common.storage.class" (dict "persistence" .Values.persistence "global" .Values.global) | nindent 8 }}
+        {{- include "common.storage.class" (dict "persistence" $persistence "global" $.Values.global) | nindent 8 }}
+    {{- end }}
+  {{- end }}

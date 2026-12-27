@@ -36,7 +36,7 @@ helm repo update
 
 | Chart | 说明 |
 | --- | --- |
-| [traffic-server](bitnami/traffic-server) | Apache Traffic Server，HTTP 代理和缓存。**发布的 chart 名是 `trafficserver`** |
+| [trafficserver](bitnami/trafficserver) | Apache Traffic Server，HTTP 代理和缓存 |
 | [ats-mirrors](bitnami/ats-mirrors) | 基于 Traffic Server 的系统软件包镜像站，按需回源，不做全量同步 |
 | [ats-tproxy](bitnami/ats-tproxy) | 基于 Traffic Server 的透明 HTTPS 缓存，靠分离式 DNS 和私有 CA 接管指定域名，客户端不用改下载地址 |
 | [envoy](bitnami/envoy) | 只含 Envoy 数据面，动态配置由外部 xDS 控制面下发（不是 Envoy Gateway） |

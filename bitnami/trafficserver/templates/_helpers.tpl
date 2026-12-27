@@ -213,16 +213,105 @@ Create the name of the service account to use
 {{- end -}}
 
 {{/*
+Create the name of the headless service
+*/}}
+{{- define "trafficserver.headless.fullname" -}}
+{{- printf "%s-headless" (include "common.names.fullname" .) -}}
+{{- end -}}
+
+{{/*
 Compile all warnings into a single message, and call fail.
 */}}
 {{- define "trafficserver.validateValues" -}}
 {{- $messages := list -}}
+{{- $messages := append $messages (include "trafficserver.validateValues.statefulset" .) -}}
+{{- $messages := append $messages (include "trafficserver.validateValues.clusterMode" .) -}}
+{{- $messages := append $messages (include "trafficserver.validateValues.persistence" .) -}}
+{{- $messages := append $messages (include "trafficserver.validateValues.ports" .) -}}
+{{- $messages := append $messages (include "trafficserver.validateValues.stop" .) -}}
+{{- $messages := append $messages (include "trafficserver.validateValues.pdb" .) -}}
 {{- $messages := append $messages (include "trafficserver.validateValues.extraVolumes" .) -}}
 {{- $messages := without $messages "" -}}
 {{- $message := join "\n" $messages -}}
 
 {{- if $message -}}
 {{-   printf "\nVALUES VALIDATION:\n%s" $message | fail -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Apache Traffic Server - StatefulSet */}}
+{{- define "trafficserver.validateValues.statefulset" -}}
+{{- if not (has .Values.podManagementPolicy (list "Parallel" "OrderedReady")) }}
+trafficserver: podManagementPolicy
+    Allowed values are Parallel and OrderedReady.
+{{- end -}}
+{{- if not (has .Values.updateStrategy.type (list "RollingUpdate" "OnDelete")) }}
+trafficserver: updateStrategy.type
+    Allowed values are RollingUpdate and OnDelete.
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Apache Traffic Server - Cluster mode */}}
+{{- define "trafficserver.validateValues.clusterMode" -}}
+{{- if .Values.clusterMode.enabled -}}
+{{- if lt (int .Values.replicaCount) 2 }}
+trafficserver: clusterMode.enabled
+    The cluster mode requires at least two replicas (replicaCount).
+{{- end -}}
+{{- if not (has .Values.clusterMode.hashKey (list "cache_key" "url" "path" "path+query" "path+fragment" "hostname")) }}
+trafficserver: clusterMode.hashKey
+    Allowed values are cache_key, url, path, path+query, path+fragment and hostname.
+{{- end -}}
+{{- if not (has .Values.clusterMode.hashUrl (list "request" "cache" "parent")) }}
+trafficserver: clusterMode.hashUrl
+    Allowed values are request, cache and parent.
+{{- end -}}
+{{- if .Values.strategiesConfig }}
+trafficserver: strategiesConfig
+    The cluster mode generates strategies.yaml. Set either clusterMode.enabled or strategiesConfig.
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Apache Traffic Server - Volumes */}}
+{{- define "trafficserver.validateValues.persistence" -}}
+{{- range $name, $persistence := dict "persistence" .Values.persistence "logsPersistence" .Values.logsPersistence -}}
+{{- if and $persistence.enabled $persistence.existingClaim (gt (int $.Values.replicaCount) 1) }}
+trafficserver: {{ $name }}.existingClaim
+    Only one replica can use an existing claim. Each replica needs a volume of its own.
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Apache Traffic Server - Ports */}}
+{{- define "trafficserver.validateValues.ports" -}}
+{{- $serverPorts := dig "records" "http" "server_ports" "" .Values.recordsConfig | toString -}}
+{{- if and $serverPorts (not .Values.existingRecordsConfigmap) -}}
+{{- range $name, $port := .Values.containerPorts -}}
+{{- if and $port (not (regexMatch (printf "(^|[ ,:=])%v($|[ ,:])" $port) $serverPorts)) }}
+trafficserver: containerPorts.{{ $name }}
+    recordsConfig.records.http.server_ports does not contain the port {{ $port }}. Remove server_ports to generate it.
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Apache Traffic Server - Time to stop */}}
+{{- define "trafficserver.validateValues.stop" -}}
+{{- if and .Values.terminationGracePeriodSeconds (not .Values.lifecycleHooks) -}}
+{{- $shutdown := dig "records" "stop" "shutdown_timeout" 0 .Values.recordsConfig -}}
+{{- if le (int .Values.terminationGracePeriodSeconds) (add (int .Values.preStopSleepSeconds) (int $shutdown)) }}
+trafficserver: terminationGracePeriodSeconds
+    It must be longer than preStopSleepSeconds and recordsConfig.records.stop.shutdown_timeout together.
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Apache Traffic Server - PodDisruptionBudget */}}
+{{- define "trafficserver.validateValues.pdb" -}}
+{{- if and .Values.pdb.create .Values.pdb.minAvailable .Values.pdb.maxUnavailable }}
+trafficserver: pdb.minAvailable, pdb.maxUnavailable
+    Set only one of them.
 {{- end -}}
 {{- end -}}
 

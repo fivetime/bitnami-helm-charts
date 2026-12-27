@@ -1,0 +1,56 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+CHART NAME: {{ .Chart.Name }}
+CHART VERSION: {{ .Chart.Version }}
+APP VERSION: {{ .Chart.AppVersion }}
+
+{{- $namespace := include "common.names.namespace" . }}
+{{- $fullname := include "common.names.fullname" . }}
+
+{{- if .Values.diagnosticMode.enabled }}
+
+The chart has been deployed in diagnostic mode: the probes are off and the command is overridden. To open a shell and start Traffic Server:
+
+    kubectl exec --namespace {{ $namespace }} -ti {{ $fullname }}-0 -- bash
+    /bin/bash /start-ats.sh
+{{- else }}
+
+** Please be patient while the chart is being deployed **
+
+Applications in the cluster reach Traffic Server at:
+
+    http://{{ $fullname }}.{{ $namespace }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.http }}
+
+It only answers for the hosts in remap.config, so clients need these names in DNS.
+{{- if .Values.ingress.enabled }}
+
+From outside the cluster, use the host names of the Ingress:
+
+    http{{ if .Values.ingress.tls }}s{{ end }}://{{ tpl .Values.ingress.hostname . }}
+{{- else if eq .Values.service.type "NodePort" }}
+
+From outside the cluster, use the address of a node and this port:
+
+    kubectl get service --namespace {{ $namespace }} {{ $fullname }} --output jsonpath='{.spec.ports[0].nodePort}'
+{{- else if eq .Values.service.type "LoadBalancer" }}
+
+From outside the cluster, use this address. It may take a few minutes until it is available:
+
+    kubectl get service --namespace {{ $namespace }} {{ $fullname }} --output jsonpath='{.status.loadBalancer.ingress[0]}'
+{{- end }}
+{{- if .Values.existingRemapConfigmap }}
+
+After a change of the ConfigMap {{ tpl .Values.existingRemapConfigmap . }}, wait about a minute and load the rules in each pod:
+
+    kubectl exec --namespace {{ $namespace }} {{ $fullname }}-0 -- /opt/bin/traffic_ctl config reload
+{{- end }}
+{{- end }}
+
+{{- include "common.warnings.rollingTag" .Values.image }}
+{{- include "common.warnings.resources" (dict "sections" (list "") "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "trafficserver.validateValues" . }}

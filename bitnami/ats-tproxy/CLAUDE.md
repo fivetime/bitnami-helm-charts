@@ -2,7 +2,7 @@
 
 Bitnami 风格的 chart，给 Apache Traffic Server 加一层透明 HTTPS 入口。用法见 README.md，这里只写开发时要知道的。
 
-ATS 本身由 `../traffic-server` 部署，那个 chart 只管缓存，不要把 DNS、证书、haproxy 放进去。
+ATS 本身由 `../trafficserver` 部署，那个 chart 只管缓存，不要把 DNS、证书、haproxy 放进去。
 
 ## 文件
 

@@ -365,6 +365,46 @@ entries:
           image: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine
       licenses: Apache-2.0
     apiVersion: v2
+    appVersion: 1.0.0
+    created: "2026-12-27T10:59:44.592788742Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Mirror site for operating system packages in front of Apache Traffic
+      Server. One name with one path for each repository. Nothing is synchronized,
+      Traffic Server fetches each file on its first use.
+    digest: 7a982dc46bbe5d6287927a6391b30218c4d185b0a4db83e050585806fefa605a
+    home: https://trafficserver.apache.org
+    icon: https://trafficserver.apache.org/images/ts_logo.svg
+    keywords:
+    - trafficserver
+    - ats
+    - mirror
+    - cache
+    - nginx
+    - apt
+    - dnf
+    - apk
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ats-mirrors
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ats-mirrors
+    - https://github.com/apache/trafficserver
+    - https://github.com/nginx/nginx
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ats-mirrors-1.0.0/ats-mirrors-1.0.0.tgz
+    version: 1.0.0
+  - annotations:
+      images: |
+        - name: nginx
+          image: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine
+      licenses: Apache-2.0
+    apiVersion: v2
     appVersion: 0.1.1
     created: "2026-12-14T04:34:10.832099739Z"
     dependencies:
@@ -10120,4 +10160,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-27T09:35:40.915711703Z"
+generated: "2026-12-27T10:59:44.59298634Z"

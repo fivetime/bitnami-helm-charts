@@ -7940,6 +7940,47 @@ entries:
     version: 0.1.1
   powerdns-auth:
   - annotations:
+      images: |
+        - name: powerdns-auth
+          image: docker.io/powerdns/pdns-auth-51:5.1.8
+        - name: postgres
+          image: docker.io/postgres:18-alpine
+        - name: mysql
+          image: docker.io/mysql:8.4
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 5.1.8
+    created: "2026-12-28T08:43:45.136417857Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: PowerDNS Authoritative Server answers DNS queries for your own zones,
+      which are stored in PostgreSQL or MySQL. It has an API, and supports DNSSEC,
+      zone transfers and answers by location.
+    digest: 926e698c047d0a7983c8740aecd60a77bed0f6e6b72ba92aa84614bd0e43177c
+    home: https://doc.powerdns.com/authoritative/
+    icon: https://avatars.githubusercontent.com/u/1282630
+    keywords:
+    - dns
+    - authoritative
+    - nameserver
+    - powerdns
+    - dnssec
+    - geoip
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: powerdns-auth
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/powerdns-auth
+    - https://github.com/PowerDNS/pdns
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/powerdns-auth-2.0.0/powerdns-auth-2.0.0.tgz
+    version: 2.0.0
+  - annotations:
       category: Infrastructure
       images: |
         - name: powerdns-auth
@@ -10393,4 +10434,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-28T07:55:02.347311101Z"
+generated: "2026-12-28T08:43:45.136558641Z"

@@ -2,44 +2,49 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
+{{- $fullname := include "common.names.fullname" . }}
+{{- $namespace := include "common.names.namespace" . }}
+
 ** Please be patient while the chart is being deployed **
 
 {{- if .Values.diagnosticMode.enabled }}
 
-The chart has been deployed in diagnostic mode. The command has been overwritten with:
+The chart has been deployed in diagnostic mode. All probes have been disabled and the command has been overwritten with:
 
   command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 4 }}
   args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 4 }}
 
-Get the list of pods by executing:
+Get a shell in one of the pods:
 
-    kubectl get pods --namespace {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
-
-Access the pod you want to debug by executing:
-
-    kubectl exec --namespace {{ .Release.Namespace }} -ti <NAME OF THE POD> -- sh
+    kubectl exec --namespace {{ $namespace }} -ti ds/{{ $fullname }} -- sh
 {{- else }}
 
-Watch the userspace-cni DaemonSet status with:
+Wait until the plugin is installed on all nodes:
 
-    kubectl get daemonset -w --namespace {{ include "common.names.namespace" . }} -l app.kubernetes.io/name={{ include "common.names.name" . }},app.kubernetes.io/instance={{ .Release.Name }}
+    kubectl rollout status --namespace {{ $namespace }} ds/{{ $fullname }}
 
+The plugin is {{ .Values.hostCNIBinDir }}/userspace on every node. It needs Multus CNI, and VPP or OVS-DPDK must already run on the node.
+
+Use it in a NetworkAttachmentDefinition with these settings:
+
+    "type": "userspace"
+    {{- if .Values.kubeconfig.enabled }}
+    "kubeconfig": {{ include "userspace-cni.kubeconfigPath" . | quote }}
+    {{- end }}
+
+The README has complete examples for VPP and OVS-DPDK.
+{{- if not .Values.kubeconfig.enabled }}
+
+WARNING: kubeconfig.enabled is false. The plugin cannot read the pods, unless you provide a kubeconfig yourself.
+{{- end }}
 {{- end }}
 
-IMPORTANT — prerequisites:
-  - A userspace switch (OVS-DPDK or VPP) must already be installed and running on
-    every node where userspace-cni pods are scheduled. This chart only installs the
-    CNI binary; it does not deploy or manage OVS/VPP.
-  - Multus-CNI (or another meta-plugin) is required to invoke the `userspace` binary
-    as a secondary network attachment via NetworkAttachmentDefinition. userspace-cni
-    is not a primary cluster CNI.
-
-CNI binary installed on host:
-  - {{ include "userspace-cni.cniBinDir" . }}/userspace
-
-Define a NetworkAttachmentDefinition that references this CNI ("type": "userspace")
-and attach it to Pods via the `k8s.v1.cni.cncf.io/networks` annotation. See the
-upstream examples: https://github.com/fivetime/userspace-cni/tree/main/examples
-
 {{- include "common.warnings.rollingTag" .Values.image }}
-{{- include "common.warnings.resources" (dict "sections" (list "") "context" $) }}
+{{- $sections := list "" "installCNI" }}
+{{- if .Values.restoreDaemon.enabled }}
+{{- $sections = append $sections "restoreDaemon" }}
+{{- end }}
+{{- include "common.warnings.resources" (dict "sections" $sections "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "userspace-cni.validateValues" . }}

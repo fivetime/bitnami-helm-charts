@@ -14,51 +14,76 @@ metadata:
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 data:
-  # Generates a kubeconfig for the on-host userspace CNI binary from this pod's
-  # ServiceAccount token + cluster CA, then refreshes it periodically (the
-  # projected token is short-lived). Runs as the steady-state container's main
-  # process, so it also keeps the DaemonSet pod Running. Params come from env:
-  # KUBECONFIG_DIR, KUBECONFIG_FILE, REFRESH_INTERVAL.
-  gen-kubeconfig.sh: |
+  write-kubeconfig.sh: |-
     #!/bin/sh
+
+    # Writes a kubeconfig with the token of this pod for the plugin on the host, and keeps it up to date.
+
     set -u
-    SA=/var/run/secrets/kubernetes.io/serviceaccount
-    KCFG="${KUBECONFIG_DIR}/${KUBECONFIG_FILE}"
+    umask 077
+
+    sa_dir="/var/run/secrets/kubernetes.io/serviceaccount"
+    kubeconfig="${KUBECONFIG_DIR}/${KUBECONFIG_FILE}"
+    tmp_file="${kubeconfig}.${HOSTNAME}.tmp"
+    ready_file="/tmp/ready"
+
     host="${KUBERNETES_SERVICE_HOST}"
     case "$host" in *:*) host="[${host}]" ;; esac
-    server="https://${host}:${KUBERNETES_SERVICE_PORT}"
 
-    write_kubeconfig() {
-      ca=$(base64 < "${SA}/ca.crt" | tr -d '\n')
-      tok=$(cat "${SA}/token")
-      mkdir -p "${KUBECONFIG_DIR}"
-      {
-        echo "apiVersion: v1"
-        echo "kind: Config"
-        echo "clusters:"
-        echo "- name: local"
-        echo "  cluster:"
-        echo "    server: ${server}"
-        echo "    certificate-authority-data: ${ca}"
-        echo "users:"
-        echo "- name: userspace-cni"
-        echo "  user:"
-        echo "    token: ${tok}"
-        echo "contexts:"
-        echo "- name: default"
-        echo "  context:"
-        echo "    cluster: local"
-        echo "    user: userspace-cni"
-        echo "current-context: default"
-      } > "${KCFG}.tmp"
-      chmod 600 "${KCFG}.tmp"
-      mv -f "${KCFG}.tmp" "${KCFG}"
+    render() {
+        ca="$(base64 < "${sa_dir}/ca.crt" | tr -d '\n')"
+        token="$(cat "${sa_dir}/token")"
+        if [ -z "$ca" ] || [ -z "$token" ]; then
+            echo "ERROR: the token or the CA certificate of the ServiceAccount is missing" >&2
+            return 1
+        fi
+        cat <<EOF
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: local
+        cluster:
+          server: https://${host}:${KUBERNETES_SERVICE_PORT}
+          certificate-authority-data: ${ca}
+    users:
+      - name: userspace-cni
+        user:
+          token: ${token}
+    contexts:
+      - name: default
+        context:
+          cluster: local
+          user: userspace-cni
+    current-context: default
+    EOF
     }
 
-    trap 'exit 0' TERM INT
-    write_kubeconfig && echo "userspace-cni: wrote ${KCFG}"
-    while true; do
-      sleep "${REFRESH_INTERVAL:-300}" & wait $!
-      write_kubeconfig || echo "userspace-cni: WARN kubeconfig refresh failed"
+    # The comparison also finds a file that another pod wrote during an update
+    update() {
+        content="$(render)" || return 1
+        if [ "$(cat "$kubeconfig" 2>/dev/null)" = "$content" ]; then
+            return 0
+        fi
+        printf '%s\n' "$content" > "$tmp_file" && mv -f "$tmp_file" "$kubeconfig" || return 1
+        echo "Wrote the kubeconfig"
+    }
+
+    stopping=""
+    trap 'stopping=yes' TERM INT
+    rm -f "$ready_file"
+
+    while [ -z "$stopping" ]; do
+        if ! update; then
+            echo "ERROR: could not write the kubeconfig" >&2
+            exit 1
+        fi
+        touch "$ready_file"
+        sleep "$REFRESH_INTERVAL" &
+        wait $!
     done
+
+    # The token becomes invalid when this pod is gone. Let the new pod replace it in the file first
+    rm -f "$ready_file"
+    echo "Stopping"
+    sleep "$((REFRESH_INTERVAL + 2))"
 {{- end }}

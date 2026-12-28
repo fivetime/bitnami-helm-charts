@@ -4,13 +4,10 @@
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
-## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
-##
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
 
 ## @param global.imageRegistry Global Docker image registry
 ## @param global.imagePullSecrets Global Docker registry secret names as an array
-## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
-## @param global.storageClass DEPRECATED: use global.defaultStorageClass instead
 ##
 global:
   imageRegistry: ""
@@ -19,8 +16,12 @@ global:
   ##   - myRegistryKeySecretName
   ##
   imagePullSecrets: []
-  defaultStorageClass: ""
-  storageClass: ""
+  ## Security parameters
+  ##
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    ##
+    allowInsecureImages: false
   ## Compatibility adaptations for Kubernetes platforms
   ##
   compatibility:
@@ -30,12 +31,9 @@ global:
       ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
       ##
       adaptSecurityContext: auto
-## @section Common parameters
-##
 
-## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
-##
-kubeVersion: ""
+## @section Common parameters
+
 ## @param nameOverride String to partially override userspace-cni.fullname template (will maintain the release name)
 ##
 nameOverride: ""
@@ -45,48 +43,49 @@ fullnameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
 ##
 namespaceOverride: ""
-## @param commonAnnotations Common annotations to add to all userspace-cni resources (sub-charts are not considered). Evaluated as a template
+## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
 ##
-commonAnnotations: {}
-## @param commonLabels Common labels to add to all userspace-cni resources (sub-charts are not considered). Evaluated as a template
-##
-commonLabels: {}
-## @param extraDeploy Array of extra objects to deploy with the release (evaluated as a template).
+kubeVersion: ""
+## @param extraDeploy Extra objects to deploy (value evaluated as a template)
 ##
 extraDeploy: []
-## Enable diagnostic mode in the deployment
+## @param commonLabels Add labels to all the deployed resources
+##
+commonLabels: {}
+## @param commonAnnotations Add annotations to all the deployed resources
+##
+commonAnnotations: {}
+## Enable diagnostic mode in the DaemonSet
 ##
 diagnosticMode:
-  ## @param diagnosticMode.enabled Enable diagnostic mode (the command will be overridden)
+  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
   ##
   enabled: false
-  ## @param diagnosticMode.command Command to override all containers in the deployment
+  ## @param diagnosticMode.command Command to override all containers in the DaemonSet
   ##
   command:
     - sleep
-  ## @param diagnosticMode.args Args to override all containers in the deployment
+  ## @param diagnosticMode.args Args to override all containers in the DaemonSet
   ##
   args:
     - infinity
-## @section userspace-cni parameters
-##
 
-## userspace-cni image version
+## @section Userspace CNI parameters
+
+## Userspace CNI image
 ## ref: https://github.com/fivetime/userspace-cni/pkgs/container/userspace-cni
-## The image bundles a single binary `userspace` (the CNI plugin) at /userspace.
-## @param image.registry [default: REGISTRY_NAME] userspace-cni image registry
-## @param image.repository [default: REPOSITORY_NAME/userspace-cni] userspace-cni Image name
-## @skip image.tag userspace-cni Image tag
-## @param image.digest userspace-cni image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
-## @param image.pullPolicy userspace-cni image pull policy
-## @param image.pullSecrets Specify docker-registry secret names as an array
+## There are no version tags: `main` is the latest build, and every build also has a tag with the first 8 characters of its commit.
+## Set such a tag or a digest to always get the same build
+## @param image.registry [default: ghcr.io] Userspace CNI image registry
+## @param image.repository [default: fivetime/userspace-cni] Userspace CNI image repository
+## @skip image.tag Userspace CNI image tag
+## @param image.digest Userspace CNI image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param image.pullPolicy Userspace CNI image pull policy
+## @param image.pullSecrets Userspace CNI image pull secrets
 ##
 image:
   registry: ghcr.io
   repository: fivetime/userspace-cni
-  ## The fork publishes a rolling `main` tag plus per-commit `<8-char-sha>` tags.
-  ## Pin a sha tag or set image.digest for reproducible deployments.
-  ##
   tag: main
   digest: ""
   ## Specify a imagePullPolicy
@@ -101,145 +100,81 @@ image:
   ##   - myRegistryKeySecretName
   ##
   pullSecrets: []
-## @param hostCNIBinDir CNI binary dir in the host machine
-## Note: Both containerd and CRI-O use /opt/cni/bin as the default CNI plugin directory
+## @param hostCNIBinDir Directory of the CNI plugins on the host
 ##
 hostCNIBinDir: /opt/cni/bin
-## @param CNIMountPath Path inside the container to mount the host CNI bin dir under
-## The init container copies the binary to `${CNIMountPath}${hostCNIBinDir}`.
+## @param hostCNINetDir Directory of the CNI configuration on the host
+##
+hostCNINetDir: /etc/cni/net.d
+## @param CNIMountPath Path inside the containers under which the directories of the host are mounted
 ##
 CNIMountPath: /host
-## @param updateStrategy.type userspace-cni DaemonSet update strategy
+## The plugin runs on the host and needs a kubeconfig to read the pod and to write the interface configuration into its annotations.
+## Set "kubeconfig" to its path in every NetworkAttachmentDefinition: <hostCNINetDir>/<subDir>/<fileName>
 ##
-updateStrategy:
-  type: RollingUpdate
-## @param priorityClassName userspace-cni pods' priorityClassName
-##
-priorityClassName: "system-node-critical"
-## @param schedulerName Name of the k8s scheduler (other than default)
-## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
-##
-schedulerName: ""
-## @param topologySpreadConstraints Topology Spread Constraints for pod assignment
-## https://kubernetes.io/docs/concepts/workloads/pods/pod-topology-spread-constraints/
-## The value is evaluated as a template
-##
-topologySpreadConstraints: []
-## @param automountServiceAccountToken Mount Service Account token in pod
-## The pod only installs the CNI binary and idles; it does not call the K8s API,
-## so the token is not mounted by default.
-##
-automountServiceAccountToken: false
-## @param hostAliases [array] Add deployment host aliases
-## https://kubernetes.io/docs/concepts/services-networking/add-entries-to-pod-etc-hosts-with-host-aliases/
-##
-hostAliases: []
-## @param command Override default steady-state container command (useful when using custom images)
-##
-command: []
-## @param args Override default steady-state container args (useful when using custom images)
-##
-args: []
-## @param extraEnvVars Extra environment variables to add to the steady-state container
-##
-extraEnvVars: []
-## @param extraEnvVarsCM ConfigMap containing extra env vars
-##
-extraEnvVarsCM: ""
-## @param extraEnvVarsSecret Secret containing extra env vars (in case of sensitive data)
-##
-extraEnvVarsSecret: ""
-## @param extraVolumes Array of extra volumes to be added to the deployment (evaluated as template). Requires setting `extraVolumeMounts`
-##
-extraVolumes: []
-## @param extraVolumeMounts Array of extra volume mounts to be added to the container (evaluated as template). Normally used with `extraVolumes`.
-##
-extraVolumeMounts: []
-## @param initContainers Add additional init containers to the pod (evaluated as a template)
-##
-initContainers: []
-## @param sidecars Attach additional containers to the pod (evaluated as a template)
-##
-sidecars: []
-## @param tolerations Tolerations for pod assignment
-## Ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
-## Default tolerates control-plane taints so the DaemonSet covers every node.
-##
-tolerations:
-  - operator: Exists
-    effect: NoSchedule
-  - operator: Exists
-    effect: NoExecute
-## Network Policies
-## Ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
-##
-networkPolicy:
-  ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created
+kubeconfig:
+  ## @param kubeconfig.enabled Write a kubeconfig for the plugin on every node
   ##
   enabled: true
-  ## @param networkPolicy.kubeAPIServerPorts [array] List of possible endpoints to kube-apiserver (limit to your cluster settings to increase security)
+  ## @param kubeconfig.subDir Directory of the kubeconfig in `hostCNINetDir`
   ##
-  kubeAPIServerPorts: [443, 6443, 8443]
-  ## @param networkPolicy.allowExternal Don't require server label for connections
-  ## The Policy model to apply. When set to false, only pods with the correct
-  ## server label will have network access to the ports server is listening
-  ## on. When true, server will accept connections from any source
-  ## (with the correct destination port).
+  subDir: userspace.d
+  ## @param kubeconfig.fileName File name of the kubeconfig
   ##
-  allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
+  fileName: userspace.kubeconfig
+  ## @param kubeconfig.refreshInterval Seconds between two checks whether the kubeconfig on the node has the current token
   ##
-  allowExternalEgress: true
-  ## @param networkPolicy.extraIngress [array] Add extra ingress rules to the NetworkPolicy
+  refreshInterval: 10
+  ## @param kubeconfig.tokenExpirationSeconds Lifetime of the token in seconds. It is renewed before it expires. The minimum is 600
   ##
-  extraIngress: []
-  ## @param networkPolicy.extraEgress [array] Add extra egress rules to the NetworkPolicy
-  ##
-  extraEgress: []
-  ## @param networkPolicy.ingressNSMatchLabels [object] Labels to match to allow traffic from other namespaces
-  ## @param networkPolicy.ingressNSPodMatchLabels [object] Pod labels to match to allow traffic from other namespaces
-  ##
-  ingressNSMatchLabels: {}
-  ingressNSPodMatchLabels: {}
-## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
-## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity
+  tokenExpirationSeconds: 3600
+## @param command Override default container command (useful when using custom images)
 ##
-podAffinityPreset: ""
-## @param podAntiAffinityPreset Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
-## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity
+command: []
+## @param args Override default container args (useful when using custom images)
 ##
-podAntiAffinityPreset: soft
-## Node affinity preset
-## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity
-## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
-## @param nodeAffinityPreset.key Node label key to match Ignored if `affinity` is set.
-## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set.
+args: []
+## @param extraEnvVars Array with extra environment variables to add to the container
+## e.g:
+## extraEnvVars:
+##   - name: FOO
+##     value: "bar"
 ##
-nodeAffinityPreset:
-  type: ""
-  ## E.g.
-  ## key: "kubernetes.io/e2e-az-name"
-  ##
-  key: ""
-  ## E.g.
-  ## values:
-  ##   - e2e-az1
-  ##   - e2e-az2
-  ##
-  values: []
-## @param affinity Affinity for pod assignment
-## Ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
-## Note: podAffinityPreset, podAntiAffinityPreset, and nodeAffinityPreset will be ignored when it's set
+extraEnvVars: []
+## @param extraEnvVarsCM Name of existing ConfigMap containing extra env vars for the container
 ##
-affinity: {}
-## @param nodeSelector Node labels for pod assignment. Evaluated as a template.
-## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
-## Defaults to Linux only; OVS-DPDK / VPP userspace dataplanes are Linux-specific.
+extraEnvVarsCM: ""
+## @param extraEnvVarsSecret Name of existing Secret containing extra env vars for the container
 ##
-nodeSelector:
-  kubernetes.io/os: linux
-## userspace-cni container's resource requests and limits
-## ref: http://kubernetes.io/docs/concepts/configuration/manage-compute-resources-container/
+extraEnvVarsSecret: ""
+## Configure extra options for the container's readiness probe
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
+## The pod is ready as soon as the kubeconfig is written. The container stops with an error if that fails, so it needs no other probes
+## @param readinessProbe.enabled Enable readinessProbe. It is only used if `kubeconfig.enabled` is true
+## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+## @param readinessProbe.periodSeconds Period seconds for readinessProbe
+## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+## @param readinessProbe.failureThreshold Failure threshold for readinessProbe
+## @param readinessProbe.successThreshold Success threshold for readinessProbe
+##
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 1
+  periodSeconds: 5
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+## @param customLivenessProbe Custom livenessProbe for the container
+##
+customLivenessProbe: {}
+## @param customReadinessProbe Custom readinessProbe that overrides the default one
+##
+customReadinessProbe: {}
+## @param customStartupProbe Custom startupProbe for the container
+##
+customStartupProbe: {}
+## Resource requests and limits
+## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
 ## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).
 ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
 ##
@@ -249,19 +184,29 @@ resourcesPreset: "nano"
 ## resources:
 ##   requests:
 ##     cpu: 10m
-##     memory: 10Mi
+##     memory: 16Mi
 ##   limits:
 ##     cpu: 100m
-##     memory: 50Mi
+##     memory: 64Mi
 ##
 resources: {}
+## Init container that copies the plugin to the host
+##
+installCNI:
+  ## @param installCNI.resourcesPreset Set init container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if installCNI.resources is set (installCNI.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "nano"
+  ## @param installCNI.resources Set init container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ##
+  resources: {}
 ## Configure Pods Security Context
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
-## @param podSecurityContext.enabled Enable userspace-cni pods' Security Context
+## @param podSecurityContext.enabled Enable the security context of the pods
 ## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
 ## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
 ## @param podSecurityContext.supplementalGroups Set filesystem extra groups
-## @param podSecurityContext.fsGroup userspace-cni pods' group ID
+## @param podSecurityContext.fsGroup Set fsGroup of the pods
 ##
 podSecurityContext:
   enabled: true
@@ -271,19 +216,17 @@ podSecurityContext:
   fsGroup: 0
 ## Configure Container Security Context
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
-## Unlike kernel-network CNIs, userspace-cni only copies a binary to the host CNI
-## dir and then idles, so it does NOT need privileged. It runs as root to write
-## to /opt/cni/bin.
-## @param containerSecurityContext.enabled Enable userspace-cni containers' Security Context
-## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
-## @param containerSecurityContext.runAsUser userspace-cni containers' Security Context
-## @param containerSecurityContext.runAsGroup userspace-cni containers' Security Context
-## @param containerSecurityContext.runAsNonRoot Set userspace-cni container's Security Context runAsNonRoot
-## @param containerSecurityContext.privileged Set userspace-cni container's Security Context privileged
-## @param containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
-## @param containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
+## The containers write to directories of the host that belong to root, but need no privileges besides that
+## @param containerSecurityContext.enabled Enable the security context of all containers
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the containers
+## @param containerSecurityContext.runAsUser Set runAsUser in the containers' security context
+## @param containerSecurityContext.runAsGroup Set runAsGroup in the containers' security context
+## @param containerSecurityContext.runAsNonRoot Set runAsNonRoot in the containers' security context
+## @param containerSecurityContext.privileged Set privileged in the containers' security context
+## @param containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation in the containers' security context
+## @param containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem in the containers' security context
 ## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
-## @param containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+## @param containerSecurityContext.seccompProfile.type Set the seccomp profile of the containers
 ##
 containerSecurityContext:
   enabled: true
@@ -298,102 +241,301 @@ containerSecurityContext:
     drop: ["ALL"]
   seccompProfile:
     type: "RuntimeDefault"
-## @param lifecycleHooks LifecycleHook to set additional configuration at startup Evaluated as a template
+## @param lifecycleHooks Lifecycle hooks for the container to automate configuration before or after startup
 ##
 lifecycleHooks: {}
-## @param podAnnotations Pod annotations
-## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+## @param automountServiceAccountToken Mount Service Account token in pod. The containers that need the token always get it from a projected volume
 ##
-podAnnotations: {}
-## @param podLabels Add additional labels to the pod (evaluated as a template)
+automountServiceAccountToken: false
+## @param podLabels Extra labels for the pods
 ## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
 ##
 podLabels: {}
-## @section Other Parameters
+## @param podAnnotations Annotations for the pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
 ##
+podAnnotations: {}
+## Update strategy of the DaemonSet
+## ref: https://kubernetes.io/docs/tasks/manage-daemon/update-daemon-set/
+## The new pod starts before the old one stops. The token in the kubeconfig is only valid as long as its pod exists
+## @param updateStrategy.type DaemonSet strategy type
+## @param updateStrategy.rollingUpdate.maxSurge Number or percentage of nodes that can have an old and a new pod during an update
+## @param updateStrategy.rollingUpdate.maxUnavailable Number or percentage of nodes that can be without a ready pod during an update
+##
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+## @param terminationGracePeriodSeconds Seconds the pods need to terminate gracefully. It must be longer than `kubeconfig.refreshInterval` (calculated if not set)
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination
+##
+terminationGracePeriodSeconds: ""
+## @param priorityClassName Name of the priority class of the pods
+##
+priorityClassName: "system-node-critical"
+## @param schedulerName Name of the k8s scheduler (other than default)
+## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
+##
+schedulerName: ""
+## Node affinity preset
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity
+##
+nodeAffinityPreset:
+  ## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+  ##
+  type: ""
+  ## @param nodeAffinityPreset.key Node label key to match. Ignored if `affinity` is set
+  ##
+  key: ""
+  ## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set
+  ## E.g.
+  ## values:
+  ##   - e2e-az1
+  ##   - e2e-az2
+  ##
+  values: []
+## @param affinity Affinity for pod assignment
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity
+## NOTE: `nodeAffinityPreset` will be ignored when it's set
+##
+affinity: {}
+## @param nodeSelector [object] Node labels for pod assignment
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+##
+nodeSelector:
+  kubernetes.io/os: linux
+## @param tolerations [array] Tolerations for pod assignment. By default the pods run on all nodes
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+##
+tolerations:
+  - operator: Exists
+    effect: NoSchedule
+  - operator: Exists
+    effect: NoExecute
+## @param extraVolumes Optionally specify extra list of additional volumes for the pods
+##
+extraVolumes: []
+## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the container
+##
+extraVolumeMounts: []
+## @param initContainers Add additional init containers to the pods
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+##
+initContainers: []
+## @param sidecars Add additional sidecar containers to the pods
+##
+sidecars: []
 
-## Service account for userspace-cni to use.
+## @section Restore daemon parameters
+
+## VPP loses all interfaces when it restarts, and nothing calls the plugin again for the pods that are already running.
+## The daemon creates their memif interfaces again. It does not support vhost-user, and OVS-DPDK does not need it
+##
+restoreDaemon:
+  ## @param restoreDaemon.enabled Restore the memif interfaces after a restart of VPP
+  ##
+  enabled: false
+  ## @param restoreDaemon.hostVPPRunDir Runtime directory of VPP on the host, with the API socket. It is mounted at the same path in the container
+  ##
+  hostVPPRunDir: /run/vpp
+  ## @param restoreDaemon.vppAPISocket Path of the API socket of VPP (defaults to `api.sock` in `restoreDaemon.hostVPPRunDir`)
+  ##
+  vppAPISocket: ""
+  ## @param restoreDaemon.socketPrefixes [array] Only manage the memif interfaces whose socket is below one of these directories. All of them must be mounted in the container
+  ## The daemon deletes interfaces whose socket it cannot see, so do not add a directory that is not mounted
+  ##
+  socketPrefixes:
+    - /run/vpp/
+    - /var/run/vpp/
+  ## @param restoreDaemon.gcGrace Delete an interface without a pod after this number of checks, one every 2 minutes. With 0 it is only deleted once its socket is gone
+  ##
+  gcGrace: 2
+  ## @param restoreDaemon.logLevel Log level: `verbose`, `debug`, `info`, `warning`, `error` or `panic`
+  ##
+  logLevel: info
+  ## @param restoreDaemon.containerPorts.metrics Port for the metrics and the health checks
+  ##
+  containerPorts:
+    metrics: 9101
+  ## @param restoreDaemon.command Override default restore daemon command (useful when using custom images)
+  ##
+  command: []
+  ## @param restoreDaemon.args Override default restore daemon args (useful when using custom images)
+  ##
+  args: []
+  ## @param restoreDaemon.extraArgs Additional command line arguments for the restore daemon
+  ##
+  extraArgs: []
+  ## @param restoreDaemon.extraEnvVars Array with extra environment variables to add to the restore daemon
+  ##
+  extraEnvVars: []
+  ## @param restoreDaemon.extraEnvVarsCM Name of existing ConfigMap containing extra env vars for the restore daemon
+  ##
+  extraEnvVarsCM: ""
+  ## @param restoreDaemon.extraEnvVarsSecret Name of existing Secret containing extra env vars for the restore daemon
+  ##
+  extraEnvVarsSecret: ""
+  ## @param restoreDaemon.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the restore daemon
+  ##
+  extraVolumeMounts: []
+  ## Configure extra options for the restore daemon's liveness probe
+  ## It also fails if the runtime directory of VPP was deleted on the host. The restarted container gets the new directory
+  ## There is no readiness probe for the connection to VPP, because nodes without VPP would block the updates of the DaemonSet
+  ## @param restoreDaemon.livenessProbe.enabled Enable livenessProbe on the restore daemon
+  ## @param restoreDaemon.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param restoreDaemon.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param restoreDaemon.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param restoreDaemon.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param restoreDaemon.livenessProbe.successThreshold Success threshold for livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param restoreDaemon.customLivenessProbe Custom livenessProbe that overrides the default one
+  ##
+  customLivenessProbe: {}
+  ## @param restoreDaemon.customReadinessProbe Custom readinessProbe for the restore daemon
+  ##
+  customReadinessProbe: {}
+  ## @param restoreDaemon.customStartupProbe Custom startupProbe for the restore daemon
+  ##
+  customStartupProbe: {}
+  ## @param restoreDaemon.resourcesPreset Set restore daemon resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if restoreDaemon.resources is set (restoreDaemon.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "nano"
+  ## @param restoreDaemon.resources Set restore daemon requests and limits for different resources like CPU or memory (essential for production workloads)
+  ##
+  resources: {}
+  ## Prometheus metrics of the restore daemon
+  ##
+  metrics:
+    ## @param restoreDaemon.metrics.enabled Create a Service for the metrics of the restore daemon
+    ##
+    enabled: false
+    service:
+      ## @param restoreDaemon.metrics.service.ports.metrics Port of the metrics Service
+      ##
+      ports:
+        metrics: 9101
+      ## @param restoreDaemon.metrics.service.annotations Annotations for the metrics Service
+      ##
+      annotations: {}
+    ## Prometheus Operator ServiceMonitor configuration
+    ##
+    serviceMonitor:
+      ## @param restoreDaemon.metrics.serviceMonitor.enabled Create ServiceMonitor Resource for scraping metrics using Prometheus Operator
+      ##
+      enabled: false
+      ## @param restoreDaemon.metrics.serviceMonitor.namespace Namespace for the ServiceMonitor Resource (defaults to the Release Namespace)
+      ##
+      namespace: ""
+      ## @param restoreDaemon.metrics.serviceMonitor.interval Interval at which metrics should be scraped.
+      ##
+      interval: ""
+      ## @param restoreDaemon.metrics.serviceMonitor.scrapeTimeout Timeout after which the scrape is ended
+      ##
+      scrapeTimeout: ""
+      ## @param restoreDaemon.metrics.serviceMonitor.labels Additional labels that can be used so ServiceMonitor will be discovered by Prometheus
+      ##
+      labels: {}
+      ## @param restoreDaemon.metrics.serviceMonitor.annotations Annotations for the ServiceMonitor
+      ##
+      annotations: {}
+      ## @param restoreDaemon.metrics.serviceMonitor.selector Prometheus instance selector labels
+      ##
+      selector: {}
+      ## @param restoreDaemon.metrics.serviceMonitor.jobLabel The name of the label on the target service to use as the job name in prometheus.
+      ##
+      jobLabel: ""
+      ## @param restoreDaemon.metrics.serviceMonitor.honorLabels honorLabels chooses the metric's labels on collisions with target labels
+      ##
+      honorLabels: false
+      ## @param restoreDaemon.metrics.serviceMonitor.relabelings RelabelConfigs to apply to samples before scraping
+      ##
+      relabelings: []
+      ## @param restoreDaemon.metrics.serviceMonitor.metricRelabelings MetricRelabelConfigs to apply to samples before ingestion
+      ##
+      metricRelabelings: []
+    ## Prometheus Operator PrometheusRule configuration
+    ##
+    prometheusRule:
+      ## @param restoreDaemon.metrics.prometheusRule.enabled Create a PrometheusRule for Prometheus Operator
+      ##
+      enabled: false
+      ## @param restoreDaemon.metrics.prometheusRule.namespace Namespace for the PrometheusRule Resource (defaults to the Release Namespace)
+      ##
+      namespace: ""
+      ## @param restoreDaemon.metrics.prometheusRule.labels Additional labels that can be used so PrometheusRule will be discovered by Prometheus
+      ##
+      labels: {}
+      ## @param restoreDaemon.metrics.prometheusRule.rules PrometheusRule rules to configure
+      ##
+      rules: []
+
+## @section Traffic exposure parameters
+
+## Network Policies
+## Ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created
+  ##
+  enabled: true
+  ## @param networkPolicy.kubeAPIServerPorts [array] List of possible endpoints to kube-apiserver (limit to your cluster settings to increase security)
+  ##
+  kubeAPIServerPorts: [443, 6443, 8443]
+  ## @param networkPolicy.allowExternal Don't require server label for connections
+  ## The only port is the one for the metrics of the restore daemon.
+  ## When set to false, only pods with the correct client label can connect to it
+  ##
+  allowExternal: true
+  ## @param networkPolicy.allowExternalEgress Allow the pods to access any range of port and all destinations.
+  ##
+  allowExternalEgress: true
+  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+  ##
+  extraIngress: []
+  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)
+  ##
+  extraEgress: []
+  ## @param networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
+  ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
+  ##
+  ingressNSMatchLabels: {}
+  ingressNSPodMatchLabels: {}
+
+## @section Other parameters
+
+## Service account for the pods to use. The plugin uses its token too
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
 ##
 serviceAccount:
-  ## @param serviceAccount.create Enable creation of ServiceAccount for userspace-cni pod
+  ## @param serviceAccount.create Enable creation of ServiceAccount
   ##
   create: true
   ## @param serviceAccount.name The name of the ServiceAccount to use.
   ## If not set and create is true, a name is generated using the common.names.fullname template
   ##
   name: ""
-  ## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
-  ## The pod does not call the K8s API, so this defaults to false.
-  ##
-  automountServiceAccountToken: false
   ## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
   ##
   annotations: {}
+  ## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
+  ##
+  automountServiceAccountToken: false
 ## RBAC configuration
-## The userspace CNI binary (invoked on the host by the kubelet) reads the workload
-## pod and writes the provisioned interface config back via the pods/status
-## subresource. Only created when kubeconfig.enabled.
 ##
 rbac:
-  ## @param rbac.create Create the ClusterRole/ClusterRoleBinding the CNI binary's API access needs
+  ## @param rbac.create Create the ClusterRole and the ClusterRoleBinding for the plugin and the restore daemon
   ##
   create: true
-  ## @param rbac.rules Custom ClusterRole rules (if set, replaces the default minimal rules)
+  ## @param rbac.rules Custom rules that are added to the ClusterRole
+  ## ref: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
   ##
   rules: []
-## @section Kubeconfig provisioning
-##
-## Thick Multus no longer ships /etc/cni/net.d/multus.d/multus.kubeconfig, and the
-## userspace CNI binary runs on the host (kubelet CNI context) where there is no
-## in-cluster token. When enabled, the DaemonSet generates a kubeconfig on every
-## node from its own ServiceAccount token + cluster CA and refreshes it periodically.
-## Point each NetworkAttachmentDefinition's "kubeconfig" at the host path:
-##   <hostCNIConfDir>/<subDir>/<fileName>  (default /etc/cni/net.d/userspace.d/userspace.kubeconfig)
-##
-kubeconfig:
-  ## @param kubeconfig.enabled Generate a kubeconfig on each node for the userspace CNI binary
-  ##
-  enabled: true
-  ## @param kubeconfig.hostCNIConfDir CNI config dir on the host (CNI confs + the generated kubeconfig)
-  ##
-  hostCNIConfDir: /etc/cni/net.d
-  ## @param kubeconfig.subDir Subdirectory under the CNI config dir for the kubeconfig
-  ##
-  subDir: userspace.d
-  ## @param kubeconfig.fileName Generated kubeconfig file name
-  ##
-  fileName: userspace.kubeconfig
-  ## @param kubeconfig.refreshInterval Seconds between kubeconfig token refreshes (the SA token is short-lived)
-  ##
-  refreshInterval: 300
-  ## @param kubeconfig.tokenExpirationSeconds Requested ServiceAccount token lifetime for the projected volume
-  ##
-  tokenExpirationSeconds: 3600
-## @section Restore daemon (VPP memif restore after a VPP restart)
-##
-## A per-node daemon (a second DaemonSet container) that watches the node VPP
-## connection and, on (re)connect, re-asserts the memif masters userspace-cni
-## owns. VPP's runtime state is non-persistent, so a VPP restart drops them and no
-## pod-lifecycle event re-triggers the CNI. VPP-engine only (OVS-DPDK persists via
-## ovsdb). See the userspace-cni docs/proposals/vpp-memif-restore-daemon.md.
-##
-restoreDaemon:
-  ## @param restoreDaemon.enabled Run the per-node memif restore daemon (VPP engine; shared-VPP setups)
-  ##
-  enabled: false
-  ## @param restoreDaemon.vppApiSocket VPP binary API socket (empty = govpp default /run/vpp/api.sock)
-  ##
-  vppApiSocket: ""
-  ## @param restoreDaemon.socketPrefix Comma-separated shared-dir roots; the daemon only manages memifs whose socket is under one of them — scopes it to memifs userspace-cni created (empty = all memifs)
-  ##
-  socketPrefix: "/run/vpp,/var/run/vpp"
-  ## @param restoreDaemon.hostVppRunDir Host VPP runtime dir (api.sock + memif sockets) mounted into the daemon
-  ##
-  hostVppRunDir: /run/vpp
-  ## @param restoreDaemon.metricsPort Port for the daemon's /healthz, /readyz and /metrics endpoints
-  ##
-  metricsPort: 9101
-  ## @param restoreDaemon.resources Set container requests/limits for the restore daemon
-  ##
-  resources: {}

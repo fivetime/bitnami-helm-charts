@@ -7812,6 +7812,45 @@ entries:
     version: 16.3.4
   powerdns-admin:
   - annotations:
+      images: |
+        - name: mysql
+          image: docker.io/mysql:8.4
+        - name: postgres
+          image: docker.io/postgres:18-alpine
+        - name: powerdns-admin
+          image: docker.io/powerdnsadmin/pda-legacy:v2026.08.1
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 2026.08.1
+    created: "2026-12-28T03:16:53.016248303Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: PowerDNS-Admin is a web interface for the PowerDNS Authoritative
+      Server, with user management, templates for zones, an API, and logins with LDAP,
+      SAML and OpenID Connect.
+    digest: b4e4df27168e4bbcc99f50b4071862b6378cbd78a7ea372a3c6b13af0d4fe2d0
+    home: https://github.com/PowerDNS-Admin/PowerDNS-Admin
+    icon: https://raw.githubusercontent.com/PowerDNS-Admin/PowerDNS-Admin/master/powerdnsadmin/static/img/favicon.png
+    keywords:
+    - powerdns
+    - powerdns-admin
+    - dns
+    - web-interface
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: powerdns-admin
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/powerdns-admin
+    - https://github.com/PowerDNS-Admin/PowerDNS-Admin
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/powerdns-admin-1.0.0/powerdns-admin-1.0.0.tgz
+    version: 1.0.0
+  - annotations:
       category: Infrastructure
       images: |
         - name: powerdns-admin
@@ -10278,4 +10317,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-27T14:14:12.856319082Z"
+generated: "2026-12-28T03:16:53.016526442Z"

@@ -8023,6 +8023,45 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/powerdns-auth-0.0.4/powerdns-auth-0.0.4.tgz
     version: 0.0.4
+  powerdns-dnsdist:
+  - annotations:
+      images: |
+        - name: dnsdist
+          image: docker.io/powerdns/dnsdist-21:2.1.4
+      licenses: Apache-2.0
+    apiVersion: v2
+    appVersion: 2.1.4
+    created: "2026-12-28T07:04:47.15518939Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: DNSdist is a DNS load balancer from PowerDNS. It protects DNS servers
+      against abuse, and supports DNS over TLS, HTTPS, QUIC and HTTP/3, and DNSCrypt.
+    digest: 988ce128ef17aaa77b4b019c9a47c6be2194e5b8f6bb040d24c9d99582c55846
+    home: https://www.dnsdist.org/
+    icon: https://avatars.githubusercontent.com/u/1282630
+    keywords:
+    - dns
+    - dnsdist
+    - load-balancer
+    - powerdns
+    - doh
+    - dot
+    - doq
+    - dnscrypt
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: powerdns-dnsdist
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/powerdns-dnsdist
+    - https://github.com/PowerDNS/pdns
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/powerdns-dnsdist-2.0.0/powerdns-dnsdist-2.0.0.tgz
+    version: 2.0.0
   powerdns-recursor:
   - annotations:
       category: Infrastructure
@@ -10317,4 +10356,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-28T03:16:53.016526442Z"
+generated: "2026-12-28T07:04:47.155520269Z"

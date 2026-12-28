@@ -1,6 +1,6 @@
-{{/*
-Copyright Simon Li
-SPDX-License-Identifier: Apache-2.0
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- if .Values.networkPolicy.enabled }}
@@ -22,108 +22,71 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+  {{- if .Values.networkPolicy.allowExternalEgress }}
   egress:
-    {{- if .Values.networkPolicy.allowExternalEgress }}
     - {}
-    {{- else }}
-    # Allow DNS resolution
-    - to:
-        - namespaceSelector: {}
-      ports:
+  {{- else }}
+  egress:
+    # Allow dns resolution
+    - ports:
         - port: 53
           protocol: UDP
         - port: 53
           protocol: TCP
-    # Allow backend connections
-    {{- if .Values.backends.recursor.enabled }}
-    {{- range .Values.backends.recursor.servers }}
-    - to:
-        - podSelector: {}
-      ports:
-        - port: {{ .port | default 53 }}
+    {{- /* The policy applies after the translation of a Service to its pods, so their port is needed for a Service with a different one */}}
+    {{- $ports := list }}
+    {{- range .Values.pools }}
+    {{- range .servers }}
+    {{- $ports = append $ports (toString (default 53 .port)) }}
+    {{- end }}
+    {{- end }}
+    {{- $ports = without ($ports | uniq | sortAlpha) "53" }}
+    {{- if $ports }}
+    # Allow the servers that are configured
+    - ports:
+        {{- range $ports }}
+        - port: {{ . }}
           protocol: UDP
-        - port: {{ .port | default 53 }}
+        - port: {{ . }}
           protocol: TCP
-    {{- end }}
-    {{- end }}
-    {{- if .Values.backends.auth.enabled }}
-    {{- range .Values.backends.auth.servers }}
-    - to:
-        - podSelector: {}
-      ports:
-        - port: {{ .port | default 53 }}
-          protocol: UDP
-        - port: {{ .port | default 53 }}
-          protocol: TCP
-    {{- end }}
+        {{- end }}
     {{- end }}
     {{- if .Values.networkPolicy.extraEgress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraEgress "context" $ ) | nindent 4 }}
     {{- end }}
-    {{- end }}
+  {{- end }}
   ingress:
-    # Allow DNS queries
     - ports:
-        {{- if .Values.listeners.dns.enabled }}
-        - port: {{ .Values.listeners.dns.port }}
-          protocol: UDP
-        - port: {{ .Values.listeners.dns.port }}
-          protocol: TCP
+        {{- range include "powerdns-dnsdist.ports" . | fromYamlArray }}
+        - port: {{ get $.Values.containerPorts .key }}
+          protocol: {{ .protocol }}
         {{- end }}
-        {{- if .Values.listeners.dot.enabled }}
-        - port: {{ .Values.listeners.dot.port }}
-          protocol: TCP
-        {{- end }}
-        {{- if .Values.listeners.doh.enabled }}
-        - port: {{ .Values.listeners.doh.port }}
-          protocol: TCP
-        {{- end }}
-        {{- if .Values.listeners.doq.enabled }}
-        - port: {{ .Values.listeners.doq.port }}
-          protocol: UDP
-        {{- end }}
-        {{- if .Values.listeners.doh3.enabled }}
-        - port: {{ .Values.listeners.doh3.port }}
-          protocol: UDP
-        {{- end }}
-        {{- if .Values.listeners.dnscrypt.enabled }}
-        - port: {{ .Values.listeners.dnscrypt.port }}
-          protocol: UDP
-        - port: {{ .Values.listeners.dnscrypt.port }}
+        {{- if .Values.webserver.enabled }}
+        - port: {{ .Values.containerPorts.http }}
           protocol: TCP
         {{- end }}
       {{- if not .Values.networkPolicy.allowExternal }}
       from:
         - podSelector:
             matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 14 }}
-        {{- if .Values.networkPolicy.ingressNSMatchLabels }}
-        - namespaceSelector:
-            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSMatchLabels "context" $) | nindent 14 }}
-          {{- if .Values.networkPolicy.ingressNSPodMatchLabels }}
-          podSelector:
-            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSPodMatchLabels "context" $) | nindent 14 }}
-          {{- end }}
-        {{- end }}
-      {{- end }}
-    # Allow webserver/API access
-    {{- if .Values.webserver.enabled }}
-    - ports:
-        - port: {{ .Values.webserver.port }}
-          protocol: TCP
-      {{- if not .Values.networkPolicy.allowExternal }}
-      from:
         - podSelector:
-            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 14 }}
+            matchLabels:
+              {{ include "common.names.fullname" . }}-client: "true"
         {{- if .Values.networkPolicy.ingressNSMatchLabels }}
         - namespaceSelector:
-            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSMatchLabels "context" $) | nindent 14 }}
+            matchLabels:
+              {{- range $key, $value := .Values.networkPolicy.ingressNSMatchLabels }}
+              {{ $key | quote }}: {{ $value | quote }}
+              {{- end }}
           {{- if .Values.networkPolicy.ingressNSPodMatchLabels }}
           podSelector:
-            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSPodMatchLabels "context" $) | nindent 14 }}
+            matchLabels:
+              {{- range $key, $value := .Values.networkPolicy.ingressNSPodMatchLabels }}
+              {{ $key | quote }}: {{ $value | quote }}
+              {{- end }}
           {{- end }}
         {{- end }}
       {{- end }}
-    {{- end }}
     {{- if .Values.networkPolicy.extraIngress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraIngress "context" $ ) | nindent 4 }}
     {{- end }}

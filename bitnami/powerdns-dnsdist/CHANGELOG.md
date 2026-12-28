@@ -1,55 +1,23 @@
 # Changelog
 
-本文档记录 DNSdist Helm Chart 的所有重要变更。
+## 2.0.0 (2026-12-28)
 
-格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
-版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+The chart is now called `powerdns-dnsdist`, and most parameters have new names. Uninstall the old release first.
 
-## [1.1.1] - 2026-12-09
-
-### 变更
-- 更新到 DNSdist 2.0.12
-
-## [1.1.0] - 2026-01-17
-
-### 新增 - Bitnami 命名风格完善
-
-**新增标准参数**
-- `automountServiceAccountToken`: 是否自动挂载 ServiceAccount Token（顶级参数）
-- `hostIPC`: 是否启用主机 IPC
-- `runtimeClassName`: Runtime class 名称
-
-### 变更
-- 与 PowerDNS Auth/Recursor Chart 保持一致的 Bitnami 命名风格
-- 优化 deployment.yaml 中 hostNetwork/hostIPC 的渲染顺序
-
-## [1.0.0] - 2026-01-16
-
-### 新增
-- 初始版本发布
-- DNSdist 2.0.2 支持
-- 多后端服务器池配置 (recursor, auth, external)
-- DNS/DoH/DoT/DoQ/DoH3 多协议监听支持
-- DNSCrypt 协议支持
-- TLS 证书管理 (自签名/手动/cert-manager)
-- 控制台访问 (Console) 支持
-- Webserver API 支持
-- 缓存配置
-- ACL 访问控制
-- 速率限制
-- 域名阻止列表
-- 智能路由规则
-- Prometheus 监控指标
-- HPA/VPA 自动伸缩
-- NetworkPolicy 网络策略
-- PodDisruptionBudget 支持
-- Ingress 支持
-
----
-
-## 版本兼容性
-
-| Chart 版本 | DNSdist 版本 | Kubernetes 版本 | Helm 版本 |
-|-----------|-------------|----------------|-----------|
-| 1.1.x | 2.0.x | 1.25+ | 3.8+ |
-| 1.0.x | 2.0.x | 1.25+ | 3.8+ |
+* [bitnami/powerdns-dnsdist] Fix the installation with the default values: listen on unprivileged ports, use probes that need no password
+* [bitnami/powerdns-dnsdist] Replace the three fixed groups of servers with `pools`. Servers can have names, which are resolved again regularly
+* [bitnami/powerdns-dnsdist] Fix DNS over HTTPS, DNS over HTTP/3, IPv6 addresses, the blocklist, the console, and the routing rules for domains and networks
+* [bitnami/powerdns-dnsdist] Apply the blocklist and the additional configuration before the queries are sent to a pool
+* [bitnami/powerdns-dnsdist] Only allow queries from private networks, and use a Service of the type ClusterIP by default
+* [bitnami/powerdns-dnsdist] Keep the web server out of the Service for DNS
+* [bitnami/powerdns-dnsdist] Keep the generated passwords in later upgrades, and support an existing secret
+* [bitnami/powerdns-dnsdist] Read the keys for DNSCrypt from a secret, so that all replicas use the same ones. Remove the volume claim
+* [bitnami/powerdns-dnsdist] Load renewed certificates without a restart
+* [bitnami/powerdns-dnsdist] Use a separate cache for each pool
+* [bitnami/powerdns-dnsdist] Use the password in the ServiceMonitor, and add a PrometheusRule
+* [bitnami/powerdns-dnsdist] Remove the Ingress, because DNSdist does not support HTTP/1.1
+* [bitnami/powerdns-dnsdist] Remove parameters without any effect, and reject values that cannot work
+* [bitnami/powerdns-dnsdist] Disable the rate limits by default, and wait before stopping, so that no queries fail during an upgrade
+* [bitnami/powerdns-dnsdist] Use a read-only root file system
+* [bitnami/powerdns-dnsdist] Update DNSdist to 2.1.4
+* [bitnami/powerdns-dnsdist] Align the templates and the README with the Bitnami conventions

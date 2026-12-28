@@ -1,30 +1,37 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
 annotations:
-  category: Infrastructure
+  images: |
+    - name: dnsdist
+      image: docker.io/powerdns/dnsdist-21:2.1.4
   licenses: Apache-2.0
 apiVersion: v2
-appVersion: 2.0.12
+appVersion: 2.1.4
 dependencies:
 - name: common
   repository: file://../common
   tags:
   - bitnami-common
   version: 2.x.x
-description: DNSdist is a highly DNS-, DoS- and abuse-aware loadbalancer with support
-  for DoH, DoT, DoQ, DoH3, DNSCrypt
-home: https://dnsdist.org/
+description: DNSdist is a DNS load balancer from PowerDNS. It protects DNS servers against
+  abuse, and supports DNS over TLS, HTTPS, QUIC and HTTP/3, and DNSCrypt.
+home: https://www.dnsdist.org/
+icon: https://avatars.githubusercontent.com/u/1282630
 keywords:
 - dns
+- dnsdist
 - load-balancer
+- powerdns
 - doh
 - dot
 - doq
 - dnscrypt
-- powerdns
 maintainers:
-- email: spli@pm.me
-  name: Simon Li
-name: dnsdist
+- name: Broadcom, Inc. All Rights Reserved.
+  url: https://github.com/bitnami/charts
+name: powerdns-dnsdist
 sources:
+- https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/powerdns-dnsdist
 - https://github.com/PowerDNS/pdns
-type: application
-version: 1.1.1
+version: 2.0.0

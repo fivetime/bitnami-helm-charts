@@ -29,7 +29,7 @@ helm repo update
 | --- | --- |
 | [powerdns-auth](bitnami/powerdns-auth) | PowerDNS 权威 DNS 服务器 |
 | [powerdns-recursor](bitnami/powerdns-recursor) | PowerDNS 递归解析器，支持 DNSSEC 验证、RPZ 和 Lua 脚本 |
-| [powerdns-dnsdist](bitnami/powerdns-dnsdist) | DNS 负载均衡器，支持 DoH、DoT、DoQ。**发布的 chart 名是 `dnsdist`** |
+| [powerdns-dnsdist](bitnami/powerdns-dnsdist) | DNS 负载均衡器，支持 DoH、DoT、DoQ |
 | [powerdns-admin](bitnami/powerdns-admin) | PowerDNS 的 Web 管理界面 |
 
 ### 代理与缓存

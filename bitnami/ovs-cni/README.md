@@ -1,407 +1,477 @@
-# ovs-cni Helm Chart
+<!--- app-name: OVS CNI -->
 
-ovs-cni 是一个 Kubernetes CNI 插件，把 Pod（或 KubeVirt 虚机）的网卡**挂到宿主机的 Open vSwitch 桥**上。本身**不做 IPAM 也不做控制平面** —— 它只负责"创建 veth、挂到指定 OVS 桥、可选打 VLAN tag、可选打 `external_ids:iface-id` 标签"。
+# OVS CNI packaged by Broadcom
 
-> **关键认知**：ovs-cni 是**控制平面无关**的纯 dataplane 插件。它最终是 **underlay 还是 overlay**、**租户隔离与否**、**谁分 IP**、**谁管 SG/ACL**，**完全取决于上游怎么接 OVS 桥**。本 chart 把它装好，剩下的看你怎么用。
+OVS CNI 是 CNI 插件。它把 Pod 或 KubeVirt 虚拟机的网卡接到节点的 Open vSwitch 网桥上，可以设置 VLAN，也可以对接 OVN 的逻辑端口。
 
-## 镜像与组件
+[Overview of OVS CNI](https://github.com/k8snetworkplumbingwg/ovs-cni)
 
-[官方上游镜像](https://github.com/k8snetworkplumbingwg/ovs-cni)一个镜像里同时打包了 4 个二进制：
+## TL;DR
 
-| 二进制 | 类型 | 作用 |
-|---|---|---|
-| `ovs` | CNI 插件 | 主 CNI 二进制，被 multus 调，建 veth、挂桥、打 tag |
-| `ovs-mirror-producer` | CNI 插件 | 把 pod 接口流量**镜像出去**（喂给 IDS / 抓包） |
-| `ovs-mirror-consumer` | CNI 插件 | 把镜像流量**收进来**（流量分析器 pod 用） |
-| `marker` | 常驻 daemon | 把宿主机的 OVS bridge 暴露为 K8s Node 资源，供调度器使用 |
-
-通过**单一 DaemonSet** 部署：initContainer 拷贝前 3 个 CNI 二进制到宿主机 `/opt/cni/bin/`，主容器跑 `marker`。
-
-## 快速开始
-
-```bash
-# 1. 宿主机先装好 Open vSwitch 并启动（举例 Ubuntu）
-apt-get install -y openvswitch-switch
-systemctl enable --now openvswitch-switch
-
-# 2. 在每个 worker 上建好需要暴露给 K8s 的桥（按场景，见下文"用法"）
-ovs-vsctl add-br br-tenant
-ovs-vsctl add-port br-tenant eth1   # 物理 trunk 网卡
-
-# 3. 安装 chart
-helm install ovs-cni ./ovs-cni -n kube-system
-
-# 4. 看 marker 是否把桥注册成 K8s 资源
-kubectl get node -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.capacity}{"\n"}{end}' | grep ovs-cni
+```console
+helm install ovs-cni oci://REGISTRY_NAME/REPOSITORY_NAME/ovs-cni --namespace kube-system
 ```
 
-> **前置条件**：
-> 1. 集群必须已装 **multus-cni**（或其它 CNI meta-plugin），ovs-cni 不是主 CNI，只能作为 NetworkAttachmentDefinition 的下游驱动被调用。
-> 2. 每个目标节点必须已经安装并运行 **Open vSwitch**（默认 `/var/run/openvswitch/db.sock` 可用），并已建好待暴露的 bridge。
+> 注意：把 `REGISTRY_NAME` 和 `REPOSITORY_NAME` 换成 chart 所在仓库的地址和名字。
 
----
+## Introduction
 
-## 用法场景
+这个 chart 在每个节点上运行一个 Pod，它做两件事：
 
-`OvnPort` 这个 CNI arg（首字母大写，匹配 ovs-cni 内部 `EnvArgs.OvnPort` 字段）决定了 ovs-cni 是否走 OVN 控制平面。组合 OVS 桥的两种形态（裸 OVS vs OVN 管控）以及"是否启用 OVN logical switch"，共 **5 类场景**：
+- 把 CNI 插件安装到节点的 CNI 目录：`ovs` 负责接入网桥，`ovs-mirror-producer` 和 `ovs-mirror-consumer` 负责镜像流量。
+- 运行 marker。它把节点上的 OVS 网桥上报为节点资源，调度器据此选择有这个网桥的节点。
 
-| 场景 | OVN 控制面 | OVS 桥归属 | Data plane | 多租户隔离 | IPAM | SG/ACL |
-|---|---|---|---|---|---|---|
-| **A. 物理 VLAN underlay** | 无 | 你自己建的 | underlay（VLAN trunk） | VLAN | K8s IPAM | 无 / NetworkPolicy |
-| **B. Neutron tenant net (Geneve)** | Neutron 管 OVN | ovn-controller 管 br-int | **overlay**（Geneve）| OVN logical switch | Neutron | Neutron SG ✓ |
-| **C. Neutron provider net (VLAN)** | Neutron 管 OVN | ovn-controller 管 br-int | **underlay**（localnet）| 物理 VLAN | Neutron | Neutron SG ✓ |
-| **D. 裸 OVN 自管** | 你自己 `ovn-nbctl` 管 | ovn-controller 管 br-int | overlay 或 underlay 自选 | OVN logical switch | 你自管 | 你自管 |
-| **E. OVN-Kubernetes 集群** | ovnkube 独占 | ovnkube 独占 br-int | — | — | — | — |
+它不安装 Open vSwitch，不创建网桥，也不分配 IP 地址。
 
----
+## Prerequisites
 
-### 场景 A：物理 VLAN underlay（不用 OVN）
+- Kubernetes 1.25+
+- Helm 3.8.0+
+- [Multus CNI](https://github.com/k8snetworkplumbingwg/multus-cni)。OVS CNI 只提供附加接口，不能作为集群的主网络
+- 使用它的节点上已经运行 Open vSwitch，并建好了网桥
+- 命名空间允许使用 `hostPath` 卷
 
-**适用**：物理网络已规划好 VLAN，希望 pod 直接接入某个 VLAN 拿真实 IP（与裸金属机/VM 同段）。不需要多租户隔离 + Neutron 的精细控制。
+## Installing the Chart
 
-**节点准备**（每节点）：
-```bash
-ovs-vsctl add-br br-tenant
-ovs-vsctl add-port br-tenant eth1   # 物理 trunk
+```console
+helm install ovs-cni oci://REGISTRY_NAME/REPOSITORY_NAME/ovs-cni --namespace kube-system
+kubectl rollout status --namespace kube-system ds/ovs-cni
 ```
 
-**NetworkAttachmentDefinition**：
-```yaml
-apiVersion: k8s.cni.cncf.io/v1
-kind: NetworkAttachmentDefinition
-metadata:
-  name: tenant-vlan100
-  namespace: my-app
-spec:
-  config: |
-    {
-      "cniVersion": "0.4.0",
-      "type": "ovs",
-      "bridge": "br-tenant",
-      "vlan": 100,
-      "ipam": {
-        "type": "whereabouts",
-        "range": "10.100.0.0/24"
-      }
-    }
-```
-
-**Pod**：
-```yaml
-metadata:
-  annotations:
-    k8s.v1.cni.cncf.io/networks: my-app/tenant-vlan100
-spec:
-  containers:
-  - name: app
-    image: ...
-    resources:
-      requests:
-        ovs-cni.network.kubevirt.io/br-tenant: "1"   # 调度器只调到有此桥的节点
-```
-
-**Data plane**：pod veth → `br-tenant` 上 access port (tag=100) → 物理 trunk → 物理交换机 VLAN 100 → 其它节点/VM/物理机。**无封装**，TOR 能看到 ARP。
-
----
-
-### 场景 B：Neutron-managed OVN，tenant network（overlay）
-
-**适用**：集群本身就是 OpenStack 的一部分，希望 K8s pod 与 Nova VM **在同一张 Neutron 租户网络上互通**。这是 KubeVirt + OpenStack、Telco CNF 的典型用法。
-
-> ⚠️ **镜像要求**：`ovs-cni-plugin` 必须是 **v0.40.0 或更新版本**，默认的官方镜像即可，不需要自己构建：
-> ```yaml
-> image:
->   registry: ghcr.io
->   repository: k8snetworkplumbingwg/ovs-cni-plugin
->   tag: v0.40.0
-> ```
-> v0.39.0 及更早版本只从 CNI_ARGS 环境变量读 `OvnPort`，不读 multus 写进 StdinData 的 `args.cni.*`，`external_ids:iface-id` 不会被写，OVN 也就不会绑定 LSP。[PR #542](https://github.com/k8snetworkplumbingwg/ovs-cni/pull/542) 修复了这个问题，v0.40.0 是第一个包含它的版本。
-
-**节点准备**（每节点必须满足）：
-1. 节点本身是 **Neutron compute / OVN chassis**（跑 `ovn-controller`，已注册到 OVN SB chassis 表）
-2. 节点的 `br-int` 就是 ovn-controller 管控的那个（**不要**有第二个 OVN 控制平面，不能有 ovnkube）
-3. 配好 `ovn-bridge-mappings`、`ovn-encap-ip`、`ovn-encap-type=geneve` 等 chassis 配置
-
-**外部流程**（典型用 K8s controller / operator 编排）：
-```bash
-# 1. 调 Neutron API 建 port（在已有的 tenant network 上）
-openstack port create --network tenant-net-1 \
-                      --fixed-ip ip-address=10.0.0.5 \
-                      my-pod-port
-# 拿到 port UUID + MAC + IP，例如:
-#   id          = abc-123-def-456
-#   mac_address = fa:16:3e:ab:cd:ef
-#   fixed_ips   = [{subnet_id: ..., ip_address: 10.0.0.5}]
-```
-
-**NetworkAttachmentDefinition**（`bridge` 默认 `br-int`；开 multus 的 IPs/MAC capabilities，让 Neutron 分配的地址通过 annotation 流到 pod）：
-```yaml
-apiVersion: k8s.cni.cncf.io/v1
-kind: NetworkAttachmentDefinition
-metadata:
-  name: neutron-tenant-net
-  namespace: tenant-a
-spec:
-  config: |
-    {
-      "cniVersion": "0.4.0",
-      "type": "ovs",
-      "capabilities": { "ips": true, "mac": true },
-      "ipam": { "type": "static" }
-    }
-```
-
-**Pod**（用 Neutron 返回的 mac / ip / port UUID 填进 annotation）：
-```yaml
-metadata:
-  annotations:
-    k8s.v1.cni.cncf.io/networks: |
-      [{
-        "name": "neutron-tenant-net",
-        "namespace": "tenant-a",
-        "mac": "fa:16:3e:ab:cd:ef",
-        "ips": ["10.0.0.5/24"],
-        "cni-args": {
-          "OvnPort": "abc-123-def-456"
-        }
-      }]
-spec:
-  containers:
-  - name: app
-    image: ...
-```
-
-> **关键**：`OvnPort` 首字母大写，对应 ovs-cni `EnvArgs.OvnPort` 字段名（`cnitypes.LoadArgs` 区分大小写）。写 `ovnPort` 会被 multus 的 `IgnoreUnknown=1` 静默忽略，veth 挂上 br-int 但 iface-id 不写，OVN 不绑定。
->
-> **MAC/IP 必须与 Neutron port 一致**：否则 OVN port_security_enabled（默认开）会丢包。如果端口创建时显式 `--disable-port-security` 则无所谓，但生产建议保留。
-
-**Data plane**：pod veth → `br-int`（ovs-cni 写入 `external_ids:iface-id=<OvnPort>`）→ ovn-controller 发现 LSP 匹配 → 绑定到本 chassis、下发 OF 流表 → **Geneve 隧道**到承载对端 LSP 的 chassis → 解封 → 目标 pod / Nova VM。**跨节点封装**，物理网络只见 Geneve UDP。
-
-**SG/ACL**：Neutron 给这个 port 配的 Security Group 经 OVN 翻译成 br-int 上的 ACL 流表，pod 出入都过这一层。
-
----
-
-### 场景 C：Neutron-managed OVN，provider network（underlay）
-
-**适用**：Neutron 已经规划好 provider network（直接落在物理 VLAN 上），希望 pod 拿到 provider 网段的 IP，享受 Neutron 的 SG 但走 underlay。
-
-**节点准备**：和场景 B 完全一样（chassis 注册 + bridge-mappings）。Neutron 那边 provider net 的 logical switch **已经带 localnet port**，对应 `bridge-mappings` 里的物理桥。
-
-**外部流程 + NAD + Pod**：和场景 B **完全一样**（同样的镜像要求、capabilities、`OvnPort` 大写、MAC/IP 与 Neutron port 一致），唯一区别是 `openstack port create` 的 `--network` 指定**provider network**（如 `flat-physnet1` 或 `vlan-physnet1-100`）。
-
-**Data plane**：pod veth → `br-int` → ovn-controller 见 iface-id 匹配 LSP → **沿 localnet port 出 br-int** → 经 `ovn-bridge-mappings` 到 `br-provider` → 物理 trunk（带 VLAN tag） → 物理交换机。**无 Geneve 封装**，TOR 能看到 ARP，pod IP 就是物理段。
-
-> 场景 B vs C 的差别**完全在 Neutron 那边**（network 创建时的 type），ovs-cni / NAD / Pod 写法**没区别**。
-
----
-
-### 场景 D：裸 OVN 自管（不用 Neutron）
-
-**适用**：想要 OVN 的多租户能力（logical switch / router / ACL / NAT），但不想引入 OpenStack 全套；典型是用一个自己写的 K8s controller 直接调 `ovn-nbctl` 管 NB。
-
-**节点准备**：
-1. 每个节点跑 OVS + ovn-controller，注册到 OVN SB 作为 chassis
-2. 部署 OVN central（NB/SB/ovn-northd），独立于 K8s（或者作为 K8s pod 都行）
-3. **绝对不要装 OVN-Kubernetes**（会和你的 controller 抢 NB）
-
-**外部流程**（举例）：
-```bash
-# 1. 自己建 logical switch
-ovn-nbctl ls-add tenant-a-ls
-
-# 2. 在 ls 上建 logical port
-ovn-nbctl lsp-add tenant-a-ls tenant-a-pod-001
-ovn-nbctl lsp-set-addresses tenant-a-pod-001 "02:00:00:00:01:01 10.10.0.5"
-
-# 3. (overlay) 不加 localnet → tenant-a-ls 是 Geneve overlay
-#    (underlay) 加 localnet port → tenant-a-ls 落到物理 VLAN
-```
-
-**NAD + Pod**：和场景 B 完全一样（同样的镜像要求、capabilities、`OvnPort` 大写）。`cni-args.OvnPort` 填的就是上一步建出的 LSP 的 `name`（在 OVN NB 里 `lsp-list` 看到的字符串），ovn-controller 通过它把 OVS interface 与 LSP 配对。
-
-**Data plane**：取决于 logical switch 类型（同场景 B/C）。
-
----
-
-### 场景 E：OVN-Kubernetes 集群 —— ⛔ 不要用 ovs-cni 做租户网络
-
-如果集群已经装了 **OVN-Kubernetes**（你这套 eks1 集群就是）：
-
-- `br-int` 被 **ovnkube-controller 独占**，所有 LSP 由 ovnkube 自动生成
-- 你手工 `ovn-nbctl lsp-add` 创建的 port 会被 ovnkube **删掉**或与它的 port 命名冲突
-- **iface-id 的命名是 ovnkube 内部生成的**（如 `<namespace>_<pod>`），你无法事先获知
-
-✅ **正确做法**：用 OVN-Kubernetes 自带的 **`UserDefinedNetwork` / `ClusterUserDefinedNetwork` CR**：
+没有 Open vSwitch 的节点上，Pod 不会就绪。请用 `nodeSelector` 排除它们，否则安装和升级会一直等待：
 
 ```yaml
-apiVersion: k8s.ovn.org/v1
-kind: ClusterUserDefinedNetwork
-metadata:
-  name: tenant-a-network
-spec:
-  namespaceSelector:
-    matchLabels:
-      tenant: a
-  network:
-    topology: Layer3
-    layer3:
-      role: Primary
-      subnets:
-        - cidr: 10.100.0.0/16
-          hostSubnet: 24
+nodeSelector:
+  openvswitch: enabled
 ```
 
-ovnkube 自动建 logical switch、自动管 IP/MAC/ACL、自动创建 NAD（`ovn-k8s-cni-overlay` 类型）。你只需给 namespace 打标签 + pod 加 `k8s.v1.cni.cncf.io/networks` 引用即可。**这才是 OVN-K8s 的"租户网络"标准方式**。
+查看每个节点有哪些网桥：
 
-→ 在 OVN-K8s 集群里，**ovs-cni 只适合场景 A**（自己管的桥，与 OVN-K8s 的 `br-int` 完全隔离）。
-
----
-
-## 决策树
-
-```
-你想给 pod 接什么样的网络？
-│
-├─ 物理 VLAN 直通（与裸金属/VM 共段）
-│  └─→ 【场景 A】裸 OVS bridge + trunk
-│
-├─ 多租户隔离 + OpenStack 已经在场
-│  └─→ 【场景 B 或 C】Neutron + ovs-cni (OvnPort)
-│      - Neutron 建 tenant net → overlay
-│      - Neutron 建 provider net → underlay
-│
-├─ 多租户隔离 + 不想要 OpenStack
-│  ├─ 已有 OVN-K8s 集群 →【场景 E】用 UDN/CUDN
-│  └─ 没有 OVN-K8s 想自己搞 →【场景 D】裸 OVN + ovs-cni
-│
-└─ KubeVirt VM 与 Nova VM 拉同一段
-   └─→ 【场景 B】Neutron tenant network（overlay）
+```console
+kubectl get nodes -o json | jq -r '.items[] | .metadata.name as $n | .status.capacity | keys[] | select(startswith("ovs-cni.")) | "\($n) \(.)"'
 ```
 
----
+## Uninstalling the Chart
 
-## marker 工作原理
+1. **先删除所有使用这个插件的 Pod**，并等它们停止。
+2. 卸载：
 
-marker 守护进程在主容器里跑，定期：
-
-1. 通过 OVSDB socket 读宿主机上的所有 OVS bridge
-2. 与缓存对比，JSON-Patch `Node.status.capacity`：
+   ```console
+   helm uninstall ovs-cni --namespace kube-system
    ```
-   ovs-cni.network.kubevirt.io/br-tenant:  "1000"
-   ovs-cni.network.kubevirt.io/br-int:     "1000"
+
+3. 节点上的插件不会自动删除。在每个节点上执行：
+
+   ```console
+   rm -f /opt/cni/bin/ovs /opt/cni/bin/ovs-mirror-producer /opt/cni/bin/ovs-mirror-consumer
    ```
-3. Pod 通过 `resources.requests` 声明要哪个桥，调度器据此选节点：
+
+4. 节点资源也不会自动删除，调度器会继续把 Pod 派到这些节点。对每个节点和网桥执行：
+
+   ```console
+   kubectl patch node NODE --subresource=status --type=json \
+     -p '[{"op":"remove","path":"/status/capacity/ovs-cni.network.kubevirt.io~1BRIDGE"}]'
+   ```
+
+用 `nodeSelector` 排除一个已经安装过的节点时，也要做第 3 步和第 4 步。
+
+## Configuration and installation details
+
+### Resource requests and limits
+
+生产环境请设置 `resources` 和 `installCNI.resources`。
+
+### Image version
+
+默认标签是 `latest`。生产环境请固定版本，或者设置 `image.digest`：
+
+```yaml
+image:
+  tag: v0.40.0
+```
+
+对接 OVN 需要 v0.40.0 或更新的版本，旧版本会忽略 Multus 传来的 `ovnPort`。
+
+### Choose a network type
+
+| 需求 | 用法 |
+| --- | --- |
+| Pod 直接接入物理 VLAN | [VLAN](#vlan) |
+| Pod 接入 OpenStack Neutron 的网络，使用它的地址和安全组 | [Neutron](#neutron) |
+| 自己管理 OVN，不用 OpenStack | [自己管理的 OVN](#自己管理的-ovn) |
+| 把一个 Pod 的流量复制给另一个 Pod | [镜像流量](#镜像流量) |
+
+> 使用 OVN-Kubernetes 的集群里，`br-int` 由 OVN-Kubernetes 独占，不能用后两种 OVN 用法。请改用它自带的 `UserDefinedNetwork`；OVS CNI 只能用在你自己创建的网桥上。
+
+### VLAN
+
+1. 在每个节点上创建网桥，并接入物理网卡：
+
+   ```console
+   ovs-vsctl add-br br-tenant
+   ovs-vsctl add-port br-tenant eth1
+   ```
+
+2. 创建 NetworkAttachmentDefinition。不写 `vlan` 时，端口是 trunk：
+
    ```yaml
-   resources:
-     requests:
-       ovs-cni.network.kubevirt.io/br-tenant: "1"
+   apiVersion: k8s.cni.cncf.io/v1
+   kind: NetworkAttachmentDefinition
+   metadata:
+     name: vlan100
+   spec:
+     config: |
+       {
+         "cniVersion": "0.4.0",
+         "type": "ovs",
+         "bridge": "br-tenant",
+         "vlan": 100,
+         "ipam": {
+           "type": "whereabouts",
+           "range": "192.0.2.0/24"
+         }
+       }
    ```
 
-参数：
+   这个例子用 [whereabouts](https://github.com/k8snetworkplumbingwg/whereabouts) 分配地址，它需要另外安装。
 
-| 参数 | 描述 | 默认值 |
-|---|---|---|
-| `marker.enabled` | 是否运行 marker（关闭则只装 CNI 二进制） | `true` |
-| `marker.updateInterval` | Node status 更新间隔（秒） | `60` |
-| `marker.reconcileInterval` | 缓存 vs 实际全量 reconcile 间隔（分钟） | `10` |
-| `marker.healthCheckInterval` | 健康检查文件触摸 + 探针间隔（秒） | `60` |
-| `marker.verbosity` | glog `-v` 级别 | `3` |
+3. 在 Pod 里使用它：
 
----
+   ```yaml
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     name: my-app
+     annotations:
+       k8s.v1.cni.cncf.io/networks: vlan100
+   spec:
+     containers:
+       - name: my-app
+         image: my-image
+         resources:
+           limits:
+             ovs-cni.network.kubevirt.io/br-tenant: "1"
+   ```
 
-## CNI 二进制开关
+   资源要写在 `limits` 里，只写 `requests` 会被 Kubernetes 拒绝。每个网桥在每个节点上最多供 1000 个这样的 Pod 使用。
 
-| 参数 | 二进制 | 作用 | 关闭时机 |
-|---|---|---|---|
-| `plugins.ovs` | `/opt/cni/bin/ovs` | 主 CNI 插件 | 几乎不会关 |
-| `plugins.mirrorProducer` | `/opt/cni/bin/ovs-mirror-producer` | 接口流量镜像出 | 不做流量分析时 |
-| `plugins.mirrorConsumer` | `/opt/cni/bin/ovs-mirror-consumer` | 接口流量镜像入 | 不做流量分析时 |
+### Neutron
 
-至少要开一个，否则 chart 渲染时会 `helm: fail`。
+节点必须是 OVN chassis：运行 `ovn-controller`，并由 Neutron 使用的 OVN 管理 `br-int`。
 
----
+1. 在 Neutron 里创建端口，记下它的 ID、MAC 地址和 IP 地址：
 
-## OVSDB Socket 配置
+   ```console
+   openstack port create --network my-network my-pod-port
+   ```
 
-| 参数 | 描述 | 默认值 |
-|---|---|---|
-| `ovsSocket.type` | `unix` 或 `tcp` | `unix` |
-| `ovsSocket.path` | unix socket 路径（宿主机） | `/var/run/openvswitch/db.sock` |
-| `ovsSocket.host` | tcp 模式：OVSDB host | `""` |
-| `ovsSocket.port` | tcp 模式：OVSDB port | `6640` |
+2. 创建 NetworkAttachmentDefinition。不写 `bridge` 时，插件使用 `br-int`：
 
-`unix` 模式 chart 会自动 hostPath 挂载该 socket 所在目录到 `/host` 下。
+   ```yaml
+   apiVersion: k8s.cni.cncf.io/v1
+   kind: NetworkAttachmentDefinition
+   metadata:
+     name: neutron
+   spec:
+     config: |
+       {
+         "cniVersion": "0.4.0",
+         "type": "ovs",
+         "mtu": 1442,
+         "capabilities": { "ips": true, "mac": true },
+         "ipam": { "type": "static" }
+       }
+   ```
 
----
+   `mtu` 要和 Neutron 网络的 MTU 相同，用 `openstack network show my-network -c mtu` 查看。
 
-## 镜像配置
+3. 在 Pod 的注解里填写端口的信息：
 
-| 参数 | 描述 | 默认值 |
-|---|---|---|
-| `image.registry` | 镜像仓库 | `ghcr.io` |
-| `image.repository` | 镜像名 | `k8snetworkplumbingwg/ovs-cni-plugin` |
-| `image.tag` | 镜像标签 | `latest` |
-| `image.digest` | 镜像 digest（覆盖 tag） | `""` |
-| `image.pullPolicy` | 拉取策略 | `IfNotPresent` |
-| `image.debug` | 调试日志 | `false` |
+   ```yaml
+   metadata:
+     annotations:
+       k8s.v1.cni.cncf.io/networks: |
+         [{
+           "name": "neutron",
+           "mac": "fa:16:3e:00:00:01",
+           "ips": ["192.0.2.10/24"],
+           "cni-args": { "ovnPort": "PORT_ID" }
+         }]
+   ```
 
----
+   MAC 地址和 IP 地址必须和端口一致，否则 Neutron 的端口安全会丢弃流量。
 
-## 路径配置
+插件把 `ovnPort` 写到 OVS 接口的 `external_ids:iface-id`，`ovn-controller` 根据它绑定端口。租户网络和 provider 网络的用法相同，区别只在 Neutron 里的网络。
 
-| 参数 | 描述 | 默认值 |
-|---|---|---|
-| `hostCNIBinDir` | 宿主机 CNI 插件目录 | `/opt/cni/bin` |
-| `CNIMountPath` | 容器内挂载宿主机 CNI 目录的前缀 | `/host` |
+一个端口只能用于一个 Pod，所以通常由控制器创建端口并填写注解。
 
----
+### 自己管理的 OVN
 
-## 资源 / 调度
+节点同样必须是 OVN chassis。先在 OVN 里创建逻辑端口：
 
-| 参数 | 描述 | 默认值 |
-|---|---|---|
-| `resourcesPreset` | bitnami 预设档位（none/nano/micro/small/...） | `nano` |
-| `resources` | 直接指定 requests/limits | `{}` |
-| `nodeSelector` | 默认 `kubernetes.io/os: linux` | (Linux) |
-| `tolerations` | 默认全部 Exists（覆盖所有 taint） | (所有) |
-| `priorityClassName` | 优先级类 | `system-node-critical` |
-
----
-
-## RBAC
-
-marker 需要 `nodes.get/list/watch` 和 `nodes/status.patch` 权限来更新 capacity。
-
-| 参数 | 描述 | 默认值 |
-|---|---|---|
-| `rbac.create` | 创建 ClusterRole + ClusterRoleBinding | `true` |
-| `serviceAccount.create` | 创建 ServiceAccount | `true` |
-| `serviceAccount.automountServiceAccountToken` | 挂载 SA token（marker 调 K8s API 必须） | `true` |
-
----
-
-## 卸载
-
-```bash
-helm uninstall ovs-cni -n kube-system
+```console
+ovn-nbctl ls-add my-switch
+ovn-nbctl lsp-add my-switch my-port
+ovn-nbctl lsp-set-addresses my-port "02:00:00:00:00:01 192.0.2.10"
 ```
 
-> ⚠️ **不会**自动清理：
-> - 宿主机 `/opt/cni/bin/ovs*` 二进制（initContainer 拷贝的副本）
-> - 各节点上已存在的 OVS bridge / port
-> - 已下发的 NetworkAttachmentDefinition
->
-> 需要彻底清理时手动执行：
-> ```bash
-> for n in $(kubectl get node -o name); do
->   ssh ${n#node/} 'rm -f /opt/cni/bin/ovs /opt/cni/bin/ovs-mirror-producer /opt/cni/bin/ovs-mirror-consumer'
-> done
-> ```
+其余步骤和 [Neutron](#neutron) 相同，`ovnPort` 填逻辑端口的名字，这里是 `my-port`。
 
+### 镜像流量
+
+镜像插件接在 `ovs` 后面使用。两边的 `bridge` 和镜像的名字要相同：
+
+```yaml
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: mirror-source
+spec:
+  config: |
+    {
+      "cniVersion": "0.4.0",
+      "plugins": [
+        { "type": "ovs", "bridge": "br-tenant", "vlan": 100 },
+        {
+          "type": "ovs-mirror-producer",
+          "bridge": "br-tenant",
+          "mirrors": [{ "name": "mirror-1", "ingress": true, "egress": true }]
+        }
+      ]
+    }
 ---
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: mirror-target
+spec:
+  config: |
+    {
+      "cniVersion": "0.4.0",
+      "plugins": [
+        { "type": "ovs", "bridge": "br-tenant" },
+        {
+          "type": "ovs-mirror-consumer",
+          "bridge": "br-tenant",
+          "mirrors": [{ "name": "mirror-1" }]
+        }
+      ]
+    }
+```
+
+被镜像的 Pod 使用 `mirror-source`，接收流量的 Pod 使用 `mirror-target`。两个 Pod 必须在同一个节点上。
+
+不需要镜像时，可以设置 `plugins.mirrorProducer=false` 和 `plugins.mirrorConsumer=false`，每个节点少用约 25 MB 磁盘空间。已经安装的文件不会删除。
+
+### Address of the OVS database
+
+默认地址是 `/var/run/openvswitch/db.sock`。如果节点上的地址不同，要改**两处**：
+
+1. `ovsSocket.*`，它只对 marker 有效。
+2. 每个 NetworkAttachmentDefinition 里 `ovs` 和镜像插件的 `socket_file`，例如 `"socket_file": "unix:/run/ovs/db.sock"`。
+
+用 `127.0.0.1` 上的 TCP 端口时，还要设置 `hostNetwork=true`：
+
+```yaml
+hostNetwork: true
+ovsSocket:
+  type: tcp
+  host: 127.0.0.1
+  port: 6640
+```
+
+### Security context
+
+容器以 root 用户运行，但没有特权，也没有任何 capability。在下面的节点上需要调整：
+
+- **启用了 SELinux**：容器不能访问节点的目录，请设置 `containerSecurityContext.seLinuxOptions.type=spc_t`。
+- **OVS 不以 root 用户运行**：marker 可能没有权限连接 OVS，请设置 `containerSecurityContext.capabilities.add={DAC_OVERRIDE}`。
+
+### Network policy
+
+Pod 不开放端口，所以默认的网络策略拒绝所有入站连接。设置 `networkPolicy.allowExternalEgress=false` 后，只能访问 DNS、Kubernetes API 和 TCP 方式的 OVS 数据库。
+
+网络策略不影响插件，也不影响接到 OVS 网桥的 Pod。`hostNetwork=true` 时它通常不起作用。
+
+## Troubleshooting
+
+- **chart 的 Pod 没有就绪，日志里有 `was not found, waiting for the socket to appear`**：节点上没有运行 Open vSwitch，或者 `ovsSocket.path` 不对。OVS 启动后，marker 会在几分钟内恢复。
+- **marker 偶尔重启**：连不上 Kubernetes API 或 OVS 时，marker 会退出并重新启动。已有的 Pod 不受影响。
+- **Pod 停在 `Pending`，事件里有 `Insufficient ovs-cni.network.kubevirt.io/...`**：没有可用的节点有这个网桥。新网桥默认在 1 到 2 分钟内上报。
+- **Pod 停在 `ContainerCreating`**：原因在 Pod 的事件里，常见的是网桥不存在，或者 `socket_file` 不对。
+- **Pod 启动了，但 OVN 网络不通**：在节点上检查 `ovs-vsctl --columns=name,external_ids list interface`。没有 `iface-id` 说明 `ovnPort` 没有生效；有的话，检查 MAC 地址、IP 地址和 MTU。
+
+## Parameters
+
+### Global parameters
+
+| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`    |
+| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
+| `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
+| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
+
+### Common parameters
+
+| Name                     | Description                                                                             | Value          |
+| ------------------------ | --------------------------------------------------------------------------------------- | -------------- |
+| `nameOverride`           | String to partially override ovs-cni.fullname template (will maintain the release name) | `""`           |
+| `fullnameOverride`       | String to fully override ovs-cni.fullname template                                      | `""`           |
+| `namespaceOverride`      | String to fully override common.names.namespace                                         | `""`           |
+| `kubeVersion`            | Force target Kubernetes version (using Helm capabilities if not set)                    | `""`           |
+| `extraDeploy`            | Extra objects to deploy (value evaluated as a template)                                 | `[]`           |
+| `commonLabels`           | Add labels to all the deployed resources                                                | `{}`           |
+| `commonAnnotations`      | Add annotations to all the deployed resources                                           | `{}`           |
+| `diagnosticMode.enabled` | Enable diagnostic mode (all probes will be disabled and the command will be overridden) | `false`        |
+| `diagnosticMode.command` | Command to override all containers in the DaemonSet                                     | `["sleep"]`    |
+| `diagnosticMode.args`    | Args to override all containers in the DaemonSet                                        | `["infinity"]` |
+
+### OVS CNI parameters
+
+| Name                                                | Description                                                                                                                                                                                                                                  | Value                                 |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `image.registry`                                    | OVS CNI image registry                                                                                                                                                                                                                       | `ghcr.io`                             |
+| `image.repository`                                  | OVS CNI image repository                                                                                                                                                                                                                     | `k8snetworkplumbingwg/ovs-cni-plugin` |
+| `image.digest`                                      | OVS CNI image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                                                      | `""`                                  |
+| `image.pullPolicy`                                  | OVS CNI image pull policy                                                                                                                                                                                                                    | `IfNotPresent`                        |
+| `image.pullSecrets`                                 | OVS CNI image pull secrets                                                                                                                                                                                                                   | `[]`                                  |
+| `hostCNIBinDir`                                     | Directory of the CNI plugins on the host                                                                                                                                                                                                     | `/opt/cni/bin`                        |
+| `CNIMountPath`                                      | Path inside the containers under which the directories of the host are mounted                                                                                                                                                               | `/host`                               |
+| `plugins.ovs`                                       | Install `ovs`, which connects pods to OVS bridges                                                                                                                                                                                            | `true`                                |
+| `plugins.mirrorProducer`                            | Install `ovs-mirror-producer`, which sends the traffic of a pod to a mirror                                                                                                                                                                  | `true`                                |
+| `plugins.mirrorConsumer`                            | Install `ovs-mirror-consumer`, which lets a pod receive the traffic of a mirror                                                                                                                                                              | `true`                                |
+| `marker.enabled`                                    | Run the marker. If false, the pods only install the plugins                                                                                                                                                                                  | `true`                                |
+| `marker.updateInterval`                             | Shortest time in seconds between two checks of the bridges. The real time is up to 2.2 times as long                                                                                                                                         | `60`                                  |
+| `marker.reconcileInterval`                          | Shortest time in minutes between two comparisons with the resources that the node really has. The real time is up to 2.2 times as long                                                                                                       | `10`                                  |
+| `marker.healthCheckInterval`                        | Seconds between two updates of the health file. The probes fail if the file is older than twice this time, but at least 2 minutes                                                                                                            | `60`                                  |
+| `ovsSocket.type`                                    | Type of the connection: `unix` or `tcp`                                                                                                                                                                                                      | `unix`                                |
+| `ovsSocket.path`                                    | Path of the OVS database socket on the host (only for `unix`)                                                                                                                                                                                | `/var/run/openvswitch/db.sock`        |
+| `ovsSocket.host`                                    | Host name or IPv4 address of the OVS database (only for `tcp`). With `127.0.0.1` set `hostNetwork` too                                                                                                                                       | `""`                                  |
+| `ovsSocket.port`                                    | Port of the OVS database (only for `tcp`)                                                                                                                                                                                                    | `6640`                                |
+| `hostNetwork`                                       | Use the network of the host. The NetworkPolicy has no effect then                                                                                                                                                                            | `false`                               |
+| `dnsPolicy`                                         | DNS policy of the pods (defaults to ClusterFirstWithHostNet if `hostNetwork` is true)                                                                                                                                                        | `""`                                  |
+| `command`                                           | Override default marker command (useful when using custom images)                                                                                                                                                                            | `[]`                                  |
+| `args`                                              | Override default marker args (useful when using custom images)                                                                                                                                                                               | `[]`                                  |
+| `extraArgs`                                         | Additional command line arguments for the marker                                                                                                                                                                                             | `[]`                                  |
+| `extraEnvVars`                                      | Array with extra environment variables to add to the marker                                                                                                                                                                                  | `[]`                                  |
+| `extraEnvVarsCM`                                    | Name of existing ConfigMap containing extra env vars for the marker                                                                                                                                                                          | `""`                                  |
+| `extraEnvVarsSecret`                                | Name of existing Secret containing extra env vars for the marker                                                                                                                                                                             | `""`                                  |
+| `startupProbe.enabled`                              | Enable startupProbe on the marker                                                                                                                                                                                                            | `false`                               |
+| `startupProbe.initialDelaySeconds`                  | Initial delay seconds for startupProbe                                                                                                                                                                                                       | `5`                                   |
+| `startupProbe.periodSeconds`                        | Period seconds for startupProbe                                                                                                                                                                                                              | `5`                                   |
+| `startupProbe.timeoutSeconds`                       | Timeout seconds for startupProbe                                                                                                                                                                                                             | `5`                                   |
+| `startupProbe.failureThreshold`                     | Failure threshold for startupProbe                                                                                                                                                                                                           | `30`                                  |
+| `startupProbe.successThreshold`                     | Success threshold for startupProbe                                                                                                                                                                                                           | `1`                                   |
+| `livenessProbe.enabled`                             | Enable livenessProbe on the marker                                                                                                                                                                                                           | `true`                                |
+| `livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                                                                                      | `60`                                  |
+| `livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                                                                                             | `30`                                  |
+| `livenessProbe.timeoutSeconds`                      | Timeout seconds for livenessProbe                                                                                                                                                                                                            | `5`                                   |
+| `livenessProbe.failureThreshold`                    | Failure threshold for livenessProbe                                                                                                                                                                                                          | `5`                                   |
+| `livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                                                                                                          | `1`                                   |
+| `readinessProbe.enabled`                            | Enable readinessProbe on the marker                                                                                                                                                                                                          | `true`                                |
+| `readinessProbe.initialDelaySeconds`                | Initial delay seconds for readinessProbe                                                                                                                                                                                                     | `3`                                   |
+| `readinessProbe.periodSeconds`                      | Period seconds for readinessProbe                                                                                                                                                                                                            | `10`                                  |
+| `readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                                                                                                           | `5`                                   |
+| `readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                                                                                                         | `3`                                   |
+| `readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                                                                                                         | `1`                                   |
+| `customStartupProbe`                                | Custom startupProbe that overrides the default one                                                                                                                                                                                           | `{}`                                  |
+| `customLivenessProbe`                               | Custom livenessProbe that overrides the default one                                                                                                                                                                                          | `{}`                                  |
+| `customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                                                                                                         | `{}`                                  |
+| `resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).                            | `nano`                                |
+| `resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                            | `{}`                                  |
+| `installCNI.resourcesPreset`                        | Set init container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if installCNI.resources is set (installCNI.resources is recommended for production). | `nano`                                |
+| `installCNI.resources`                              | Set init container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                       | `{}`                                  |
+| `podSecurityContext.enabled`                        | Enable the security context of the pods                                                                                                                                                                                                      | `true`                                |
+| `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                                           | `Always`                              |
+| `podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                                               | `[]`                                  |
+| `podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                                                  | `[]`                                  |
+| `podSecurityContext.fsGroup`                        | Set fsGroup of the pods                                                                                                                                                                                                                      | `0`                                   |
+| `containerSecurityContext.enabled`                  | Enable the security context of all containers                                                                                                                                                                                                | `true`                                |
+| `containerSecurityContext.seLinuxOptions`           | Set SELinux options in the containers                                                                                                                                                                                                        | `{}`                                  |
+| `containerSecurityContext.runAsUser`                | Set runAsUser in the containers' security context                                                                                                                                                                                            | `0`                                   |
+| `containerSecurityContext.runAsGroup`               | Set runAsGroup in the containers' security context                                                                                                                                                                                           | `0`                                   |
+| `containerSecurityContext.runAsNonRoot`             | Set runAsNonRoot in the containers' security context                                                                                                                                                                                         | `false`                               |
+| `containerSecurityContext.privileged`               | Set privileged in the containers' security context                                                                                                                                                                                           | `false`                               |
+| `containerSecurityContext.allowPrivilegeEscalation` | Set allowPrivilegeEscalation in the containers' security context                                                                                                                                                                             | `false`                               |
+| `containerSecurityContext.readOnlyRootFilesystem`   | Set readOnlyRootFilesystem in the containers' security context                                                                                                                                                                               | `true`                                |
+| `containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                                           | `["ALL"]`                             |
+| `containerSecurityContext.seccompProfile.type`      | Set the seccomp profile of the containers                                                                                                                                                                                                    | `RuntimeDefault`                      |
+| `lifecycleHooks`                                    | Lifecycle hooks for the container to automate configuration before or after startup                                                                                                                                                          | `{}`                                  |
+| `automountServiceAccountToken`                      | Mount Service Account token in pod. The marker needs it                                                                                                                                                                                      | `true`                                |
+| `hostAliases`                                       | Host aliases for the pods                                                                                                                                                                                                                    | `[]`                                  |
+| `podLabels`                                         | Extra labels for the pods                                                                                                                                                                                                                    | `{}`                                  |
+| `podAnnotations`                                    | Annotations for the pods                                                                                                                                                                                                                     | `{}`                                  |
+| `updateStrategy.type`                               | DaemonSet strategy type                                                                                                                                                                                                                      | `RollingUpdate`                       |
+| `updateStrategy.rollingUpdate.maxUnavailable`       | Number or percentage of nodes that can be without a ready pod during an update                                                                                                                                                               | `10%`                                 |
+| `terminationGracePeriodSeconds`                     | Seconds the pods need to terminate gracefully                                                                                                                                                                                                | `""`                                  |
+| `priorityClassName`                                 | Name of the priority class of the pods                                                                                                                                                                                                       | `system-node-critical`                |
+| `schedulerName`                                     | Name of the k8s scheduler (other than default)                                                                                                                                                                                               | `""`                                  |
+| `nodeAffinityPreset.type`                           | Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                                                    | `""`                                  |
+| `nodeAffinityPreset.key`                            | Node label key to match. Ignored if `affinity` is set                                                                                                                                                                                        | `""`                                  |
+| `nodeAffinityPreset.values`                         | Node label values to match. Ignored if `affinity` is set                                                                                                                                                                                     | `[]`                                  |
+| `affinity`                                          | Affinity for pod assignment                                                                                                                                                                                                                  | `{}`                                  |
+| `nodeSelector`                                      | Node labels for pod assignment                                                                                                                                                                                                               | `{}`                                  |
+| `tolerations`                                       | Tolerations for pod assignment. By default the pods run on all nodes                                                                                                                                                                         | `[]`                                  |
+| `extraVolumes`                                      | Optionally specify extra list of additional volumes for the pods                                                                                                                                                                             | `[]`                                  |
+| `extraVolumeMounts`                                 | Optionally specify extra list of additional volumeMounts for the container                                                                                                                                                                   | `[]`                                  |
+| `initContainers`                                    | Add additional init containers to the pods                                                                                                                                                                                                   | `[]`                                  |
+| `sidecars`                                          | Add additional sidecar containers to the pods                                                                                                                                                                                                | `[]`                                  |
+
+### Traffic exposure parameters
+
+| Name                                | Description                                                                                        | Value  |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------- | ------ |
+| `networkPolicy.enabled`             | Specifies whether a NetworkPolicy should be created. It has no effect if `hostNetwork` is true     | `true` |
+| `networkPolicy.kubeAPIServerPorts`  | List of possible endpoints to kube-apiserver (limit to your cluster settings to increase security) | `[]`   |
+| `networkPolicy.allowExternalEgress` | Allow the pods to access any range of port and all destinations.                                   | `true` |
+| `networkPolicy.extraIngress`        | Add extra ingress rules to the NetworkPolicy                                                       | `[]`   |
+| `networkPolicy.extraEgress`         | Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                  | `[]`   |
+
+### Other parameters
+
+| Name                                          | Description                                                            | Value   |
+| --------------------------------------------- | ---------------------------------------------------------------------- | ------- |
+| `serviceAccount.create`                       | Enable creation of ServiceAccount                                      | `true`  |
+| `serviceAccount.name`                         | The name of the ServiceAccount to use.                                 | `""`    |
+| `serviceAccount.annotations`                  | Additional custom annotations for the ServiceAccount                   | `{}`    |
+| `serviceAccount.automountServiceAccountToken` | Allows auto mount of ServiceAccountToken on the serviceAccount created | `false` |
+| `rbac.create`                                 | Create the ClusterRole and the ClusterRoleBinding for the marker       | `true`  |
+| `rbac.rules`                                  | Custom rules that are added to the ClusterRole                         | `[]`    |
 
 ## Upgrading
 
-### To 1.0.0
+### To 2.0.0
 
-第一个 release，无升级路径。
+升级会逐批重启 marker，不影响已有的 Pod。以下参数有变化：
+
+| 1.x | 2.0.0 |
+| --- | --- |
+| `image.debug` | 删除，原来没有作用 |
+| `marker.verbosity` | 删除，原来没有作用 |
+| `networkPolicy.allowExternal`、`networkPolicy.ingressNSMatchLabels`、`networkPolicy.ingressNSPodMatchLabels` | 删除，原来没有作用 |
+| `podAffinityPreset`、`podAntiAffinityPreset`、`topologySpreadConstraints` | 删除，每个节点本来就只有一个 Pod |
+| `global.defaultStorageClass`、`global.storageClass` | 删除，chart 不使用存储卷 |
+
+以下默认行为有变化：
+
+- 不再使用主机网络。需要时设置 `hostNetwork=true`。
+- 容器不再使用特权模式，见 [Security context](#security-context)。
+- 更新时，默认同时重启 10% 的节点，原来是一次一个。
+- 容器改名：`ovs-cni-marker` 改为 `marker`，`ovs-cni-plugin` 改为 `install-cni`。
+
+## License
+
+Copyright &copy; 2026 Broadcom. The term "Broadcom" refers to Broadcom Inc. and/or its subsidiaries.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+<http://www.apache.org/licenses/LICENSE-2.0>
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.

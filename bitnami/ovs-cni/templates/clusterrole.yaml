@@ -13,23 +13,21 @@ metadata:
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 rules:
-  # The marker daemon reads nodes (to learn current capacity) and JSON-patches
-  # `node.status.capacity` to advertise OVS bridges as schedulable resources
-  # (`ovs-cni.network.kubevirt.io/<bridge-name>: 1000`).
+  # Read the resources that the node already has
   - apiGroups:
       - ""
     resources:
       - nodes
     verbs:
       - get
-      - list
-      - watch
+  # Add and remove the resources for the bridges
   - apiGroups:
       - ""
     resources:
       - nodes/status
     verbs:
-      - get
       - patch
-      - update
+  {{- if .Values.rbac.rules }}
+  {{- include "common.tplvalues.render" ( dict "value" .Values.rbac.rules "context" $ ) | nindent 2 }}
+  {{- end }}
 {{- end }}

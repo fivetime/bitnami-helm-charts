@@ -2,6 +2,9 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
+{{- $fullname := include "common.names.fullname" . }}
+{{- $namespace := include "common.names.namespace" . }}
+
 ** Please be patient while the chart is being deployed **
 
 {{- if .Values.diagnosticMode.enabled }}
@@ -11,45 +14,39 @@ The chart has been deployed in diagnostic mode. All probes have been disabled an
   command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 4 }}
   args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 4 }}
 
-Get the list of pods by executing:
+Get a shell in one of the pods:
 
-    kubectl get pods --namespace {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
-
-Access the pod you want to debug by executing:
-
-    kubectl exec --namespace {{ .Release.Namespace }} -ti <NAME OF THE POD> -- bash
+    kubectl exec --namespace {{ $namespace }} -ti ds/{{ $fullname }} -- sh
 {{- else }}
 
-Watch the ovs-cni DaemonSet status with:
+Wait until the plugins are installed on all nodes:
 
-    kubectl get daemonset -w --namespace {{ include "common.names.namespace" . }} -l app.kubernetes.io/name={{ include "common.names.name" . }},app.kubernetes.io/instance={{ .Release.Name }}
+    kubectl rollout status --namespace {{ $namespace }} ds/{{ $fullname }}
 
-{{- end }}
-
-IMPORTANT — prerequisites:
-  - Open vSwitch must already be installed and running on every node where ovs-cni
-    pods are scheduled. The marker connects via {{ .Values.ovsSocket.type }}:{{ if eq .Values.ovsSocket.type "tcp" }}{{ .Values.ovsSocket.host }}:{{ .Values.ovsSocket.port }}{{ else }}{{ .Values.ovsSocket.path }}{{ end }}.
-  - Multus-CNI (or another meta-plugin) is required to invoke the `ovs` binary as a
-    secondary network attachment via NetworkAttachmentDefinition. ovs-cni is not
-    intended as a primary cluster CNI.
-
-CNI binaries installed on host:
-  - {{ include "ovs-cni.cniBinDir" . }}/ovs                  {{ if .Values.plugins.ovs           }}(enabled){{ else }}(disabled){{ end }}
-  - {{ include "ovs-cni.cniBinDir" . }}/ovs-mirror-producer  {{ if .Values.plugins.mirrorProducer }}(enabled){{ else }}(disabled){{ end }}
-  - {{ include "ovs-cni.cniBinDir" . }}/ovs-mirror-consumer  {{ if .Values.plugins.mirrorConsumer }}(enabled){{ else }}(disabled){{ end }}
-
+These plugins are in {{ .Values.hostCNIBinDir }} on every node: {{ include "ovs-cni.plugins" . }}
+They need Multus CNI, and Open vSwitch must already run on the node.
 {{- if .Values.marker.enabled }}
 
-Bridge resources (advertised by the marker) are visible per node with:
+List the bridges of every node:
 
-    kubectl get node -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.capacity}{"\n"}{end}' | grep ovs-cni.network.kubevirt.io
+    kubectl get nodes -o json | jq -r '.items[] | .metadata.name as $n | .status.capacity | keys[] | select(startswith("ovs-cni.")) | "\($n) \(.)"'
 
-Reference a bridge from a Pod with a resource request, e.g.:
+Request a bridge in a pod, so that the pod only runs on nodes with that bridge:
 
     resources:
-      requests:
-        ovs-cni.network.kubevirt.io/<bridge-name>: "1"
+      limits:
+        ovs-cni.network.kubevirt.io/<bridge>: "1"
+{{- end }}
+{{- if and .Values.marker.enabled (ne (include "ovs-cni.socketFile" .) "unix:/var/run/openvswitch/db.sock") }}
+
+WARNING: Only the marker uses the parameters ovsSocket.*. Add the address to every NetworkAttachmentDefinition too:
+
+    "socket_file": {{ include "ovs-cni.socketFile" . | quote }}
+{{- end }}
 {{- end }}
 
 {{- include "common.warnings.rollingTag" .Values.image }}
-{{- include "common.warnings.resources" (dict "sections" (list "") "context" $) }}
+{{- include "common.warnings.resources" (dict "sections" (list "" "installCNI") "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" (list .Values.image) "context" $) }}
+{{- include "ovs-cni.validateValues" . }}

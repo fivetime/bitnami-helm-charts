@@ -4,7 +4,7 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{/*
-Return the proper ovs-cni image name
+Return the proper OVS CNI image name
 */}}
 {{- define "ovs-cni.image" -}}
 {{- include "common.images.image" (dict "imageRoot" .Values.image "global" .Values.global) -}}
@@ -14,7 +14,7 @@ Return the proper ovs-cni image name
 Return the proper Docker Image Registry Secret Names
 */}}
 {{- define "ovs-cni.imagePullSecrets" -}}
-{{- include "common.images.pullSecrets" (dict "images" (list .Values.image) "global" .Values.global) -}}
+{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.image) "context" $) -}}
 {{- end -}}
 
 {{/*
@@ -29,61 +29,111 @@ Create the name of the service account to use
 {{- end -}}
 
 {{/*
-Return the CNI binary directory on the host
-Note: Both containerd and CRI-O default to /opt/cni/bin
+Return the names of the plugins to install, separated by spaces
 */}}
-{{- define "ovs-cni.cniBinDir" -}}
-{{- default "/opt/cni/bin" .Values.hostCNIBinDir -}}
+{{- define "ovs-cni.plugins" -}}
+{{- $plugins := list -}}
+{{- if .Values.plugins.ovs -}}{{- $plugins = append $plugins "ovs" -}}{{- end -}}
+{{- if .Values.plugins.mirrorProducer -}}{{- $plugins = append $plugins "ovs-mirror-producer" -}}{{- end -}}
+{{- if .Values.plugins.mirrorConsumer -}}{{- $plugins = append $plugins "ovs-mirror-consumer" -}}{{- end -}}
+{{- join " " $plugins -}}
 {{- end -}}
 
 {{/*
-Render the shell command used by the init container to install ovs-cni binaries
-on the host. Each plugin toggle in `.Values.plugins` decides whether the
-corresponding binary is copied. Always at least one of the three must be true,
-otherwise the init container would be a no-op and the chart would be useless.
+Return the address of the OVS database as the plugins on the host see it
 */}}
-{{- define "ovs-cni.installCommand" -}}
-{{- $dst := printf "%s%s" .Values.CNIMountPath (include "ovs-cni.cniBinDir" .) -}}
-{{- $cmds := list -}}
-{{- if .Values.plugins.ovs -}}
-{{- $cmds = append $cmds (printf "cp /ovs %s/ovs" $dst) -}}
-{{- end -}}
-{{- if .Values.plugins.mirrorProducer -}}
-{{- $cmds = append $cmds (printf "cp /ovs-mirror-producer %s/ovs-mirror-producer" $dst) -}}
-{{- end -}}
-{{- if .Values.plugins.mirrorConsumer -}}
-{{- $cmds = append $cmds (printf "cp /ovs-mirror-consumer %s/ovs-mirror-consumer" $dst) -}}
-{{- end -}}
-{{- if not $cmds -}}
-{{- fail "ovs-cni: at least one of plugins.ovs / plugins.mirrorProducer / plugins.mirrorConsumer must be enabled" -}}
-{{- end -}}
-{{- join " && " $cmds -}}
-{{- end -}}
-
-{{/*
-Render the `-ovs-socket` flag value passed to the marker.
-unix:/path or tcp:host:port (matches cmd/marker/main.go parseOvsSocket)
-*/}}
-{{- define "ovs-cni.markerOvsSocketFlag" -}}
+{{- define "ovs-cni.socketFile" -}}
 {{- if eq .Values.ovsSocket.type "tcp" -}}
-{{- if not .Values.ovsSocket.host -}}
-{{- fail "ovs-cni: ovsSocket.host must be set when ovsSocket.type=tcp" -}}
-{{- end -}}
-tcp:{{ .Values.ovsSocket.host }}:{{ .Values.ovsSocket.port }}
+{{- printf "tcp:%s:%d" .Values.ovsSocket.host (int .Values.ovsSocket.port) -}}
 {{- else -}}
-unix:/host{{ .Values.ovsSocket.path }}
+{{- printf "unix:%s" .Values.ovsSocket.path -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Compile-time validation
+Return the address of the OVS database as the marker sees it
+*/}}
+{{- define "ovs-cni.markerSocket" -}}
+{{- if eq .Values.ovsSocket.type "tcp" -}}
+{{- include "ovs-cni.socketFile" . -}}
+{{- else -}}
+{{- printf "unix:%s%s" .Values.CNIMountPath .Values.ovsSocket.path -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return the command of the probes. The marker updates the file every marker.healthCheckInterval seconds,
+so it may be at most twice as old, but at least 2 minutes
+*/}}
+{{- define "ovs-cni.probeCommand" -}}
+{{- $maxAge := max 2 (div (add (mul 2 (int .Values.marker.healthCheckInterval)) 59) 60) -}}
+command:
+  - /bin/sh
+  - -c
+  - find /tmp/healthy -mmin -{{ $maxAge }} | grep -q .
+{{- end -}}
+
+{{/*
+Compile all warnings into a single message, and call fail.
 */}}
 {{- define "ovs-cni.validateValues" -}}
 {{- $messages := list -}}
-{{- if and (ne .Values.ovsSocket.type "unix") (ne .Values.ovsSocket.type "tcp") -}}
-{{- $messages = append $messages "ovs-cni: ovsSocket.type must be either 'unix' or 'tcp'" -}}
-{{- end -}}
+{{- $messages = append $messages (include "ovs-cni.validateValues.hostCNIBinDir" .) -}}
+{{- $messages = append $messages (include "ovs-cni.validateValues.plugins" .) -}}
+{{- $messages = append $messages (include "ovs-cni.validateValues.marker" .) -}}
+{{- $messages = append $messages (include "ovs-cni.validateValues.ovsSocket" .) -}}
+{{- $messages = without $messages "" -}}
 {{- if $messages -}}
-{{- printf "\n%s" (join "\n" $messages) | fail -}}
+{{- printf "\nVALUES VALIDATION:\n%s" (join "\n" $messages) | fail -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of OVS CNI - Directory of the plugins */}}
+{{- define "ovs-cni.validateValues.hostCNIBinDir" -}}
+{{- if not (regexMatch "^/[^/]" (toString .Values.hostCNIBinDir)) }}
+ovs-cni: hostCNIBinDir
+    An absolute path is required.
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of OVS CNI - Plugins */}}
+{{- define "ovs-cni.validateValues.plugins" -}}
+{{- if not (include "ovs-cni.plugins" .) }}
+ovs-cni: plugins.ovs, plugins.mirrorProducer, plugins.mirrorConsumer
+    At least one of them must be true.
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of OVS CNI - Marker */}}
+{{- define "ovs-cni.validateValues.marker" -}}
+{{- if .Values.marker.enabled -}}
+{{- range $name := list "updateInterval" "reconcileInterval" "healthCheckInterval" -}}
+{{- if lt (int (index $.Values.marker $name)) 1 }}
+ovs-cni: marker.{{ $name }}
+    Must be at least 1.
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of OVS CNI - OVS database */}}
+{{- define "ovs-cni.validateValues.ovsSocket" -}}
+{{- if eq .Values.ovsSocket.type "unix" -}}
+{{- if not (regexMatch "^/[^/:]+/[^:]+$" (toString .Values.ovsSocket.path)) }}
+ovs-cni: ovsSocket.path
+    An absolute path of a file in a directory is required. It must not contain a colon.
+{{- end -}}
+{{- else if eq .Values.ovsSocket.type "tcp" -}}
+{{- if or (not .Values.ovsSocket.host) (contains ":" (toString .Values.ovsSocket.host)) }}
+ovs-cni: ovsSocket.host
+    A host name or an IPv4 address is required if ovsSocket.type is "tcp". The marker does not support IPv6 addresses.
+{{- end -}}
+{{- if and (or (hasPrefix "127." .Values.ovsSocket.host) (eq .Values.ovsSocket.host "localhost")) (not .Values.hostNetwork) }}
+ovs-cni: hostNetwork
+    Must be true if ovsSocket.host is an address of the node itself.
+{{- end -}}
+{{- else }}
+ovs-cni: ovsSocket.type
+    Allowed values: "unix" and "tcp".
 {{- end -}}
 {{- end -}}

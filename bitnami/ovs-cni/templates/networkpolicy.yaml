@@ -4,11 +4,11 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- if .Values.networkPolicy.enabled }}
-kind: NetworkPolicy
 apiVersion: {{ include "common.capabilities.networkPolicy.apiVersion" . }}
+kind: NetworkPolicy
 metadata:
   name: {{ include "common.names.fullname" . }}
-  namespace: {{ template "common.names.namespace" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
   {{- if .Values.commonAnnotations }}
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
@@ -36,12 +36,19 @@ spec:
         {{- range $port := .Values.networkPolicy.kubeAPIServerPorts }}
         - port: {{ $port }}
         {{- end }}
+    {{- if and .Values.marker.enabled (eq .Values.ovsSocket.type "tcp") }}
+    # Allow access to the OVS database
+    - ports:
+        - port: {{ .Values.ovsSocket.port }}
+          protocol: TCP
+    {{- end }}
     {{- if .Values.networkPolicy.extraEgress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraEgress "context" $ ) | nindent 4 }}
     {{- end }}
   {{- end }}
-  ingress:
-    {{- if .Values.networkPolicy.extraIngress }}
-    {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraIngress "context" $ ) | nindent 4 }}
-    {{- end }}
+  {{- if .Values.networkPolicy.extraIngress }}
+  ingress: {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraIngress "context" $ ) | nindent 4 }}
+  {{- else }}
+  ingress: []
+  {{- end }}
 {{- end }}

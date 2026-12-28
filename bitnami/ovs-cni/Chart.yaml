@@ -11,14 +11,12 @@ apiVersion: v2
 appVersion: 0.40.0
 dependencies:
 - name: common
-  repository: oci://registry-1.docker.io/bitnamicharts
+  repository: file://../common
   tags:
   - bitnami-common
   version: 2.x.x
-description: ovs-cni is a Kubernetes CNI plugin that attaches Pod/VM network interfaces
-  to host-side Open vSwitch bridges. It ships a CNI binary (plus traffic-mirror siblings)
-  and a marker DaemonSet that advertises each node's available OVS bridges as schedulable
-  resources.
+description: OVS CNI is a CNI plugin that connects pods to the Open vSwitch bridges of the node. The chart installs
+  the plugin on every node and reports the bridges to the Kubernetes scheduler.
 home: https://github.com/k8snetworkplumbingwg/ovs-cni
 icon: https://upload.wikimedia.org/wikipedia/commons/3/35/Kubernetes_logo.svg
 keywords:
@@ -34,6 +32,6 @@ maintainers:
   url: https://github.com/bitnami/charts
 name: ovs-cni
 sources:
+- https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ovs-cni
 - https://github.com/k8snetworkplumbingwg/ovs-cni
-- https://github.com/bitnami/charts/tree/main/bitnami/ovs-cni
-version: 1.0.1
+version: 2.0.0

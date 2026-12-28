@@ -4,13 +4,10 @@
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
-## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
-##
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
 
 ## @param global.imageRegistry Global Docker image registry
 ## @param global.imagePullSecrets Global Docker registry secret names as an array
-## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
-## @param global.storageClass DEPRECATED: use global.defaultStorageClass instead
 ##
 global:
   imageRegistry: ""
@@ -19,8 +16,12 @@ global:
   ##   - myRegistryKeySecretName
   ##
   imagePullSecrets: []
-  defaultStorageClass: ""
-  storageClass: ""
+  ## Security parameters
+  ##
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    ##
+    allowInsecureImages: false
   ## Compatibility adaptations for Kubernetes platforms
   ##
   compatibility:
@@ -30,12 +31,9 @@ global:
       ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
       ##
       adaptSecurityContext: auto
-## @section Common parameters
-##
 
-## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
-##
-kubeVersion: ""
+## @section Common parameters
+
 ## @param nameOverride String to partially override ovs-cni.fullname template (will maintain the release name)
 ##
 nameOverride: ""
@@ -45,42 +43,43 @@ fullnameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
 ##
 namespaceOverride: ""
-## @param commonAnnotations Common annotations to add to all ovs-cni resources (sub-charts are not considered). Evaluated as a template
+## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
 ##
-commonAnnotations: {}
-## @param commonLabels Common labels to add to all ovs-cni resources (sub-charts are not considered). Evaluated as a template
-##
-commonLabels: {}
-## @param extraDeploy Array of extra objects to deploy with the release (evaluated as a template).
+kubeVersion: ""
+## @param extraDeploy Extra objects to deploy (value evaluated as a template)
 ##
 extraDeploy: []
-## Enable diagnostic mode in the deployment
+## @param commonLabels Add labels to all the deployed resources
+##
+commonLabels: {}
+## @param commonAnnotations Add annotations to all the deployed resources
+##
+commonAnnotations: {}
+## Enable diagnostic mode in the DaemonSet
 ##
 diagnosticMode:
   ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
   ##
   enabled: false
-  ## @param diagnosticMode.command Command to override all containers in the deployment
+  ## @param diagnosticMode.command Command to override all containers in the DaemonSet
   ##
   command:
     - sleep
-  ## @param diagnosticMode.args Args to override all containers in the deployment
+  ## @param diagnosticMode.args Args to override all containers in the DaemonSet
   ##
   args:
     - infinity
-## @section ovs-cni parameters
-##
 
-## ovs-cni image version
+## @section OVS CNI parameters
+
+## OVS CNI image. It contains the three CNI plugins and the marker
 ## ref: https://github.com/k8snetworkplumbingwg/ovs-cni/pkgs/container/ovs-cni-plugin
-## The same image bundles four binaries: `ovs` (main CNI), `ovs-mirror-producer`, `ovs-mirror-consumer` and `marker`.
-## @param image.registry [default: REGISTRY_NAME] ovs-cni image registry
-## @param image.repository [default: REPOSITORY_NAME/ovs-cni-plugin] ovs-cni Image name
-## @skip image.tag ovs-cni Image tag
-## @param image.digest ovs-cni image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
-## @param image.pullPolicy ovs-cni image pull policy
-## @param image.pullSecrets Specify docker-registry secret names as an array
-## @param image.debug Specify if debug logs should be enabled
+## @param image.registry [default: ghcr.io] OVS CNI image registry
+## @param image.repository [default: k8snetworkplumbingwg/ovs-cni-plugin] OVS CNI image repository
+## @skip image.tag OVS CNI image tag
+## @param image.digest OVS CNI image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param image.pullPolicy OVS CNI image pull policy
+## @param image.pullSecrets OVS CNI image pull secrets
 ##
 image:
   registry: ghcr.io
@@ -99,252 +98,84 @@ image:
   ##   - myRegistryKeySecretName
   ##
   pullSecrets: []
-  ## Set to true if you would like to see extra information on logs
-  ##
-  debug: false
-## @param hostCNIBinDir CNI binary dir in the host machine
-## Note: Both containerd and CRI-O use /opt/cni/bin as the default CNI plugin directory
+## @param hostCNIBinDir Directory of the CNI plugins on the host
 ##
 hostCNIBinDir: /opt/cni/bin
-## @param CNIMountPath Path inside the container to mount the host CNI bin dir under
-## The init container copies binaries to `${CNIMountPath}${hostCNIBinDir}`.
+## @param CNIMountPath Path inside the containers under which the directories of the host are mounted
 ##
 CNIMountPath: /host
-## CNI binaries shipped by the ovs-cni-plugin image. Toggle entries off if you do not need
-## traffic mirroring CNI plugins (saves ~15MB per node host filesystem footprint).
-## @param plugins.ovs Install the main `ovs` CNI binary used to attach Pods to OVS bridges
-## @param plugins.mirrorProducer Install the `ovs-mirror-producer` CNI binary (mirror traffic out of an interface)
-## @param plugins.mirrorConsumer Install the `ovs-mirror-consumer` CNI binary (mirror traffic into an interface)
+## CNI plugins to install on the nodes. At least one is required
+## @param plugins.ovs Install `ovs`, which connects pods to OVS bridges
+## @param plugins.mirrorProducer Install `ovs-mirror-producer`, which sends the traffic of a pod to a mirror
+## @param plugins.mirrorConsumer Install `ovs-mirror-consumer`, which lets a pod receive the traffic of a mirror
 ##
 plugins:
   ovs: true
   mirrorProducer: true
   mirrorConsumer: true
-## Marker daemon configuration. The marker watches OVS via the OVSDB socket and publishes
-## each bridge as `ovs-cni.network.kubevirt.io/<bridge>` under `node.status.capacity`,
-## so the K8s scheduler can place Pods on nodes that actually have the required bridge.
+## The marker reports the OVS bridges of each node as resources of the node: ovs-cni.network.kubevirt.io/<bridge>
+## A pod that requests such a resource only runs on nodes with that bridge
 ##
 marker:
-  ## @param marker.enabled Run the marker daemon as the main container. Set to false to only deploy the CNI binaries (rare; you lose bridge scheduling resources).
+  ## @param marker.enabled Run the marker. If false, the pods only install the plugins
   ##
   enabled: true
-  ## @param marker.updateInterval Interval, in seconds, between Node status patches. Default upstream is 60.
+  ## @param marker.updateInterval Shortest time in seconds between two checks of the bridges. The real time is up to 2.2 times as long
   ##
   updateInterval: 60
-  ## @param marker.reconcileInterval Interval, in minutes, between full reconciliations between cached and reported bridges. Default upstream is 10.
+  ## @param marker.reconcileInterval Shortest time in minutes between two comparisons with the resources that the node really has. The real time is up to 2.2 times as long
   ##
   reconcileInterval: 10
-  ## @param marker.healthCheckInterval Interval, in seconds, for the liveness/readiness `find /tmp/healthy -mmin -2` probe and the internal keep-alive touch loop.
+  ## @param marker.healthCheckInterval Seconds between two updates of the health file. The probes fail if the file is older than twice this time, but at least 2 minutes
   ##
   healthCheckInterval: 60
-  ## @param marker.verbosity glog -v level for the marker (`-v` flag). 0 = quiet, 3 = upstream default, 5 = very verbose.
-  ##
-  verbosity: 3
-## OVS database socket location. The marker connects here to enumerate bridges,
-## and the path is also bind-mounted into the container.
+## Connection of the marker to the OVS database
+## The plugins do not use these parameters. If you change them, set `socket_file` in the NetworkAttachmentDefinition too
 ##
 ovsSocket:
-  ## @param ovsSocket.type OVSDB socket type. Allowed values: `unix`, `tcp`. With `unix` the chart bind-mounts `hostPath` into the marker.
+  ## @param ovsSocket.type Type of the connection: `unix` or `tcp`
   ##
   type: unix
-  ## @param ovsSocket.path Path to the OVSDB unix socket on the host (used when `ovsSocket.type=unix`). Mounted into the marker container.
+  ## @param ovsSocket.path Path of the OVS database socket on the host (only for `unix`)
   ##
   path: /var/run/openvswitch/db.sock
-  ## @param ovsSocket.host Hostname/IP for the OVSDB TCP endpoint (used when `ovsSocket.type=tcp`).
+  ## @param ovsSocket.host Host name or IPv4 address of the OVS database (only for `tcp`). With `127.0.0.1` set `hostNetwork` too
   ##
   host: ""
-  ## @param ovsSocket.port TCP port for the OVSDB endpoint (used when `ovsSocket.type=tcp`).
+  ## @param ovsSocket.port Port of the OVS database (only for `tcp`)
   ##
   port: 6640
-## @param command Override default marker container command (useful when using custom images)
+## @param hostNetwork Use the network of the host. The NetworkPolicy has no effect then
+##
+hostNetwork: false
+## @param dnsPolicy DNS policy of the pods (defaults to ClusterFirstWithHostNet if `hostNetwork` is true)
+##
+dnsPolicy: ""
+## @param command Override default marker command (useful when using custom images)
 ##
 command: []
-## @param args Override default marker container args (useful when using custom images)
+## @param args Override default marker args (useful when using custom images)
 ##
 args: []
-## @param updateStrategy.type ovs-cni DaemonSet update strategy
+## @param extraArgs Additional command line arguments for the marker
 ##
-updateStrategy:
-  type: RollingUpdate
-## @param priorityClassName ovs-cni pods' priorityClassName
-##
-priorityClassName: "system-node-critical"
-## @param schedulerName Name of the k8s scheduler (other than default)
-## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
-##
-schedulerName: ""
-## @param topologySpreadConstraints Topology Spread Constraints for pod assignment
-## https://kubernetes.io/docs/concepts/workloads/pods/pod-topology-spread-constraints/
-## The value is evaluated as a template
-##
-topologySpreadConstraints: []
-## @param automountServiceAccountToken Mount Service Account token in pod
-##
-automountServiceAccountToken: true
-## @param hostAliases [array] Add deployment host aliases
-## https://kubernetes.io/docs/concepts/services-networking/add-entries-to-pod-etc-hosts-with-host-aliases/
-##
-hostAliases: []
-## @param extraEnvVars Extra environment variables to add to the marker container
+extraArgs: []
+## @param extraEnvVars Array with extra environment variables to add to the marker
+## e.g:
+## extraEnvVars:
+##   - name: FOO
+##     value: "bar"
 ##
 extraEnvVars: []
-## @param extraEnvVarsCM ConfigMap containing extra env vars
+## @param extraEnvVarsCM Name of existing ConfigMap containing extra env vars for the marker
 ##
 extraEnvVarsCM: ""
-## @param extraEnvVarsSecret Secret containing extra env vars (in case of sensitive data)
+## @param extraEnvVarsSecret Name of existing Secret containing extra env vars for the marker
 ##
 extraEnvVarsSecret: ""
-## @param extraVolumes Array of extra volumes to be added to the deployment (evaluated as template). Requires setting `extraVolumeMounts`
-##
-extraVolumes: []
-## @param extraVolumeMounts Array of extra volume mounts to be added to the container (evaluated as template). Normally used with `extraVolumes`.
-##
-extraVolumeMounts: []
-## @param initContainers Add additional init containers to the pod (evaluated as a template)
-##
-initContainers: []
-## @param sidecars Attach additional containers to the pod (evaluated as a template)
-##
-sidecars: []
-## @param tolerations Tolerations for pod assignment
-## Ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
-## Default tolerates control-plane taints so the DaemonSet covers every node.
-##
-tolerations:
-  - operator: Exists
-    effect: NoSchedule
-  - operator: Exists
-    effect: NoExecute
-## Network Policies
-## Ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
-##
-networkPolicy:
-  ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created
-  ##
-  enabled: true
-  ## @param networkPolicy.kubeAPIServerPorts [array] List of possible endpoints to kube-apiserver (limit to your cluster settings to increase security)
-  ##
-  kubeAPIServerPorts: [443, 6443, 8443]
-  ## @param networkPolicy.allowExternal Don't require server label for connections
-  ## The Policy model to apply. When set to false, only pods with the correct
-  ## server label will have network access to the ports server is listening
-  ## on. When true, server will accept connections from any source
-  ## (with the correct destination port).
-  ##
-  allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
-  ##
-  allowExternalEgress: true
-  ## @param networkPolicy.extraIngress [array] Add extra ingress rules to the NetworkPolicy
-  ##
-  extraIngress: []
-  ## @param networkPolicy.extraEgress [array] Add extra egress rules to the NetworkPolicy
-  ##
-  extraEgress: []
-  ## @param networkPolicy.ingressNSMatchLabels [object] Labels to match to allow traffic from other namespaces
-  ## @param networkPolicy.ingressNSPodMatchLabels [object] Pod labels to match to allow traffic from other namespaces
-  ##
-  ingressNSMatchLabels: {}
-  ingressNSPodMatchLabels: {}
-## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
-## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity
-##
-podAffinityPreset: ""
-## @param podAntiAffinityPreset Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
-## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity
-##
-podAntiAffinityPreset: soft
-## Node affinity preset
-## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity
-## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
-## @param nodeAffinityPreset.key Node label key to match Ignored if `affinity` is set.
-## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set.
-##
-nodeAffinityPreset:
-  type: ""
-  ## E.g.
-  ## key: "kubernetes.io/e2e-az-name"
-  ##
-  key: ""
-  ## E.g.
-  ## values:
-  ##   - e2e-az1
-  ##   - e2e-az2
-  ##
-  values: []
-## @param affinity Affinity for pod assignment
-## Ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
-## Note: podAffinityPreset, podAntiAffinityPreset, and nodeAffinityPreset will be ignored when it's set
-##
-affinity: {}
-## @param nodeSelector Node labels for pod assignment. Evaluated as a template.
-## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
-## Defaults to Linux only; Open vSwitch requires the host kernel module which is Linux-specific.
-##
-nodeSelector:
-  kubernetes.io/os: linux
-## ovs-cni container's resource requests and limits
-## ref: http://kubernetes.io/docs/concepts/configuration/manage-compute-resources-container/
-## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).
-## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
-##
-resourcesPreset: "nano"
-## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
-## Example:
-## resources:
-##   requests:
-##     cpu: 10m
-##     memory: 10Mi
-##   limits:
-##     cpu: 100m
-##     memory: 50Mi
-##
-resources: {}
-## Configure Pods Security Context
-## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
-## @param podSecurityContext.enabled Enable ovs-cni pods' Security Context
-## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
-## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
-## @param podSecurityContext.supplementalGroups Set filesystem extra groups
-## @param podSecurityContext.fsGroup ovs-cni pods' group ID
-##
-podSecurityContext:
-  enabled: true
-  fsGroupChangePolicy: Always
-  sysctls: []
-  supplementalGroups: []
-  fsGroup: 0
-## Configure Container Security Context (only main container)
-## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
-## ovs-cni needs privileged: true because it manipulates host network namespaces
-## (creates/destroys veth pairs and adds them to OVS bridges via `ovs-vsctl`).
-## @param containerSecurityContext.enabled Enable ovs-cni containers' Security Context
-## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
-## @param containerSecurityContext.runAsUser ovs-cni containers' Security Context
-## @param containerSecurityContext.runAsGroup ovs-cni containers' Security Context
-## @param containerSecurityContext.runAsNonRoot Set ovs-cni container's Security Context runAsNonRoot
-## @param containerSecurityContext.privileged Set ovs-cni container's Security Context privileged
-## @param containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
-## @param containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
-## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
-## @param containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
-##
-containerSecurityContext:
-  enabled: true
-  seLinuxOptions: {}
-  runAsUser: 0
-  runAsGroup: 0
-  runAsNonRoot: false
-  privileged: true
-  allowPrivilegeEscalation: true
-  readOnlyRootFilesystem: true
-  capabilities:
-    drop: ["ALL"]
-  seccompProfile:
-    type: "RuntimeDefault"
-## Configure extra options for startup probe
-## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-probes/#configure-probes
-## @param startupProbe.enabled Enable startupProbe
+## Configure extra options for the marker's startup probe
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
+## @param startupProbe.enabled Enable startupProbe on the marker
 ## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
 ## @param startupProbe.periodSeconds Period seconds for startupProbe
 ## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
@@ -353,14 +184,15 @@ containerSecurityContext:
 ##
 startupProbe:
   enabled: false
-  initialDelaySeconds: 10
-  periodSeconds: 10
+  initialDelaySeconds: 5
+  periodSeconds: 5
   timeoutSeconds: 5
-  failureThreshold: 5
+  failureThreshold: 30
   successThreshold: 1
-## Configure extra options for liveness probe
-## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-probes/#configure-probes
-## @param livenessProbe.enabled Enable livenessProbe (uses upstream `find /tmp/healthy -mmin -2` check)
+## Configure extra options for the marker's liveness probe
+## It restarts the marker if OVS does not appear, so that a new runtime directory of OVS gets mounted
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
+## @param livenessProbe.enabled Enable livenessProbe on the marker
 ## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
 ## @param livenessProbe.periodSeconds Period seconds for livenessProbe
 ## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
@@ -370,13 +202,14 @@ startupProbe:
 livenessProbe:
   enabled: true
   initialDelaySeconds: 60
-  periodSeconds: 60
+  periodSeconds: 30
   timeoutSeconds: 5
   failureThreshold: 5
   successThreshold: 1
-## Configure extra options for readiness probe
-## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-probes/#configure-probes
-## @param readinessProbe.enabled Enable readinessProbe
+## Configure extra options for the marker's readiness probe
+## The marker is ready as soon as it has found the OVS database
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
+## @param readinessProbe.enabled Enable readinessProbe on the marker
 ## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
 ## @param readinessProbe.periodSeconds Period seconds for readinessProbe
 ## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
@@ -385,55 +218,223 @@ livenessProbe:
 ##
 readinessProbe:
   enabled: true
-  initialDelaySeconds: 60
-  periodSeconds: 60
+  initialDelaySeconds: 3
+  periodSeconds: 10
   timeoutSeconds: 5
-  failureThreshold: 5
+  failureThreshold: 3
   successThreshold: 1
-## @param customStartupProbe Override default startup probe
+## @param customStartupProbe Custom startupProbe that overrides the default one
 ##
 customStartupProbe: {}
-## @param customLivenessProbe Override default liveness probe
+## @param customLivenessProbe Custom livenessProbe that overrides the default one
 ##
 customLivenessProbe: {}
-## @param customReadinessProbe Override default readiness probe
+## @param customReadinessProbe Custom readinessProbe that overrides the default one
 ##
 customReadinessProbe: {}
-## @param lifecycleHooks LifecycleHook to set additional configuration at startup Evaluated as a template
+## Resource requests and limits
+## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).
+## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+##
+resourcesPreset: "nano"
+## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+## Example:
+## resources:
+##   requests:
+##     cpu: 10m
+##     memory: 16Mi
+##   limits:
+##     cpu: 100m
+##     memory: 64Mi
+##
+resources: {}
+## Init container that copies the plugins to the host
+##
+installCNI:
+  ## @param installCNI.resourcesPreset Set init container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if installCNI.resources is set (installCNI.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "nano"
+  ## @param installCNI.resources Set init container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ##
+  resources: {}
+## Configure Pods Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+## @param podSecurityContext.enabled Enable the security context of the pods
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
+## @param podSecurityContext.fsGroup Set fsGroup of the pods
+##
+podSecurityContext:
+  enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
+  fsGroup: 0
+## Configure Container Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+## The init container writes to a directory of root, and the marker connects to a socket of root. Neither needs more privileges
+## @param containerSecurityContext.enabled Enable the security context of all containers
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the containers
+## @param containerSecurityContext.runAsUser Set runAsUser in the containers' security context
+## @param containerSecurityContext.runAsGroup Set runAsGroup in the containers' security context
+## @param containerSecurityContext.runAsNonRoot Set runAsNonRoot in the containers' security context
+## @param containerSecurityContext.privileged Set privileged in the containers' security context
+## @param containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation in the containers' security context
+## @param containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem in the containers' security context
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
+## @param containerSecurityContext.seccompProfile.type Set the seccomp profile of the containers
+##
+containerSecurityContext:
+  enabled: true
+  seLinuxOptions: {}
+  runAsUser: 0
+  runAsGroup: 0
+  runAsNonRoot: false
+  privileged: false
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: "RuntimeDefault"
+## @param lifecycleHooks Lifecycle hooks for the container to automate configuration before or after startup
 ##
 lifecycleHooks: {}
-## @param podAnnotations Pod annotations
-## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+## @param automountServiceAccountToken Mount Service Account token in pod. The marker needs it
 ##
-podAnnotations: {}
-## @param podLabels Add additional labels to the pod (evaluated as a template)
+automountServiceAccountToken: true
+## @param hostAliases Host aliases for the pods
+## https://kubernetes.io/docs/tasks/network/customize-hosts-file-for-pods/
+##
+hostAliases: []
+## @param podLabels Extra labels for the pods
 ## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
 ##
 podLabels: {}
-## @section Other Parameters
+## @param podAnnotations Annotations for the pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
 ##
-
-## RBAC configuration
+podAnnotations: {}
+## Update strategy of the DaemonSet
+## ref: https://kubernetes.io/docs/tasks/manage-daemon/update-daemon-set/
+## @param updateStrategy.type DaemonSet strategy type
+## @param updateStrategy.rollingUpdate.maxUnavailable Number or percentage of nodes that can be without a ready pod during an update
 ##
-rbac:
-  ## @param rbac.create Specifies whether RBAC resources (ClusterRole + ClusterRoleBinding for the marker) should be created
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 10%
+## @param terminationGracePeriodSeconds Seconds the pods need to terminate gracefully
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination
+##
+terminationGracePeriodSeconds: ""
+## @param priorityClassName Name of the priority class of the pods
+##
+priorityClassName: "system-node-critical"
+## @param schedulerName Name of the k8s scheduler (other than default)
+## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
+##
+schedulerName: ""
+## Node affinity preset
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity
+##
+nodeAffinityPreset:
+  ## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
   ##
-  create: true
-## Service account for ovs-cni to use.
+  type: ""
+  ## @param nodeAffinityPreset.key Node label key to match. Ignored if `affinity` is set
+  ##
+  key: ""
+  ## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set
+  ## E.g.
+  ## values:
+  ##   - e2e-az1
+  ##   - e2e-az2
+  ##
+  values: []
+## @param affinity Affinity for pod assignment
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity
+## NOTE: `nodeAffinityPreset` will be ignored when it's set
+##
+affinity: {}
+## @param nodeSelector [object] Node labels for pod assignment
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+##
+nodeSelector:
+  kubernetes.io/os: linux
+## @param tolerations [array] Tolerations for pod assignment. By default the pods run on all nodes
+## Ref: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+##
+tolerations:
+  - operator: Exists
+    effect: NoSchedule
+  - operator: Exists
+    effect: NoExecute
+## @param extraVolumes Optionally specify extra list of additional volumes for the pods
+##
+extraVolumes: []
+## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the container
+##
+extraVolumeMounts: []
+## @param initContainers Add additional init containers to the pods
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+##
+initContainers: []
+## @param sidecars Add additional sidecar containers to the pods
+##
+sidecars: []
+
+## @section Traffic exposure parameters
+
+## Network Policies. The pods have no ports, so all ingress traffic is denied
+## Ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created. It has no effect if `hostNetwork` is true
+  ##
+  enabled: true
+  ## @param networkPolicy.kubeAPIServerPorts [array] List of possible endpoints to kube-apiserver (limit to your cluster settings to increase security)
+  ##
+  kubeAPIServerPorts: [443, 6443, 8443]
+  ## @param networkPolicy.allowExternalEgress Allow the pods to access any range of port and all destinations.
+  ##
+  allowExternalEgress: true
+  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+  ##
+  extraIngress: []
+  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)
+  ##
+  extraEgress: []
+
+## @section Other parameters
+
+## Service account for the pods to use
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
 ##
 serviceAccount:
-  ## @param serviceAccount.create Enable creation of ServiceAccount for ovs-cni pod
+  ## @param serviceAccount.create Enable creation of ServiceAccount
   ##
   create: true
   ## @param serviceAccount.name The name of the ServiceAccount to use.
   ## If not set and create is true, a name is generated using the common.names.fullname template
   ##
   name: ""
-  ## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
-  ## The marker needs to call the K8s API (PATCH Node status), so this defaults to true.
-  ##
-  automountServiceAccountToken: true
   ## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
   ##
   annotations: {}
+  ## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
+  ##
+  automountServiceAccountToken: false
+## RBAC configuration
+##
+rbac:
+  ## @param rbac.create Create the ClusterRole and the ClusterRoleBinding for the marker
+  ##
+  create: true
+  ## @param rbac.rules Custom rules that are added to the ClusterRole
+  ## ref: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+  ##
+  rules: []

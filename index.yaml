@@ -9764,6 +9764,47 @@ entries:
       licenses: Apache-2.0
       tanzuCategory: clusterUtility
     apiVersion: v2
+    appVersion: main
+    created: "2026-12-28T13:41:02.256104738Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Userspace CNI is a CNI plugin that connects DPDK workloads to VPP
+      or OVS-DPDK on the node with memif and vhost-user interfaces. The chart installs
+      the plugin on every node.
+    digest: 8aa479af4d4e5ad4879f2fe7916a6f4a1008b4728c62c97155f5e555e73e6929
+    home: https://github.com/fivetime/userspace-cni
+    icon: https://upload.wikimedia.org/wikipedia/commons/3/35/Kubernetes_logo.svg
+    keywords:
+    - userspace-cni
+    - ovs-dpdk
+    - vpp
+    - dpdk
+    - memif
+    - vhostuser
+    - cni
+    - kubernetes
+    - networking
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: userspace-cni
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/userspace-cni
+    - https://github.com/fivetime/userspace-cni
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/userspace-cni-2.0.0/userspace-cni-2.0.0.tgz
+    version: 2.0.0
+  - annotations:
+      images: |
+        - name: userspace-cni
+          image: ghcr.io/fivetime/userspace-cni:main
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
     appVersion: 1.0.0
     created: "2026-06-18T15:27:00.60382509Z"
     dependencies:
@@ -10475,4 +10516,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-28T10:31:09.063586542Z"
+generated: "2026-12-28T13:41:02.256290516Z"

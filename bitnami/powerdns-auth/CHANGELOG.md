@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1 (2026-12-28)
+
+* [bitnami/powerdns-auth] Add `service.labels`
+* [bitnami/powerdns-auth] Document how to upgrade from 0.0.5 without losing queries
+
 ## 2.0.0 (2026-12-28)
 
 All parameters of PowerDNS and the database have new names. See "Upgrading" in the README.

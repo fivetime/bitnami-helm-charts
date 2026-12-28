@@ -533,6 +533,7 @@ ServiceMonitor 需要 Prometheus Operator，它会自动使用 Secret 里的用�
 | `service.extraPorts`                    | Extra ports to expose (normally used with the `sidecar` value)                                                                   | `[]`                     |
 | `service.sessionAffinity`               | Session Affinity for Kubernetes service, can be "None" or "ClientIP"                                                             | `None`                   |
 | `service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                      | `{}`                     |
+| `service.labels`                        | Extra labels for the Service, for example for the address pools of Cilium or MetalLB                                             | `{}`                     |
 | `service.annotations`                   | Service annotations                                                                                                              | `{}`                     |
 | `service.externalTrafficPolicy`         | Local keeps the addresses of the clients, which zone transfers, DNS updates and answers by location need                         | `Local`                  |
 | `ingress.enabled`                       | Set to true to enable ingress record generation                                                                                  | `false`                  |
@@ -591,6 +592,21 @@ ServiceMonitor 需要 Prometheus Operator，它会自动使用 Secret 里的用�
 ### To 2.0.0
 
 所有参数都改了名，要重新写 values。Service 名和 Pod 标签不变，数据库可以继续使用，所以能直接升级。升级前请备份数据库。
+
+从 0.0.5 升级时，分两步：
+
+1. 用新的 values 升级，加上 `--server-side=true`（Helm 4），并临时关闭网络策略：
+
+   ```console
+   helm upgrade dns oci://REGISTRY_NAME/REPOSITORY_NAME/powerdns-auth --server-side=true --reset-values -f values.yaml --set networkPolicy.enabled=false
+   ```
+
+2. 所有 Pod 更新完以后，去掉 `networkPolicy.enabled=false`，再升级一次。
+
+原因：
+
+- **网络策略**：容器端口从 53 改成 5353。新的策略只放行 5353，会挡住还没更新的 Pod，DNS 会中断几十秒。
+- **`--server-side=true`**：UDP 和 TCP 的端口号相同，默认的合并方式会丢掉端口 `dns-tcp`，TCP 查询就会失败。用 Flux 时，这一次在 HelmRelease 里设置 `upgrade.force: true` 和 `upgrade.serverSideApply: disabled`，升级后去掉。
 
 | 旧参数 | 新参数 |
 | --- | --- |

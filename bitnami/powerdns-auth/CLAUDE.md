@@ -21,6 +21,7 @@
 - **`checksum/secret` 按参数计算**，不按 Secret 模板计算：模板里有随机值，每次渲染都不同。
 - **ServiceMonitor 必须有用户名**：PowerDNS 不检查它，但 Secret 里没有这个键时，Prometheus Operator 会拒绝整个 ServiceMonitor。
 - **Deployment 的选择器标签**：改了就不能直接升级。
+- **容器端口 5353**：改了以后，新的网络策略会在滚动更新时挡住旧 Pod。
 
 ## 检查
 

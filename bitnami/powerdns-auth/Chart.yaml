@@ -36,4 +36,4 @@ name: powerdns-auth
 sources:
 - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/powerdns-auth
 - https://github.com/PowerDNS/pdns
-version: 2.0.0
+version: 2.0.1

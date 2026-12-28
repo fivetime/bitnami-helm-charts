@@ -1,0 +1,132 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.dbInit.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-scripts" (include "common.names.fullname" .) }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: db-init
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+data:
+  db-init.sh: |-
+    #!/bin/bash
+    # Create the user, the database and the tables, and write the TSIG keys
+    set -euo pipefail
+
+    # Run a command until it works
+    wait_for() {
+        local error
+        until error="$("$@" 2>&1 >/dev/null)"; do
+            if (( SECONDS > DATABASE_TIMEOUT )); then
+                echo "No connection to the database after ${DATABASE_TIMEOUT} seconds: ${error}" >&2
+                exit 1
+            fi
+            echo "Waiting for the database: ${error}"
+            sleep 5
+        done
+    }
+
+    {{- if eq .Values.database.type "postgresql" }}
+    export PGHOST="$DATABASE_HOST" PGPORT="$DATABASE_PORT" PGCONNECT_TIMEOUT=5
+    client=(psql --no-psqlrc --quiet --set=ON_ERROR_STOP=1)
+
+    {{- if .Values.dbInit.createDatabase }}
+    export PGUSER="$DATABASE_ADMIN_USER" PGPASSWORD="$DATABASE_ADMIN_PASSWORD" PGDATABASE=postgres
+    wait_for "${client[@]}" --command='SELECT 1'
+    "${client[@]}" <<'EOF'
+    \getenv user DATABASE_USER
+    \getenv password DATABASE_PASSWORD
+    \getenv database DATABASE_NAME
+    SELECT format('CREATE ROLE %I LOGIN', :'user')
+        WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'user') \gexec
+    ALTER ROLE :"user" WITH LOGIN PASSWORD :'password';
+    SELECT format('CREATE DATABASE %I OWNER %I', :'database', :'user')
+        WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'database') \gexec
+    EOF
+    # Tables that another user created could not be changed later
+    PGDATABASE="$DATABASE_NAME" "${client[@]}" <<'EOF'
+    \getenv user DATABASE_USER
+    GRANT ALL ON SCHEMA public TO :"user";
+    SELECT format('ALTER TABLE public.%I OWNER TO %I', tablename, :'user') FROM pg_tables
+        WHERE schemaname = 'public' AND tableowner <> :'user' AND tablename IN
+        ('domains', 'records', 'supermasters', 'comments', 'domainmetadata', 'cryptokeys', 'tsigkeys') \gexec
+    EOF
+    {{- end }}
+
+    export PGUSER="$DATABASE_USER" PGPASSWORD="$DATABASE_PASSWORD" PGDATABASE="$DATABASE_NAME"
+    wait_for "${client[@]}" --command='SELECT 1'
+    # Create the tables and indexes that do not exist yet
+    {
+        echo "SET client_min_messages = warning;"
+        sed -E 's/^CREATE (TABLE|INDEX|UNIQUE INDEX) /&IF NOT EXISTS /' /schema/schema.pgsql.sql
+    } | "${client[@]}" --single-transaction
+
+    write_tsig_key() {
+        KEY_NAME="$1" KEY_ALGORITHM="$2" KEY_SECRET="$3" "${client[@]}" --single-transaction <<'EOF'
+    \getenv name KEY_NAME
+    \getenv algorithm KEY_ALGORITHM
+    \getenv secret KEY_SECRET
+    DELETE FROM tsigkeys WHERE name = :'name';
+    INSERT INTO tsigkeys (name, algorithm, secret) VALUES (:'name', :'algorithm', :'secret');
+    EOF
+    }
+    {{- else }}
+    client=(mysql --host="$DATABASE_HOST" --port="$DATABASE_PORT" --connect-timeout=5)
+    # Quote a string, and the name of a database
+    string() { local s="${1//\\/\\\\}"; printf "'%s'" "${s//"'"/"''"}"; }
+    name() { printf '`%s`' "${1//'`'/'``'}"; }
+
+    {{- if .Values.dbInit.createDatabase }}
+    export MYSQL_PWD="$DATABASE_ADMIN_PASSWORD"
+    admin=("${client[@]}" --user="$DATABASE_ADMIN_USER")
+    wait_for "${admin[@]}" --execute='SELECT 1'
+    user="$(string "$DATABASE_USER")@'%'"
+    password="$(string "$DATABASE_PASSWORD")"
+    database="$(name "$DATABASE_NAME")"
+    "${admin[@]}" <<EOF
+    CREATE DATABASE IF NOT EXISTS ${database} CHARACTER SET latin1;
+    CREATE USER IF NOT EXISTS ${user} IDENTIFIED BY ${password};
+    ALTER USER ${user} IDENTIFIED BY ${password};
+    GRANT ALL PRIVILEGES ON ${database}.* TO ${user};
+    EOF
+    {{- end }}
+
+    export MYSQL_PWD="$DATABASE_PASSWORD"
+    client+=(--user="$DATABASE_USER" --database="$DATABASE_NAME")
+    wait_for "${client[@]}" --execute='SELECT 1'
+    # The last statement of the schema creates this index
+    complete() {
+        [[ "$("${client[@]}" --skip-column-names --execute="SELECT COUNT(*) FROM information_schema.statistics
+            WHERE table_schema = DATABASE() AND index_name = 'namealgoindex'")" != 0 ]]
+    }
+    if ! complete; then
+        # MySQL cannot skip existing indexes, so continue after errors and check the result
+        sed 's/^CREATE TABLE /&IF NOT EXISTS /' /schema/schema.mysql.sql | "${client[@]}" --force || true
+        complete
+    fi
+
+    write_tsig_key() {
+        "${client[@]}" <<EOF
+    START TRANSACTION;
+    DELETE FROM tsigkeys WHERE name = $(string "$1");
+    INSERT INTO tsigkeys (name, algorithm, secret) VALUES ($(string "$1"), $(string "$2"), $(string "$3"));
+    COMMIT;
+    EOF
+    }
+    {{- end }}
+
+    while read -r name algorithm secret; do
+        if [[ -n $name ]]; then
+            echo "Writing the TSIG key ${name}"
+            write_tsig_key "$name" "$algorithm" "$secret"
+        fi
+    done <<<"${TSIG_KEYS:-}"
+    echo "The database is ready"
+{{- end }}

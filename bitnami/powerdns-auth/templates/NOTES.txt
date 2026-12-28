@@ -2,73 +2,62 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
+{{- $fullname := include "common.names.fullname" . }}
+{{- $namespace := include "common.names.namespace" . }}
+
 ** Please be patient while the chart is being deployed **
 
 {{- if .Values.diagnosticMode.enabled }}
+
 The chart has been deployed in diagnostic mode. All probes have been disabled and the command has been overwritten with:
 
   command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 4 }}
   args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 4 }}
 
-Get the list of pods by executing:
+Get a shell in the pod:
 
-  kubectl get pods --namespace {{ include "common.names.namespace" . }} -l app.kubernetes.io/instance={{ .Release.Name }}
+    kubectl exec --namespace {{ $namespace }} -ti deploy/{{ $fullname }} -- bash
 
-Access the pod you want to debug by executing
+Then start PowerDNS with:
 
-  kubectl exec --namespace {{ include "common.names.namespace" . }} -ti <NAME OF THE POD> -- bash
-
+    pdns_server
 {{- else }}
 
-PowerDNS Authoritative Server can be accessed through the following DNS endpoints:
+PowerDNS is available inside the cluster at {{ $fullname }}.{{ $namespace }}.svc.{{ .Values.clusterDomain }}, on port {{ .Values.service.ports.dns }} (UDP and TCP).
+{{- if eq .Values.service.type "NodePort" }}
 
-  DNS (UDP): {{ include "common.names.fullname" . }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.dns }}
-  DNS (TCP): {{ include "common.names.fullname" . }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.dnsTcp }}
+From outside the cluster, use the address of a node and this port:
 
+    kubectl get service --namespace {{ $namespace }} {{ $fullname }}
+{{- else if eq .Values.service.type "LoadBalancer" }}
+
+From outside the cluster, use this address. It may take a few minutes until it is available:
+
+    kubectl get service --namespace {{ $namespace }} {{ $fullname }} --output jsonpath='{.status.loadBalancer.ingress[0]}'
+{{- end }}
+
+Create a zone:
+
+    kubectl exec --namespace {{ $namespace }} deploy/{{ $fullname }} -- pdnsutil zone create example.com ns1.example.com
+{{- if .Values.dbInit.enabled }}
+
+If the pods do not start, check the job that prepares the database:
+
+    kubectl logs --namespace {{ $namespace }} --selector app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=db-init
+{{- end }}
 {{- if .Values.webserver.enabled }}
 
-The API/Webserver is available at:
+The API is at http://{{ $fullname }}-webserver.{{ $namespace }}.svc.{{ .Values.clusterDomain }}:{{ .Values.webserver.service.ports.http }}/api/v1. Get its key:
 
-  API: http://{{ include "common.names.fullname" . }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.api }}/api/v1
+    kubectl get secret --namespace {{ $namespace }} {{ include "powerdns-auth.secretName" . }} --output jsonpath='{.data.webserver-api-key}' | base64 -d
 
-To get the API key, run:
-
-  kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "powerdns-auth.configSecretName" . }} -o jsonpath="{.data.pdns\.conf}" | base64 -d | grep api-key
-
-{{- if .Values.ingress.enabled }}
-
-The API is also accessible via Ingress:
-
-  URL: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.hostname }}{{ .Values.ingress.path }}
-
+The web page and the metrics at /metrics need the password in webserver-password instead, with any user name.
 {{- end }}
-{{- end }}
-
-{{- if eq .Values.service.type "LoadBalancer" }}
-
-  NOTE: It may take a few minutes for the LoadBalancer IP to be available.
-        Watch the status with: 'kubectl get svc --namespace {{ include "common.names.namespace" . }} -w {{ include "common.names.fullname" . }}'
-
-{{- end }}
-
-To verify the installation:
-
-  # Test DNS query
-  dig @$(kubectl get svc --namespace {{ include "common.names.namespace" . }} {{ include "common.names.fullname" . }} -o jsonpath='{.spec.clusterIP}') version.bind TXT CH
-
-{{- if and .Values.dbInit.enabled .Values.dbSync.enabled }}
-
-Database jobs are configured to run on install/upgrade:
-  - db-init: Creates database and user
-  - db-sync: Initializes schema if not present
-
-To check job status:
-
-  kubectl get jobs --namespace {{ include "common.names.namespace" . }} -l app.kubernetes.io/instance={{ .Release.Name }}
-
-{{- end }}
-
 {{- end }}
 
 {{- include "common.warnings.rollingTag" .Values.image }}
+{{- include "common.warnings.resources" (dict "sections" (list "" "dbInit") "context" $) }}
+{{- $images := list .Values.image .Values.databaseClient.postgresql.image .Values.databaseClient.mysql.image }}
+{{- include "common.warnings.modifiedImages" (dict "images" $images "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" $images "context" $) }}
 {{- include "powerdns-auth.validateValues" . }}

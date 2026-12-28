@@ -1,964 +1,623 @@
-# PowerDNS Authoritative Server
+<!--- app-name: PowerDNS Auth -->
 
-[PowerDNS Authoritative Server](https://www.powerdns.com/) 是一个高性能的权威 DNS 服务器，支持多种数据库后端，可配置为主服务器或从服务器。
+# PowerDNS Authoritative Server packaged by Broadcom
+
+PowerDNS Authoritative Server 是权威 DNS 服务器。它回答你自己管理的域名，把数据存放在 PostgreSQL 或 MySQL 里，提供 API，并支持 DNSSEC、区域传送和按地理位置回答。
+
+[Overview of PowerDNS Authoritative Server](https://doc.powerdns.com/authoritative/)
 
 ## TL;DR
 
-```bash
-helm repo add powerdns https://charts.example.com/powerdns
-helm install my-pdns-auth powerdns/powerdns-auth \
-  --set database.postgresql.host=postgresql.default.svc.cluster.local \
-  --set database.postgresql.password=your-password
+```console
+helm install dns oci://REGISTRY_NAME/REPOSITORY_NAME/powerdns-auth \
+  --set externalDatabase.host=postgresql \
+  --set externalDatabase.password=PASSWORD
 ```
 
-## 简介
+> 注意：把 `REGISTRY_NAME` 和 `REPOSITORY_NAME` 换成 chart 所在仓库的地址和名字。
 
-此 Chart 使用 [Helm](https://helm.sh) 包管理器在 [Kubernetes](https://kubernetes.io) 集群上部署 PowerDNS Authoritative Server。
+## Introduction
 
-## 先决条件
+这个 chart 部署 PowerDNS Authoritative Server，使用 PowerDNS 官方镜像。它不包含数据库，也不替客户端查询互联网上的域名；后者请使用 PowerDNS Recursor。
 
-- Kubernetes 1.25+
+所有副本读取同一个数据库，地位相同，不需要在它们之间传送区域。
+
+## Prerequisites
+
+- Kubernetes 1.23+；`LoadBalancer` 同时使用 UDP 和 TCP 端口时需要 1.26+
 - Helm 3.8.0+
-- 外部 PostgreSQL 或 MySQL 数据库
+- PostgreSQL、MySQL 或 MariaDB
 
-## 安装 Chart
+## Installing the Chart
 
-安装名为 `my-pdns-auth` 的 release：
+1. 把数据库密码放进 Secret：
 
-```bash
-helm install my-pdns-auth powerdns/powerdns-auth \
-  --set database.postgresql.host=postgresql.default.svc.cluster.local \
-  --set database.postgresql.password=your-password
+   ```console
+   kubectl create secret generic dns-database --from-literal=password=PASSWORD
+   ```
+
+2. 写 `values.yaml`。数据库和用户要先建好：
+
+   ```yaml
+   externalDatabase:
+     host: postgresql
+     user: pdns
+     database: pdns
+     existingSecret: dns-database
+   ```
+
+3. 安装。需要的表会自动创建：
+
+   ```console
+   helm install dns oci://REGISTRY_NAME/REPOSITORY_NAME/powerdns-auth --values values.yaml
+   ```
+
+4. 创建一个域名并测试：
+
+   ```console
+   kubectl exec deploy/dns-powerdns-auth -- pdnsutil zone create example.com ns1.example.com
+   dig @dns-powerdns-auth example.com SOA
+   ```
+
+   `dig` 要在集群里的 Pod 中运行。新域名最多要 60 秒才能在所有副本上查到，见“Caches”。
+
+## Uninstalling the Chart
+
+```console
+helm uninstall dns
 ```
 
-该命令使用默认配置部署 PowerDNS Auth。[参数](#参数) 部分列出了安装期间可以配置的参数。
+数据库里的数据会保留。
 
-> **提示**: 使用 `helm list` 列出所有 release
+## Configuration and installation details
 
-## 卸载 Chart
+### Resource requests and limits
 
-卸载 `my-pdns-auth` release：
+生产环境请设置 `resources`。没有流量时每个副本约占 50 MB 内存，之后随缓存增长。
 
-```bash
-helm uninstall my-pdns-auth
-```
+### Database
 
-该命令删除与 Chart 关联的所有 Kubernetes 组件并删除 release。
+每次安装和升级时，任务 `<fullname>-db-init` 会创建缺少的表和索引，已有的数据不变。表结构来自镜像自带的官方文件。
 
-## 架构
-
-### 推荐架构：对等多副本 + 共享数据库
-
-```
-                    ┌─────────────────┐
-                    │  LoadBalancer   │
-                    │    或 VIP       │
-                    └────────┬────────┘
-                             │
-              ┌──────────────┼──────────────┐
-              │              │              │
-              ▼              ▼              ▼
-        ┌──────────┐   ┌──────────┐   ┌──────────┐
-        │ PowerDNS │   │ PowerDNS │   │ PowerDNS │
-        │  Pod 1   │   │  Pod 2   │   │  Pod 3   │
-        │ (读写)   │   │ (读写)   │   │ (读写)   │
-        └────┬─────┘   └────┬─────┘   └────┬─────┘
-             │              │              │
-             └──────────────┼──────────────┘
-                            │
-                            ▼
-                   ┌─────────────────┐
-                   │   PostgreSQL    │
-                   │   或 MySQL      │
-                   │   (共享数据库)  │
-                   └─────────────────┘
-```
-
-**特点**:
-- 所有 Pod 对等，共享同一数据库
-- Kubernetes Service 提供负载均衡
-- 水平扩展只需增加 replicas
-- 适用于纯 Kubernetes 环境
-
-### 可选架构：Primary/Secondary 区域传输
-
-```
-     ┌──────────────────┐              ┌──────────────────┐
-     │   Primary 集群   │              │  Secondary 集群  │
-     │   (数据库 A)     │              │   (数据库 B)     │
-     │                  │   NOTIFY     │                  │
-     │  PowerDNS Auth   │─────────────►│  PowerDNS Auth   │
-     │  primary=yes     │   AXFR/IXFR  │  secondary=yes   │
-     └──────────────────┘              └──────────────────┘
-```
-
-**适用场景**:
-- 跨数据中心部署
-- 混合云环境
-- 与外部 DNS 服务器同步
-
-## 高性能 GeoDNS 配置
-
-支持百万级域名的动态 GeoDNS 场景，使用 LUA Records + 数据库后端实现。
-
-### 架构说明
-
-```
-                         ┌──────────────────────────────────────┐
-                         │            Kubernetes Cluster        │
-                         │                                      │
-    DNS Query            │   ┌──────────┐    ┌──────────┐       │
-    (with ECS)           │   │ PowerDNS │    │ PowerDNS │       │
-         │               │   │  Pod 1   │    │  Pod 2   │  ...  │
-         ▼               │   │          │    │          │       │
-    ┌─────────┐          │   │ ┌──────┐ │    │ ┌──────┐ │       │
-    │ Service │──────────┼───┼►│ LUA  │ │    │ │ LUA  │ │       │
-    │  (UDP)  │          │   │ │Record│ │    │ │Record│ │       │
-    └─────────┘          │   │ └──┬───┘ │    │ └──┬───┘ │       │
-                         │   │    │     │    │    │     │       │
-                         │   │ ┌──▼───┐ │    │ ┌──▼───┐ │       │
-                         │   │ │GeoIP │ │    │ │GeoIP │ │       │
-                         │   │ │ mmdb │ │    │ │ mmdb │ │       │
-                         │   │ └──────┘ │    │ └──────┘ │       │
-                         │   └────┬─────┘    └────┬─────┘       │
-                         │        │               │             │
-                         │        └───────┬───────┘             │
-                         │                │                     │
-                         │                ▼                     │
-                         │   ┌────────────────────────┐         │
-                         │   │    PostgreSQL / MySQL   │         │
-                         │   │  (LUA Records 存储)    │         │
-                         │   │  millions of records   │         │
-                         │   └────────────────────────┘         │
-                         └──────────────────────────────────────┘
-```
-
-### 工作流程
-
-1. **DNS 查询到达** - 客户端通过递归解析器查询，带有 EDNS Client Subnet
-2. **LUA Record 执行** - PowerDNS 从数据库读取 LUA 记录并执行
-3. **GeoIP 查询** - LUA 脚本调用 `country()`, `continent()` 等函数查询 GeoIP 数据库
-4. **返回结果** - 根据客户端地理位置返回对应的 IP 地址
-
-### 示例配置
+让 chart 同时创建数据库和用户，需要管理员账号：
 
 ```yaml
-# values-geodns.yaml - 高性能 GeoDNS 配置
-replicaCount: 3
+dbInit:
+  createDatabase: true
+  existingSecret: postgresql-admin
+  existingSecretUserKey: username
+  existingSecretPasswordKey: password
+```
 
-config:
-  # 性能调优
-  performance:
-    receiverThreads: 8        # 建议 = CPU 核心数
-    distributorThreads: 2
-    signingThreads: 4
-    reuseport: true           # 必须启用
-    udpTruncationThreshold: 1232
-  
-  # 缓存配置
-  cache:
-    ttl: 30                   # 响应缓存 30 秒
-    negTtl: 60
-    queryEnabled: true
-    queryTtl: 20
-  
-  # LUA Records 配置
-  luaRecords:
-    enabled: true
-    geoipDatabaseFiles:
-      - /usr/share/GeoIP/GeoLite2-City.mmdb
-      - /usr/share/GeoIP/GeoLite2-Country.mmdb
-      - /usr/share/GeoIP/GeoLite2-ASN.mmdb
-    ednsSubnetProcessing: true   # 必须启用
-    execLimit: 5000
-    healthChecks:
-      enabled: true
-      interval: 5
-      expireDelay: 3600
+这时任务还会把用户的密码改成 `externalDatabase` 里的密码，并把 PowerDNS 的表改为归这个用户所有。
 
-# 挂载 GeoIP 数据库
-geoipVolume:
-  enabled: true
-  type: pvc
-  pvc:
-    claimName: geoip-data
-    readOnly: true
+使用 MySQL 或 MariaDB：
 
-# 数据库配置
+```yaml
 database:
-  type: postgresql
-  postgresql:
-    host: postgresql.database.svc.cluster.local
-    port: 5432
-    database: pdns
-    username: pdns
-    password: "your-password"
+  type: mysql
+```
 
-# 资源配置
-resources:
-  requests:
-    cpu: "2"
-    memory: "2Gi"
-  limits:
-    cpu: "4"
-    memory: "4Gi"
+- 数据库连接数约为：副本数 × (`receiverThreads` × `distributorThreads` + 2)，默认每个副本 8 个。
+- 从 PowerDNS 4.6 或更早版本的数据库升级时，要先手动执行官方的表结构升级脚本。
 
-# 启用 HPA
-autoscaling:
-  hpa:
-    enabled: true
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPU: 70
+### Caches
 
-# Service 配置 (Cilium BGP LoadBalancer 示例)
+每个副本有自己的缓存。通过 API 修改后，处理这次请求的副本立即生效，其他副本要等缓存过期：
+
+| 修改 | 最长等待时间 |
+| --- | --- |
+| 新建或删除域名 | `cache.zoneRefreshInterval`，默认 60 秒 |
+| 新增记录（之前查询过） | `cache.negativeTTL`，默认 60 秒 |
+| 修改记录 | `cache.packetTTL` 和 `cache.queryTTL`，默认各 20 秒 |
+
+新域名生效前，其他副本返回 `REFUSED`。
+
+### API and web page
+
+网页、API 和指标在单独的 Service `<fullname>-webserver` 上，只能从集群内访问。
+
+- **API** 使用密钥，放在请求头 `X-API-Key` 里。
+- **网页和 `/metrics`** 使用密码，用户名任意。
+
+两者都自动生成，升级时保持不变。查看 API 密钥：
+
+```console
+kubectl get secret dns-powerdns-auth --output jsonpath='{.data.webserver-api-key}' | base64 -d
+```
+
+也可以自己准备 Secret：
+
+```console
+kubectl create secret generic dns-webserver \
+  --from-literal=webserver-username=admin \
+  --from-literal=webserver-password="$(openssl rand -hex 16)" \
+  --from-literal=webserver-api-key="$(openssl rand -hex 16)"
+```
+
+```yaml
+existingSecret: dns-webserver
+```
+
+修改已有的 Secret 后要重启 Pod。
+
+PowerDNS-Admin 的 API 地址填 `http://<fullname>-webserver:8081`。
+
+需要从集群外访问时，启用 `ingress`。**API 密钥可以修改所有域名，请务必使用 TLS，并限制来源地址。**
+
+### Access from outside the cluster
+
+```yaml
 service:
   type: LoadBalancer
-  labels:
-    io.cilium/bgp: "private"           # Cilium BGP 选择器
-  annotations:
-    lbipam.cilium.io/ips: "10.224.18.17"  # 指定 LoadBalancer IP
-  externalTrafficPolicy: Local
 ```
 
-### LUA Record 示例
+`service.externalTrafficPolicy` 默认是 `Local`，用来保留客户端地址。改成 `Cluster` 后，区域传送、动态更新和按位置回答看到的可能是节点地址。
 
-通过 PowerDNS API 或 PowerDNS-Admin 创建 LUA 记录：
+### DNSSEC
 
-```bash
-# 按国家返回不同 IP
-curl -X POST http://pdns-api:8081/api/v1/servers/localhost/zones/example.com./records \
-  -H "X-API-Key: your-api-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "rrsets": [{
-      "name": "www.example.com.",
-      "type": "LUA",
-      "ttl": 300,
-      "records": [{
-        "content": "A \"country({JP='\''103.1.1.1'\'', CN='\''116.2.2.2'\'', US='\''198.3.3.3'\'', default='\''103.1.1.1'\''})\"",
-        "disabled": false
-      }]
-    }]
-  }'
+给域名签名，并查看要交给上级域名的 DS 记录：
+
+```console
+kubectl exec deploy/dns-powerdns-auth -- pdnsutil zone secure example.com
+kubectl exec deploy/dns-powerdns-auth -- pdnsutil zone show example.com
 ```
 
-### 常用 LUA 函数
+签名密钥存放在数据库里，请和数据一起备份。
 
-| 函数 | 用途 | 示例 |
-|------|------|------|
-| `country({...})` | 按国家代码返回 | `country({JP='1.1.1.1', default='2.2.2.2'})` |
-| `continent({...})` | 按大洲返回 | `continent({AS='1.1.1.1', EU='2.2.2.2'})` |
-| `region({...})` | 按地区/省份返回 | `region({13='1.1.1.1'})` (东京=13) |
-| `pickclosest({...})` | 返回地理最近节点 | `pickclosest({'1.1.1.1','2.2.2.2'})` |
-| `pickwhashed(...)` | 加权哈希选择 | `pickwhashed(0.7,'1.1.1.1',0.3,'2.2.2.2')` |
-| `ifportup(port,{...})` | 端口健康检查 | `ifportup(443,{'1.1.1.1','2.2.2.2'})` |
-| `ifurlup(url,{...})` | URL 健康检查 | `ifurlup('https://health.check',{'1.1.1.1'})` |
+### Zone transfers
 
-### 性能优化建议
-
-1. **启用 EDNS Client Subnet** - 必须开启，否则无法获取真实客户端 IP
-2. **配置健康检查缓存** - 避免每次查询都触发后端检查
-3. **合理设置缓存 TTL** - 在响应速度和数据新鲜度之间平衡
-4. **使用 reuseport** - 多副本场景下的关键配置
-5. **预热 GeoIP 数据库** - 首次查询会加载 mmdb 文件到内存
-
-### GeoIP 数据库配置
-
-GeoIP 数据库由独立的 `geoip-database` Chart 管理，PowerDNS Auth 只作为消费端挂载 PVC。
-
-**配置方式**:
+把域名传送给其他 DNS 服务器，用 TSIG 密钥验证身份：
 
 ```yaml
-# 1. 先部署 geoip-database chart
-helm install geoip-database fivetime/geoip-database -n kube-infra
-
-# 2. 在 powerdns-auth values.yaml 中挂载 PVC
-geoipVolume:
-  enabled: true
-  existingClaim: geoip-database-data  # geoip-database chart 创建的 PVC
-```
-
-**滚动更新**: 如需在数据库更新后自动重启 Pod，请监听 `geoip-database-hash` ConfigMap 的变化。
-
-## 参数
-
-### 全局参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `global.imageRegistry` | 全局 Docker 镜像仓库 | `""` |
-| `global.imagePullSecrets` | 全局 Docker 仓库密钥 | `[]` |
-| `global.defaultStorageClass` | 全局默认 StorageClass | `""` |
-| `global.security.allowInsecureImages` | 允许跳过镜像验证 | `false` |
-| `global.compatibility.openshift.adaptSecurityContext` | OpenShift 安全上下文适配 | `auto` |
-
-### 通用参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `kubeVersion` | 覆盖 Kubernetes 版本 | `""` |
-| `nameOverride` | 部分覆盖 fullname | `""` |
-| `fullnameOverride` | 完全覆盖 fullname | `""` |
-| `namespaceOverride` | 覆盖命名空间 | `""` |
-| `commonLabels` | 添加到所有资源的标签 | `{}` |
-| `commonAnnotations` | 添加到所有资源的注解 | `{}` |
-| `clusterDomain` | Kubernetes 集群域名 | `cluster.local` |
-| `extraDeploy` | 额外部署的资源数组 | `[]` |
-| `diagnosticMode.enabled` | 启用诊断模式 | `false` |
-| `diagnosticMode.command` | 诊断模式命令 | `["sleep"]` |
-| `diagnosticMode.args` | 诊断模式参数 | `["infinity"]` |
-
-### PowerDNS Auth 服务器参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `image.registry` | 镜像仓库 | `docker.io` |
-| `image.repository` | 镜像名称 | `powerdns/pdns-auth-50` |
-| `image.tag` | 镜像标签 | `5.0.10` |
-| `image.digest` | 镜像摘要 (覆盖 tag) | `""` |
-| `image.pullPolicy` | 镜像拉取策略 | `IfNotPresent` |
-| `image.pullSecrets` | 镜像拉取密钥 | `[]` |
-| `replicaCount` | 副本数量 | `2` |
-| `livenessProbe.enabled` | 启用存活探针 | `true` |
-| `livenessProbe.initialDelaySeconds` | 存活探针初始延迟 | `30` |
-| `livenessProbe.periodSeconds` | 存活探针周期 | `20` |
-| `livenessProbe.timeoutSeconds` | 存活探针超时 | `5` |
-| `livenessProbe.failureThreshold` | 存活探针失败阈值 | `3` |
-| `livenessProbe.successThreshold` | 存活探针成功阈值 | `1` |
-| `readinessProbe.enabled` | 启用就绪探针 | `true` |
-| `readinessProbe.initialDelaySeconds` | 就绪探针初始延迟 | `10` |
-| `readinessProbe.periodSeconds` | 就绪探针周期 | `10` |
-| `readinessProbe.timeoutSeconds` | 就绪探针超时 | `5` |
-| `readinessProbe.failureThreshold` | 就绪探针失败阈值 | `3` |
-| `readinessProbe.successThreshold` | 就绪探针成功阈值 | `1` |
-| `startupProbe.enabled` | 启用启动探针 | `true` |
-| `startupProbe.initialDelaySeconds` | 启动探针初始延迟 | `5` |
-| `startupProbe.periodSeconds` | 启动探针周期 | `5` |
-| `startupProbe.timeoutSeconds` | 启动探针超时 | `3` |
-| `startupProbe.failureThreshold` | 启动探针失败阈值 | `30` |
-| `startupProbe.successThreshold` | 启动探针成功阈值 | `1` |
-| `customLivenessProbe` | 自定义存活探针 | `{}` |
-| `customReadinessProbe` | 自定义就绪探针 | `{}` |
-| `customStartupProbe` | 自定义启动探针 | `{}` |
-| `resourcesPreset` | 资源预设 | `small` |
-| `resources` | 资源限制 | `{}` |
-| `podSecurityContext.enabled` | 启用 Pod 安全上下文 | `true` |
-| `podSecurityContext.fsGroup` | Pod fsGroup | `953` |
-| `podSecurityContext.fsGroupChangePolicy` | fsGroup 变更策略 | `Always` |
-| `podSecurityContext.supplementalGroups` | 附加组 | `[]` |
-| `podSecurityContext.sysctls` | sysctl 设置 | `[]` |
-| `containerSecurityContext.enabled` | 启用容器安全上下文 | `true` |
-| `containerSecurityContext.seLinuxOptions` | SELinux 选项 | `{}` |
-| `containerSecurityContext.runAsUser` | 容器运行用户 | `953` |
-| `containerSecurityContext.runAsGroup` | 容器运行组 | `953` |
-| `containerSecurityContext.runAsNonRoot` | 非 root 运行 | `true` |
-| `containerSecurityContext.privileged` | 特权模式 | `false` |
-| `containerSecurityContext.readOnlyRootFilesystem` | 只读根文件系统 | `true` |
-| `containerSecurityContext.allowPrivilegeEscalation` | 允许提权 | `false` |
-| `containerSecurityContext.capabilities.drop` | 移除的能力 | `["ALL"]` |
-| `containerSecurityContext.seccompProfile.type` | seccomp 类型 | `RuntimeDefault` |
-| `automountServiceAccountToken` | 自动挂载 ServiceAccount Token | `false` |
-| `hostNetwork` | 启用主机网络 | `false` |
-| `hostIPC` | 启用主机 IPC | `false` |
-| `dnsPolicy` | DNS 策略 | `""` |
-| `dnsConfig` | DNS 配置 | `{}` |
-| `command` | 覆盖默认命令 | `[]` |
-| `args` | 覆盖默认参数 | `[]` |
-| `hostAliases` | Pod host aliases | `[]` |
-| `podLabels` | Pod 额外标签 | `{}` |
-| `podAnnotations` | Pod 额外注解 | `{}` |
-| `podAffinityPreset` | Pod 亲和性预设 | `""` |
-| `podAntiAffinityPreset` | Pod 反亲和性预设 | `soft` |
-| `nodeAffinityPreset.type` | 节点亲和性类型 | `""` |
-| `nodeAffinityPreset.key` | 节点标签键 | `""` |
-| `nodeAffinityPreset.values` | 节点标签值 | `[]` |
-| `affinity` | 自定义亲和性 | `{}` |
-| `nodeSelector` | 节点选择器 | `{}` |
-| `tolerations` | 容忍度 | `[]` |
-| `revisionHistoryLimit` | 保留的历史版本数 | `10` |
-| `updateStrategy.type` | 更新策略类型 | `RollingUpdate` |
-| `priorityClassName` | 优先级类名 | `""` |
-| `topologySpreadConstraints` | 拓扑分布约束 | `[]` |
-| `schedulerName` | 调度器名称 | `""` |
-| `runtimeClassName` | Runtime class 名称 | `""` |
-| `terminationGracePeriodSeconds` | 终止宽限期 | `30` |
-| `lifecycleHooks` | 生命周期钩子 | `{}` |
-| `extraEnvVars` | 额外环境变量 | `[]` |
-| `extraEnvVarsCM` | 额外环境变量 ConfigMap | `""` |
-| `extraEnvVarsSecret` | 额外环境变量 Secret | `""` |
-| `extraVolumes` | 额外卷 | `[]` |
-| `extraVolumeMounts` | 额外卷挂载 | `[]` |
-| `sidecars` | Sidecar 容器 | `[]` |
-| `initContainers` | Init 容器 | `[]` |
-
-### PowerDNS 配置参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `config.localAddress` | 监听地址 | `0.0.0.0, ::` |
-| `config.localPort` | 监听端口 | `53` |
-| `config.loglevel` | 日志级别 (0-9) | `4` |
-| `config.logDnsDetails` | 记录 DNS 详情 | `false` |
-| `config.logDnsQueries` | 记录 DNS 查询 | `false` |
-| `config.queryLogging` | 启用查询日志 | `false` |
-| `config.disableAxfr` | 禁用 AXFR 传输 | `true` |
-| `config.allowAxfrIps` | 允许 AXFR 的 IP | `127.0.0.0/8,::1` |
-| `config.allowNotifyFrom` | 允许 NOTIFY 的 IP | `0.0.0.0/0,::/0` |
-| `config.primary` | 作为主服务器运行 | `false` |
-| `config.secondary` | 作为从服务器运行 | `false` |
-| `config.alsoNotify` | 发送 NOTIFY 的 IP 列表 | `""` |
-| `config.onlyNotify` | 仅通知这些 IP | `""` |
-| `config.autosecondary` | 自动从 autoprimary 创建区域 | `false` |
-| `config.allowUnsignedAutoprimary` | 允许无 TSIG 的 autoprimary | `false` |
-| `config.allowUnsignedNotify` | 允许无 TSIG 的 NOTIFY | `false` |
-| `config.maxTcpConnectionDuration` | TCP 最大连接时长 | `0` |
-| `config.maxTcpConnections` | TCP 最大连接数 | `20` |
-| `config.tcpFastOpen` | TCP Fast Open 队列大小 | `64` |
-| `config.defaultKskAlgorithm` | 默认 KSK 算法 | `ecdsa256` |
-| `config.defaultKskSize` | 默认 KSK 大小 | `0` |
-| `config.defaultZskAlgorithm` | 默认 ZSK 算法 | `""` |
-| `config.defaultZskSize` | 默认 ZSK 大小 | `0` |
-| `config.dnameProcessing` | 启用 DNAME 处理 | `false` |
-| `config.expandAlias` | 启用 ALIAS 扩展 | `false` |
-| `config.versionString` | 版本字符串 | `anonymous` |
-| `config.securityPollSuffix` | 安全轮询后缀 | `""` |
-| `config.defaultSoaContent` | 默认 SOA 内容 | `""` |
-| `config.defaultSoaMail` | 默认 SOA 邮箱 | `""` |
-| `config.defaultSoaName` | 默认 SOA 名称 | `""` |
-| `config.defaultTtl` | 默认 TTL | `3600` |
-| `config.allowDnsupdateFrom` | 允许 DNS UPDATE 的 IP | `""` |
-| `config.dnsupdateRequireTsig` | DNS UPDATE 需要 TSIG | `true` |
-| `config.forwardDnsupdate` | 转发 DNS UPDATE | `false` |
-| `config.extra` | 额外配置键值对 | `{}` |
-
-#### 性能配置参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `config.performance.receiverThreads` | 接收线程数（建议等于 CPU 核心数） | `4` |
-| `config.performance.distributorThreads` | 分发线程数 | `1` |
-| `config.performance.signingThreads` | DNSSEC 签名线程数 | `3` |
-| `config.performance.reuseport` | 启用 SO_REUSEPORT（多副本必须启用） | `true` |
-| `config.performance.udpTruncationThreshold` | UDP 截断阈值 | `1232` |
-
-#### 缓存配置参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `config.cache.ttl` | 包缓存 TTL（秒） | `20` |
-| `config.cache.negTtl` | 负查询缓存 TTL（秒） | `60` |
-| `config.cache.queryEnabled` | 启用查询缓存 | `true` |
-| `config.cache.queryTtl` | 查询缓存 TTL（秒） | `20` |
-
-#### LUA Records 配置参数（动态 GeoDNS）
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `config.luaRecords.enabled` | 启用 LUA 记录 | `false` |
-| `config.luaRecords.geoipDatabaseFiles` | GeoIP 数据库路径列表 | `[GeoLite2-City.mmdb, GeoLite2-Country.mmdb, GeoLite2-ASN.mmdb]` |
-| `config.luaRecords.ednsSubnetProcessing` | 启用 EDNS 子网处理（获取真实客户端 IP） | `true` |
-| `config.luaRecords.execLimit` | Lua 脚本执行指令限制 | `5000` |
-| `config.luaRecords.healthChecks.enabled` | 启用健康检查功能 | `true` |
-| `config.luaRecords.healthChecks.interval` | 健康检查间隔（秒） | `5` |
-| `config.luaRecords.healthChecks.expireDelay` | 健康检查结果缓存时间（秒） | `3600` |
-| `config.luaRecords.luaAxfrScript` | AXFR 预处理 Lua 脚本路径 | `""` |
-
-### 数据库配置参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `database.type` | 数据库类型 | `postgresql` |
-| `database.connection.maxRetries` | 最大重试次数 | `15` |
-| `database.connection.retryInterval` | 重试间隔 (秒) | `5` |
-| `database.existingSecret.enabled` | 使用已有 Secret (仅管理员凭据) | `false` |
-| `database.existingSecret.name` | Secret 名称 | `""` |
-| `database.existingSecret.adminUserKey` | 管理员用户名键 | `user` |
-| `database.existingSecret.adminPasswordKey` | 管理员密码键 | `password` |
-| `database.postgresql.host` | PostgreSQL 主机 | `""` |
-| `database.postgresql.port` | PostgreSQL 端口 | `5432` |
-| `database.postgresql.database` | 数据库名 | `pdns` |
-| `database.postgresql.username` | 应用用户名 | `pdns` |
-| `database.postgresql.password` | 应用用户密码 | `pdns` |
-| `database.postgresql.adminUsername` | 管理员用户名 (existingSecret 禁用时) | `postgres` |
-| `database.postgresql.adminPassword` | 管理员密码 | `""` |
-| `database.mysql.host` | MySQL 主机 | `""` |
-| `database.mysql.port` | MySQL 端口 | `3306` |
-| `database.mysql.database` | 数据库名 | `pdns` |
-| `database.mysql.username` | 用户名 | `pdns` |
-| `database.mysql.password` | 密码 | `pdns` |
-| `database.mysql.timeout` | 连接超时 | `10` |
-| `database.mysql.adminUsername` | 管理员用户名 | `root` |
-| `database.mysql.adminPassword` | 管理员密码 | `""` |
-
-### API / Webserver 配置参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `webserver.enabled` | 启用 Webserver/API | `true` |
-| `webserver.address` | 监听地址 | `0.0.0.0` |
-| `webserver.port` | 监听端口 | `8081` |
-| `webserver.allowFrom` | 允许访问的 IP | `0.0.0.0/0,::/0` |
-| `webserver.password` | Webserver 密码 | `""` |
-| `webserver.apiKey` | API 密钥 | `""` |
-
-### GeoIP 后端配置参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `geoip.enabled` | 启用 GeoIP 后端（静态配置模式） | `false` |
-| `geoip.databases` | GeoIP 数据库路径列表 | `[/usr/share/GeoIP/GeoLite2-City.mmdb, ...]` |
-| `geoip.zonesFile` | GeoIP zones 文件路径 | `/etc/pdns/geo-zones.yaml` |
-| `geoip.ednsSubnetProcessing` | 启用 EDNS 子网处理 | `true` |
-| `geoip.dnssecKeydir` | DNSSEC 密钥目录 | `""` |
-| `geoipZones.enabled` | 启用 GeoIP zones ConfigMap | `false` |
-| `geoipZones.domains` | GeoIP 域配置列表 | `[]` |
-| `geoipVolume.enabled` | 启用 GeoIP 卷挂载 | `false` |
-| `geoipVolume.existingClaim` | 已有 PVC 名称（如 geoip-database-data） | `""` |
-| `geoipVolume.mountPath` | 挂载路径 | `/usr/share/GeoIP` |
-
-### TSIG 密钥配置参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `tsig.enabled` | 启用 TSIG 密钥配置 | `false` |
-| `tsig.keys` | TSIG 密钥列表 | `[]` |
-| `tsig.existingSecret.enabled` | 使用已有 Secret | `false` |
-| `tsig.existingSecret.name` | Secret 名称 | `""` |
-
-### 流量暴露参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `service.type` | Service 类型 | `ClusterIP` |
-| `service.ports.dns` | DNS UDP 端口 | `53` |
-| `service.ports.dnsTcp` | DNS TCP 端口 | `53` |
-| `service.ports.api` | API 端口 | `8081` |
-| `service.nodePorts.dns` | DNS UDP NodePort | `""` |
-| `service.nodePorts.dnsTcp` | DNS TCP NodePort | `""` |
-| `service.nodePorts.api` | API NodePort | `""` |
-| `service.clusterIP` | Service ClusterIP | `""` |
-| `service.loadBalancerIP` | LoadBalancer IP | `""` |
-| `service.loadBalancerSourceRanges` | LoadBalancer 源范围 | `[]` |
-| `service.externalTrafficPolicy` | 外部流量策略 | `Local` |
-| `service.annotations` | Service 注解 | `{}` |
-| `service.labels` | Service 自定义标签 (如 Cilium BGP) | `{}` |
-| `service.extraPorts` | 额外端口 | `[]` |
-| `service.sessionAffinity` | 会话亲和性 | `None` |
-| `service.sessionAffinityConfig` | 会话亲和性配置 | `{}` |
-| `ingress.enabled` | 启用 Ingress | `false` |
-| `ingress.pathType` | Ingress 路径类型 | `Prefix` |
-| `ingress.hostname` | Ingress 主机名 | `pdns-api.local` |
-| `ingress.className` | Ingress 类名 | `""` |
-| `ingress.path` | Ingress 路径 | `/api` |
-| `ingress.annotations` | Ingress 注解 | `{}` |
-| `ingress.tls` | 启用 TLS | `false` |
-| `ingress.selfSigned` | 自签名证书 | `false` |
-| `ingress.extraHosts` | 额外主机 | `[]` |
-| `ingress.extraPaths` | 额外路径 | `[]` |
-| `ingress.extraTls` | 额外 TLS 配置 | `[]` |
-| `ingress.secrets` | TLS 证书 Secrets | `[]` |
-| `ingress.extraRules` | 额外规则 | `[]` |
-
-### 持久化参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `persistence.enabled` | 启用持久化 | `false` |
-| `persistence.mountPath` | 挂载路径 | `/var/lib/powerdns` |
-| `persistence.storageClass` | StorageClass | `""` |
-| `persistence.annotations` | PVC 注解 | `{}` |
-| `persistence.accessModes` | 访问模式 | `[ReadWriteOnce]` |
-| `persistence.size` | 卷大小 | `1Gi` |
-| `persistence.existingClaim` | 已有 PVC 名称 | `""` |
-| `persistence.selector` | PV 选择器 | `{}` |
-
-### 数据库初始化/同步 Job 参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `dbInit.enabled` | 启用 db-init Job | `true` |
-| `dbInit.mysql.image.registry` | MySQL 镜像仓库 | `docker.io` |
-| `dbInit.mysql.image.repository` | MySQL 镜像名称 | `library/mysql` |
-| `dbInit.mysql.image.tag` | MySQL 镜像标签 | `8.0` |
-| `dbInit.postgresql.image.registry` | PostgreSQL 镜像仓库 | `docker.io` |
-| `dbInit.postgresql.image.repository` | PostgreSQL 镜像名称 | `library/postgres` |
-| `dbInit.postgresql.image.tag` | PostgreSQL 镜像标签 | `16-alpine` |
-| `dbInit.resourcesPreset` | 资源预设 | `micro` |
-| `dbInit.resources` | 资源限制 | `{}` |
-| `dbSync.enabled` | 启用 db-sync Job | `true` |
-| `dbSync.resourcesPreset` | 资源预设 | `micro` |
-| `dbSync.resources` | 资源限制 | `{}` |
-
-### RBAC 参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `serviceAccount.create` | 创建 ServiceAccount | `true` |
-| `serviceAccount.name` | ServiceAccount 名称 | `""` |
-| `serviceAccount.annotations` | ServiceAccount 注解 | `{}` |
-| `serviceAccount.automountServiceAccountToken` | 自动挂载 token | `false` |
-
-### 网络策略参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `networkPolicy.enabled` | 启用 NetworkPolicy | `true` |
-| `networkPolicy.allowExternal` | 允许外部连接 | `true` |
-| `networkPolicy.allowExternalEgress` | 允许外部出口 | `true` |
-| `networkPolicy.extraIngress` | 额外入口规则 | `[]` |
-| `networkPolicy.extraEgress` | 额外出口规则 | `[]` |
-| `networkPolicy.ingressNSMatchLabels` | 入口命名空间标签 | `{}` |
-| `networkPolicy.ingressNSPodMatchLabels` | 入口 Pod 标签 | `{}` |
-
-### Pod 中断预算参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `pdb.create` | 创建 PDB | `true` |
-| `pdb.minAvailable` | 最小可用 Pod 数 | `1` |
-| `pdb.maxUnavailable` | 最大不可用 Pod 数 | `""` |
-
-### 自动伸缩参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `autoscaling.vpa.enabled` | 启用 VPA | `false` |
-| `autoscaling.vpa.annotations` | VPA 注解 | `{}` |
-| `autoscaling.vpa.controlledResources` | VPA 控制的资源 | `[]` |
-| `autoscaling.vpa.maxAllowed` | VPA 最大资源 | `{}` |
-| `autoscaling.vpa.minAllowed` | VPA 最小资源 | `{}` |
-| `autoscaling.vpa.updatePolicy.updateMode` | VPA 更新模式 | `Auto` |
-| `autoscaling.hpa.enabled` | 启用 HPA | `false` |
-| `autoscaling.hpa.minReplicas` | 最小副本数 | `2` |
-| `autoscaling.hpa.maxReplicas` | 最大副本数 | `5` |
-| `autoscaling.hpa.targetCPU` | 目标 CPU 使用率 | `75` |
-| `autoscaling.hpa.targetMemory` | 目标内存使用率 | `""` |
-
-### 监控指标参数
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `metrics.enabled` | 启用指标端点 | `false` |
-| `metrics.serviceMonitor.enabled` | 创建 ServiceMonitor | `false` |
-| `metrics.serviceMonitor.namespace` | ServiceMonitor 命名空间 | `""` |
-| `metrics.serviceMonitor.interval` | 采集间隔 | `30s` |
-| `metrics.serviceMonitor.scrapeTimeout` | 采集超时 | `10s` |
-| `metrics.serviceMonitor.relabelings` | relabel 配置 | `[]` |
-| `metrics.serviceMonitor.metricRelabelings` | metric relabel 配置 | `[]` |
-| `metrics.serviceMonitor.selector` | Prometheus 选择器 | `{}` |
-| `metrics.serviceMonitor.labels` | 额外标签 | `{}` |
-| `metrics.serviceMonitor.honorLabels` | 保留原始标签 | `false` |
-| `metrics.serviceMonitor.jobLabel` | Job 标签 | `""` |
-
-## 配置示例
-
-### 基本部署 (PostgreSQL)
-
-```yaml
-database:
-  type: postgresql
-  postgresql:
-    host: postgresql.database.svc.cluster.local
-    port: 5432
-    database: pdns
-    username: pdns
-    password: "your-secure-password"
-    adminUsername: postgres
-    adminPassword: "admin-password"
-
-webserver:
-  enabled: true
-  apiKey: "your-api-key"
-```
-
-### 高可用部署
-
-```yaml
-replicaCount: 3
-
-podAntiAffinityPreset: hard
-
-topologySpreadConstraints:
-  - maxSkew: 1
-    topologyKey: topology.kubernetes.io/zone
-    whenUnsatisfiable: DoNotSchedule
-    labelSelector:
-      matchLabels:
-        app.kubernetes.io/name: powerdns-auth
-
-pdb:
-  create: true
-  minAvailable: 2
-
-autoscaling:
-  hpa:
-    enabled: true
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPU: 70
-```
-
-### Primary 配置 (区域传输)
-
-```yaml
-config:
-  primary: true
-  disableAxfr: false
-  allowAxfrIps: "192.168.1.0/24,10.0.0.0/8"
-  alsoNotify: "192.168.2.10:53,192.168.2.11:53"
-
+primary: true
 tsig:
-  enabled: true
   keys:
-    - name: transfer-key
+    - name: transfer
       algorithm: hmac-sha256
-      secret: "your-base64-encoded-secret"
+      secret: BASE64_SECRET
 ```
 
-### Secondary 配置
+密钥可以用 `openssl rand -base64 32` 生成。然后为域名启用它：
+
+```console
+kubectl exec deploy/dns-powerdns-auth -- pdnsutil zone set-kind example.com primary
+kubectl exec deploy/dns-powerdns-auth -- pdnsutil tsigkey activate example.com transfer primary
+```
+
+从其他服务器接收域名时，设置 `secondary: true`，并在 PowerDNS 里创建从区域：
+
+```console
+kubectl exec deploy/dns-powerdns-auth -- pdnsutil zone create-secondary example.com 192.0.2.1
+kubectl exec deploy/dns-powerdns-auth -- pdnsutil tsigkey activate example.com transfer secondary
+```
+
+- 不使用 TSIG 时，把对方的网段加进 `zoneTransfer.allowedNetworks`。
+- 从 `tsig.keys` 里删除的密钥仍留在数据库里，要用 `pdnsutil tsigkey delete` 删除。
+- 不想把密钥写在 values 里时，使用 `tsig.existingSecret`。它的 `tsig-keys` 每行一个密钥：`名字 算法 密钥`。
+
+### DNS updates
 
 ```yaml
-config:
-  secondary: true
-  autosecondary: true
-
-tsig:
+dnsUpdate:
   enabled: true
-  keys:
-    - name: transfer-key
-      algorithm: hmac-sha256
-      secret: "your-base64-encoded-secret"
 ```
 
-### GeoIP 配置
+默认只接受带 TSIG 密钥的更新。每个域名还要指定允许的密钥：
+
+```console
+kubectl exec deploy/dns-powerdns-auth -- pdnsutil metadata set example.com TSIG-ALLOW-DNSUPDATE transfer
+```
+
+### Answers by location
+
+GeoIP 数据库要放在一个卷里，可以由 `geoip-database` chart 下载：
 
 ```yaml
 geoip:
   enabled: true
-  databases:
-    - /usr/share/GeoIP/GeoLite2-City.mmdb
-    - /usr/share/GeoIP/GeoLite2-Country.mmdb
-  ednsSubnetProcessing: true
-
-geoipVolume:
+  existingClaim: geoip-database-data
+luaRecords:
   enabled: true
-  type: pvc
-  pvc:
-    claimName: geoip-data
+ednsSubnetProcessing: true
+```
 
-geoipZones:
-  enabled: true
-  domains:
+然后创建 LUA 记录，它和其他记录一样保存在数据库里：
+
+```console
+kubectl exec deploy/dns-powerdns-auth -- pdnsutil rrset add example.com www.example.com LUA 60 \
+  "A \"country('JP') and '192.0.2.1' or '192.0.2.2'\""
+```
+
+- **启用 LUA 记录后，能修改记录的人就能在服务器里运行代码**，只在可以信任他们时启用。
+- `ednsSubnetProcessing` 使用公共递归服务器带来的客户端网段，否则看到的是递归服务器的位置。
+- 从服务器也要启用 `luaRecords`，否则会拒绝含有 LUA 记录的区域。
+- 更新 GeoIP 数据库后要重启 Pod。
+
+少量固定的域名也可以不用数据库，直接写在 `geoip.zones` 里：
+
+```yaml
+geoip:
+  zones:
     - domain: geo.example.com
       ttl: 300
       records:
         geo.example.com:
-          - soa: "ns1.example.com hostmaster.example.com 2024010101 7200 3600 1209600 3600"
+          - soa: ns1.example.com hostmaster.example.com 1 7200 3600 1209600 3600
           - ns: ns1.example.com
-        us.cdn.example.com:
+        jp.geo.example.com:
           - a: 192.0.2.1
-        eu.cdn.example.com:
-          - a: 198.51.100.1
       services:
-        www.example.com: "%co.cdn.example.com"
+        www.geo.example.com: "%cc.geo.example.com"
 ```
 
-### LUA Records GeoDNS 配置（推荐用于大规模动态 GeoDNS）
+### Other settings
 
-LUA Records 模式将 GeoDNS 记录存储在数据库中，支持通过 API/PowerDNS-Admin 动态管理，适合百万级域名场景。
+其他设置写在 `extraConfiguration` 里，使用 [PowerDNS 自己的名字](https://doc.powerdns.com/authoritative/settings.html)。它们优先于其他参数。布尔值和列表会自动转换。
 
 ```yaml
-# 启用 LUA Records GeoDNS
-config:
-  # 性能配置
-  performance:
-    receiverThreads: 8          # 建议等于 CPU 核心数
-    distributorThreads: 2
-    signingThreads: 4
-    reuseport: true             # 多副本必须启用
-  
-  # 缓存配置
-  cache:
-    ttl: 30
-    negTtl: 60
-    queryEnabled: true
-    queryTtl: 20
-  
-  # LUA Records 配置
-  luaRecords:
-    enabled: true
-    geoipDatabaseFiles:
-      - /usr/share/GeoIP/GeoLite2-City.mmdb
-      - /usr/share/GeoIP/GeoLite2-Country.mmdb
-      - /usr/share/GeoIP/GeoLite2-ASN.mmdb
-    ednsSubnetProcessing: true  # 获取递归解析器后的真实客户端 IP
-    execLimit: 5000             # Lua 指令限制，复杂脚本可增加到 10000
-    healthChecks:
-      enabled: true
-      interval: 5               # 健康检查间隔，影响故障切换速度
-      expireDelay: 3600         # 检查结果缓存，防止高 QPS 时打爆后端
-    # NOTE: timeout/maxConcurrent 是 LUA 函数参数，不是全局配置
-    # 示例: ifportup(443, {'192.0.2.1'}, {timeout=2000})
-
-# 必须挂载 GeoIP 数据库（使用 geoip-database chart）
-geoipVolume:
-  enabled: true
-  existingClaim: geoip-database-data  # 来自 geoip-database chart
-
-# 不需要启用 GeoIP Backend（两者独立）
-geoip:
-  enabled: false
+extraConfiguration:
+  max-tcp-connections: 100
+  default-soa-content: ns1.example.com hostmaster.@ 0 10800 3600 604800 3600
 ```
 
-配置完成后，通过 API 或 PowerDNS-Admin 创建 LUA 类型记录：
+要自己写全部配置，把它放进 ConfigMap 的 `pdns.conf`，再设置 `existingConfigmap`。端口要和 `containerPorts` 一致，并保留 `include-dir=/etc/pdns.d`，监听地址和网页的密码在这个目录里。数据库密码由环境变量提供，不要写进去。修改这个 ConfigMap 后要重启 Pod。
 
-```sql
--- 按大洲返回不同 IP
-INSERT INTO records (domain_id, name, type, content, ttl)
-VALUES (1, 'www.example.com', 'LUA', 
-        'A "continent({AS=''103.1.1.1'', EU=''185.2.2.2'', NA=''198.3.3.3'', default=''103.1.1.1''})"', 
-        300);
-
--- 按国家返回
-INSERT INTO records (domain_id, name, type, content, ttl)
-VALUES (1, 'cdn.example.com', 'LUA', 
-        'A "country({JP=''103.1.1.1'', CN=''116.2.2.2'', US=''198.3.3.3'', default=''103.1.1.1''})"', 
-        300);
-
--- 选择最近节点
-INSERT INTO records (domain_id, name, type, content, ttl)
-VALUES (1, 'edge.example.com', 'LUA', 
-        'A "pickclosest({''103.1.1.1'', ''185.2.2.2'', ''198.3.3.3''})"', 
-        300);
-
--- 带健康检查的 GeoDNS
-INSERT INTO records (domain_id, name, type, content, ttl)
-VALUES (1, 'ha.example.com', 'LUA', 
-        'A "ifportup(443, {continent({AS=''103.1.1.1'', EU=''185.2.2.2'', default=''103.1.1.1''})})"', 
-        300);
-```
-
-### 使用外部 Secret
-
-```yaml
-database:
-  type: postgresql
-  existingSecret:
-    enabled: true
-    name: my-postgres-admin-secret
-    adminUserKey: username
-    adminPasswordKey: password
-  postgresql:
-    host: postgresql.database.svc.cluster.local
-    database: pdns
-    username: pdns
-    password: my-pdns-password  # 应用用户密码
-```
-
-### 使用 Percona PostgreSQL Operator (直连 Primary，推荐)
-
-```yaml
-database:
-  type: postgresql
-  existingSecret:
-    enabled: true
-    name: percona-postgresql-pg-pguser-postgres
-    adminUserKey: user
-    adminPasswordKey: password
-  postgresql:
-    host: percona-postgresql-pg-primary.kube-infra.svc.cluster.local  # 直连 Primary
-    port: 5432
-    database: pdns
-    username: pdns
-    password: my-pdns-password
-```
-
-### 使用 Percona PostgreSQL Operator (通过 PgBouncer 连接池)
-
-> **注意**: PowerDNS 5.0+ 默认启用预编译语句且不可配置。如需使用 PgBouncer，请将其配置为 `session` 模式以支持预编译语句。
-
-```yaml
-database:
-  type: postgresql
-  existingSecret:
-    enabled: true
-    name: percona-postgresql-pg-pguser-postgres
-    adminUserKey: user
-    adminPasswordKey: password
-  postgresql:
-    host: percona-postgresql-pg-pgbouncer.kube-infra.svc.cluster.local  # 通过 PgBouncer (需 session 模式)
-    port: 5432
-    database: pdns
-    username: pdns
-    password: my-pdns-password
-```
-
-### 启用监控
+### Metrics
 
 ```yaml
 metrics:
   enabled: true
   serviceMonitor:
     enabled: true
-    labels:
-      release: prometheus
-    interval: 30s
+  prometheusRule:
+    enabled: true
+    rules:
+      - alert: PowerDNSServfail
+        expr: rate(pdns_auth_servfail_packets[5m]) > 1
+        for: 10m
 ```
 
-## 故障排除
+ServiceMonitor 需要 Prometheus Operator，它会自动使用 Secret 里的用户名和密码。使用 `existingSecret` 时，里面必须有 `webserver-username`，否则 Prometheus Operator 会拒绝这个 ServiceMonitor。
 
-### 查看 Pod 日志
+### Network policy
 
-```bash
-kubectl logs -l app.kubernetes.io/name=powerdns-auth -f
-```
+默认允许所有连接。设置 `networkPolicy.allowExternalEgress=false` 后，只能访问 53 端口和数据库端口。LUA 记录的健康检查、使用其他端口的主服务器或从服务器，要加进 `networkPolicy.extraEgress`。
 
-### 检查数据库连接
+网络策略可能按 Pod 的端口判断。数据库或 DNS 服务的 Pod 端口和 Service 端口不同时，也要加上 Pod 的端口。
 
-```bash
-kubectl exec -it deploy/my-pdns-auth -- pdnsutil list-zone example.com
-```
+## Troubleshooting
 
-### 测试 DNS 查询
+| 现象 | 原因和处理 |
+| --- | --- |
+| Pod 停在 `Init`，日志有 `Waiting for the database` | 数据库连不上，或者表还没建好。查看 `prepare-config` 和任务 `db-init` 的日志 |
+| MySQL 报 `self-signed certificate in certificate chain` | 也可能是用户名或密码错误，先检查它们 |
+| Pod 停在 `Init`，日志有 `Waiting for the file` | `geoip.databaseFiles` 里的文件不在卷里 |
+| Pod 反复重启，日志有 `Trying to set unknown setting` | `extraConfiguration` 里的名字写错，或者镜像版本太旧 |
+| 刚创建的域名时而返回 `REFUSED` | 其他副本还没有刷新域名列表，见“Caches” |
+| API 返回 401 | API 只接受请求头 `X-API-Key`，不接受网页密码 |
 
-```bash
-kubectl run -it --rm dns-test --image=busybox --restart=Never -- \
-  nslookup example.com my-pdns-auth.default.svc.cluster.local
-```
+## Parameters
 
-### 查看 API 状态
+### Global parameters
 
-```bash
-kubectl port-forward svc/my-pdns-auth 8081:8081
-curl -H "X-API-Key: your-api-key" http://localhost:8081/api/v1/servers/localhost
-```
+| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`    |
+| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
+| `global.defaultStorageClass`                          | Global default StorageClass for Persistent Volume(s)                                                                                                                                                                                                                                                                                                                | `""`    |
+| `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
+| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
 
-## 升级
+### Common parameters
 
-### 从 1.1.x 升级到 1.2.x
+| Name                     | Description                                                                                   | Value           |
+| ------------------------ | --------------------------------------------------------------------------------------------- | --------------- |
+| `nameOverride`           | String to partially override powerdns-auth.fullname template (will maintain the release name) | `""`            |
+| `fullnameOverride`       | String to fully override powerdns-auth.fullname template                                      | `""`            |
+| `namespaceOverride`      | String to fully override common.names.namespace                                               | `""`            |
+| `kubeVersion`            | Force target Kubernetes version (using Helm capabilities if not set)                          | `""`            |
+| `clusterDomain`          | Kubernetes Cluster Domain                                                                     | `cluster.local` |
+| `extraDeploy`            | Extra objects to deploy (value evaluated as a template)                                       | `[]`            |
+| `commonLabels`           | Add labels to all the deployed resources                                                      | `{}`            |
+| `commonAnnotations`      | Add annotations to all the deployed resources                                                 | `{}`            |
+| `diagnosticMode.enabled` | Enable diagnostic mode (all probes will be disabled and the command will be overridden)       | `false`         |
+| `diagnosticMode.command` | Command to override all containers in the deployment                                          | `["sleep"]`     |
+| `diagnosticMode.args`    | Args to override all containers in the deployment                                             | `["infinity"]`  |
 
-1.2.0 版本新增了以下功能：
-- DNS UPDATE (RFC 2136) 支持
-- HPA/VPA 自动伸缩
-- TSIG 声明式配置
-- 增强的安全上下文
+### PowerDNS Auth parameters
 
-升级命令：
+| Name                            | Description                                                                                                                                                                                            | Value                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| `image.registry`                | PowerDNS Auth image registry                                                                                                                                                                           | `docker.io`             |
+| `image.repository`              | PowerDNS Auth image repository                                                                                                                                                                         | `powerdns/pdns-auth-51` |
+| `image.digest`                  | PowerDNS Auth image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                          | `""`                    |
+| `image.pullPolicy`              | PowerDNS Auth image pull policy                                                                                                                                                                        | `IfNotPresent`          |
+| `image.pullSecrets`             | PowerDNS Auth image pull secrets                                                                                                                                                                       | `[]`                    |
+| `listenAddresses`               | Addresses to listen on for DNS. IPv6 addresses are skipped if the pod has no IPv6                                                                                                                      | `[]`                    |
+| `receiverThreads`               | Number of threads that receive queries                                                                                                                                                                 | `2`                     |
+| `distributorThreads`            | Number of connections to the database for each of the receiver threads                                                                                                                                 | `3`                     |
+| `cache.packetTTL`               | Seconds to keep complete answers                                                                                                                                                                       | `20`                    |
+| `cache.queryTTL`                | Seconds to keep records of the database                                                                                                                                                                | `20`                    |
+| `cache.negativeTTL`             | Seconds to keep that a record does not exist                                                                                                                                                           | `60`                    |
+| `cache.zoneRefreshInterval`     | Seconds after which the list of zones is read again. 0 disables the list, and each query for an unknown zone asks the database                                                                         | `60`                    |
+| `primary`                       | Send notifications to the secondary servers of zones with the type Primary                                                                                                                             | `false`                 |
+| `secondary`                     | Transfer zones with the type Secondary from their primary server                                                                                                                                       | `false`                 |
+| `zoneTransfer.allowedNetworks`  | Networks that can transfer all zones. Transfers with a TSIG key that is activated for the zone are always allowed                                                                                      | `[]`                    |
+| `notify.servers`                | Servers that receive notifications in addition to the name servers of the zone, e.g. 192.0.2.1:5300                                                                                                    | `[]`                    |
+| `notify.allowedNetworks`        | Networks that can send notifications. They only start a check of the primary server of the zone                                                                                                        | `[]`                    |
+| `tsig.keys`                     | TSIG keys. Keys that are removed here stay in the database                                                                                                                                             | `[]`                    |
+| `tsig.existingSecret`           | Name of an existing secret with the key `tsig-keys`, which has a line `name algorithm secret` for each TSIG key. `tsig.keys` is ignored if set                                                         | `""`                    |
+| `dnsUpdate.enabled`             | Accept DNS updates                                                                                                                                                                                     | `false`                 |
+| `dnsUpdate.allowedNetworks`     | Networks that can send updates                                                                                                                                                                         | `[]`                    |
+| `dnsUpdate.requireTsig`         | Accept only updates with a TSIG key that the zone allows                                                                                                                                               | `true`                  |
+| `ednsSubnetProcessing`          | Use the client network that resolvers send, for GeoIP and LUA records                                                                                                                                  | `false`                 |
+| `luaRecords.enabled`            | Enable LUA records for all zones. Everybody who can change records can then run code in the server                                                                                                     | `false`                 |
+| `luaRecords.allowUpdates`       | Allow the API, DNS updates and zone transfers to change LUA records. This needs PowerDNS 5.1 or later                                                                                                  | `true`                  |
+| `luaRecords.execLimit`          | Maximum number of instructions of a record. 0 means no limit                                                                                                                                           | `1000`                  |
+| `geoip.enabled`                 | Load the GeoIP databases                                                                                                                                                                               | `false`                 |
+| `geoip.existingClaim`           | Name of an existing volume claim with the databases, e.g. of the geoip-database chart                                                                                                                  | `""`                    |
+| `geoip.mountPath`               | Path to mount the volume at                                                                                                                                                                            | `/usr/share/GeoIP`      |
+| `geoip.databaseFiles`           | Paths of the databases                                                                                                                                                                                 | `[]`                    |
+| `geoip.zones`                   | Zones of the GeoIP backend, which are not in the database                                                                                                                                              | `[]`                    |
+| `webserver.enabled`             | Enable the web server                                                                                                                                                                                  | `true`                  |
+| `webserver.password`            | Password of the web page and the metrics. Generated if empty                                                                                                                                           | `""`                    |
+| `webserver.apiKey`              | Key for the API. Generated if empty                                                                                                                                                                    | `""`                    |
+| `webserver.allowedNetworks`     | Networks that can use the web server                                                                                                                                                                   | `[]`                    |
+| `webserver.service.ports.http`  | Port of the Service for the web server, which is only available inside the cluster                                                                                                                     | `8081`                  |
+| `webserver.service.annotations` | Annotations for the Service of the web server                                                                                                                                                          | `{}`                    |
+| `existingSecret`                | Name of an existing secret with the keys `webserver-password` and `webserver-api-key`, and `webserver-username` for the ServiceMonitor. `webserver.password` and `webserver.apiKey` are ignored if set | `""`                    |
+| `logging.level`                 | Level from 0 to 9. 4 includes warnings, 6 includes information                                                                                                                                         | `4`                     |
+| `logging.queries`               | Log each query. This also needs `logging.level` 5 or higher                                                                                                                                            | `false`                 |
+| `extraConfiguration`            | Additional settings with the names of PowerDNS. They take precedence over the generated ones                                                                                                           | `{}`                    |
+| `existingConfigmap`             | Name of an existing ConfigMap with the key `pdns.conf`, which replaces the whole generated configuration                                                                                               | `""`                    |
+| `startupTimeout`                | Seconds that a pod waits for the tables of the database, and for the GeoIP databases, before it is restarted                                                                                           | `300`                   |
+| `command`                       | Override default container command (useful when using custom images)                                                                                                                                   | `[]`                    |
+| `args`                          | Override default container args (useful when using custom images)                                                                                                                                      | `[]`                    |
+| `extraEnvVars`                  | Array with extra environment variables to add to the container                                                                                                                                         | `[]`                    |
+| `extraEnvVarsCM`                | Name of existing ConfigMap containing extra env vars for the container                                                                                                                                 | `""`                    |
+| `extraEnvVarsSecret`            | Name of existing Secret containing extra env vars for the container                                                                                                                                    | `""`                    |
 
-```bash
-helm upgrade my-pdns-auth powerdns/powerdns-auth -f values.yaml
-```
+### Database parameters
 
-## 许可证
+| Name                                                       | Description                                                                                                                                                                                                                     | Value            |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `database.type`                                            | Type of the database: postgresql or mysql (also for MariaDB)                                                                                                                                                                    | `postgresql`     |
+| `externalDatabase.host`                                    | Database host                                                                                                                                                                                                                   | `""`             |
+| `externalDatabase.port`                                    | Database port. Empty means 5432 for PostgreSQL and 3306 for MySQL                                                                                                                                                               | `""`             |
+| `externalDatabase.user`                                    | Database user                                                                                                                                                                                                                   | `pdns`           |
+| `externalDatabase.database`                                | Database name                                                                                                                                                                                                                   | `pdns`           |
+| `externalDatabase.password`                                | Database password                                                                                                                                                                                                               | `""`             |
+| `externalDatabase.existingSecret`                          | Name of an existing secret with the database password. `externalDatabase.password` is ignored if set                                                                                                                            | `""`             |
+| `externalDatabase.existingSecretPasswordKey`               | Key of the existing secret that contains the database password                                                                                                                                                                  | `password`       |
+| `databaseClient.postgresql.image.registry`                 | PostgreSQL client image registry                                                                                                                                                                                                | `docker.io`      |
+| `databaseClient.postgresql.image.repository`               | PostgreSQL client image repository                                                                                                                                                                                              | `postgres`       |
+| `databaseClient.postgresql.image.digest`                   | PostgreSQL client image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                               | `""`             |
+| `databaseClient.postgresql.image.pullPolicy`               | PostgreSQL client image pull policy                                                                                                                                                                                             | `IfNotPresent`   |
+| `databaseClient.postgresql.image.pullSecrets`              | PostgreSQL client image pull secrets                                                                                                                                                                                            | `[]`             |
+| `databaseClient.mysql.image.registry`                      | MySQL client image registry                                                                                                                                                                                                     | `docker.io`      |
+| `databaseClient.mysql.image.repository`                    | MySQL client image repository                                                                                                                                                                                                   | `mysql`          |
+| `databaseClient.mysql.image.digest`                        | MySQL client image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                                    | `""`             |
+| `databaseClient.mysql.image.pullPolicy`                    | MySQL client image pull policy                                                                                                                                                                                                  | `IfNotPresent`   |
+| `databaseClient.mysql.image.pullSecrets`                   | MySQL client image pull secrets                                                                                                                                                                                                 | `[]`             |
+| `dbInit.enabled`                                           | Create the tables and indexes that do not exist yet                                                                                                                                                                             | `true`           |
+| `dbInit.createDatabase`                                    | Also create the user and the database, and set the password of the user. This needs the credentials of an administrator                                                                                                         | `false`          |
+| `dbInit.adminUser`                                         | Administrator of the database server. Empty means postgres for PostgreSQL and root for MySQL                                                                                                                                    | `""`             |
+| `dbInit.adminPassword`                                     | Password of the administrator                                                                                                                                                                                                   | `""`             |
+| `dbInit.existingSecret`                                    | Name of an existing secret with the credentials of the administrator. `dbInit.adminPassword` is ignored if set                                                                                                                  | `""`             |
+| `dbInit.existingSecretUserKey`                             | Key of the existing secret that contains the name of the administrator. `dbInit.adminUser` is used if empty                                                                                                                     | `""`             |
+| `dbInit.existingSecretPasswordKey`                         | Key of the existing secret that contains the password of the administrator                                                                                                                                                      | `password`       |
+| `dbInit.timeout`                                           | Time in seconds to wait for the database server                                                                                                                                                                                 | `120`            |
+| `dbInit.backoffLimit`                                      | Number of retries of the job                                                                                                                                                                                                    | `6`              |
+| `dbInit.nodeSelector`                                      | Node labels for the pod of the job                                                                                                                                                                                              | `{}`             |
+| `dbInit.tolerations`                                       | Tolerations for the pod of the job                                                                                                                                                                                              | `[]`             |
+| `dbInit.podSecurityContext.enabled`                        | Enable the security context of the pods                                                                                                                                                                                         | `true`           |
+| `dbInit.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                              | `Always`         |
+| `dbInit.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                                  | `[]`             |
+| `dbInit.podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                                     | `[]`             |
+| `dbInit.podSecurityContext.fsGroup`                        | Set fsGroup of the pods                                                                                                                                                                                                         | `1001`           |
+| `dbInit.containerSecurityContext.enabled`                  | Enable the security context of the containers                                                                                                                                                                                   | `true`           |
+| `dbInit.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                | `{}`             |
+| `dbInit.containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                                                      | `1001`           |
+| `dbInit.containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                                                     | `1001`           |
+| `dbInit.containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                                                                   | `true`           |
+| `dbInit.containerSecurityContext.privileged`               | Set container's Security Context privileged                                                                                                                                                                                     | `false`          |
+| `dbInit.containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                                         | `true`           |
+| `dbInit.containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                                       | `false`          |
+| `dbInit.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                              | `["ALL"]`        |
+| `dbInit.containerSecurityContext.seccompProfile.type`      | Set container's Security Context seccomp profile                                                                                                                                                                                | `RuntimeDefault` |
+| `dbInit.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if dbInit.resources is set (dbInit.resources is recommended for production). | `nano`           |
+| `dbInit.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                               | `{}`             |
 
-Copyright &copy; 2024 Simon Li
+### PowerDNS Auth deployment parameters
+
+| Name                                                | Description                                                                                                                                                                                                       | Value            |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `replicaCount`                                      | Number of replicas to deploy                                                                                                                                                                                      | `2`              |
+| `containerPorts.dns`                                | Port for DNS                                                                                                                                                                                                      | `5353`           |
+| `containerPorts.http`                               | Port for the web server                                                                                                                                                                                           | `8081`           |
+| `extraContainerPorts`                               | Optionally specify extra list of additional ports for the container                                                                                                                                               | `[]`             |
+| `livenessProbe.enabled`                             | Enable livenessProbe                                                                                                                                                                                              | `true`           |
+| `livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                                                           | `10`             |
+| `livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                                                                  | `10`             |
+| `livenessProbe.timeoutSeconds`                      | Timeout seconds for livenessProbe                                                                                                                                                                                 | `5`              |
+| `livenessProbe.failureThreshold`                    | Failure threshold for livenessProbe                                                                                                                                                                               | `6`              |
+| `livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                                                                               | `1`              |
+| `readinessProbe.enabled`                            | Enable readinessProbe                                                                                                                                                                                             | `true`           |
+| `readinessProbe.initialDelaySeconds`                | Initial delay seconds for readinessProbe                                                                                                                                                                          | `2`              |
+| `readinessProbe.periodSeconds`                      | Period seconds for readinessProbe                                                                                                                                                                                 | `5`              |
+| `readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                                                                                | `5`              |
+| `readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                                                                              | `3`              |
+| `readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                                                                              | `1`              |
+| `startupProbe.enabled`                              | Enable startupProbe                                                                                                                                                                                               | `false`          |
+| `startupProbe.initialDelaySeconds`                  | Initial delay seconds for startupProbe                                                                                                                                                                            | `5`              |
+| `startupProbe.periodSeconds`                        | Period seconds for startupProbe                                                                                                                                                                                   | `5`              |
+| `startupProbe.timeoutSeconds`                       | Timeout seconds for startupProbe                                                                                                                                                                                  | `5`              |
+| `startupProbe.failureThreshold`                     | Failure threshold for startupProbe                                                                                                                                                                                | `60`             |
+| `startupProbe.successThreshold`                     | Success threshold for startupProbe                                                                                                                                                                                | `1`              |
+| `customLivenessProbe`                               | Custom livenessProbe that overrides the default one                                                                                                                                                               | `{}`             |
+| `customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                                                                              | `{}`             |
+| `customStartupProbe`                                | Custom startupProbe that overrides the default one                                                                                                                                                                | `{}`             |
+| `resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `small`          |
+| `resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                 | `{}`             |
+| `podSecurityContext.enabled`                        | Enable the security context of the pods                                                                                                                                                                           | `true`           |
+| `podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                | `Always`         |
+| `podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                    | `[]`             |
+| `podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                       | `[]`             |
+| `podSecurityContext.fsGroup`                        | Set fsGroup of the pods                                                                                                                                                                                           | `953`            |
+| `containerSecurityContext.enabled`                  | Enable the security context of the containers                                                                                                                                                                     | `true`           |
+| `containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                  | `{}`             |
+| `containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                                        | `953`            |
+| `containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                                       | `953`            |
+| `containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                                                     | `true`           |
+| `containerSecurityContext.privileged`               | Set container's Security Context privileged                                                                                                                                                                       | `false`          |
+| `containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                           | `true`           |
+| `containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                         | `false`          |
+| `containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                | `["ALL"]`        |
+| `containerSecurityContext.seccompProfile.type`      | Set container's Security Context seccomp profile                                                                                                                                                                  | `RuntimeDefault` |
+| `automountServiceAccountToken`                      | Mount Service Account token in pod                                                                                                                                                                                | `false`          |
+| `hostNetwork`                                       | Use the network of the node                                                                                                                                                                                       | `false`          |
+| `hostAliases`                                       | Deployment pod host aliases                                                                                                                                                                                       | `[]`             |
+| `podLabels`                                         | Extra labels for the pods                                                                                                                                                                                         | `{}`             |
+| `podAnnotations`                                    | Annotations for the pods                                                                                                                                                                                          | `{}`             |
+| `podAffinityPreset`                                 | Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                               | `""`             |
+| `podAntiAffinityPreset`                             | Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                          | `soft`           |
+| `nodeAffinityPreset.type`                           | Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                         | `""`             |
+| `nodeAffinityPreset.key`                            | Node label key to match. Ignored if `affinity` is set                                                                                                                                                             | `""`             |
+| `nodeAffinityPreset.values`                         | Node label values to match. Ignored if `affinity` is set                                                                                                                                                          | `[]`             |
+| `affinity`                                          | Affinity for pod assignment                                                                                                                                                                                       | `{}`             |
+| `nodeSelector`                                      | Node labels for pod assignment                                                                                                                                                                                    | `{}`             |
+| `tolerations`                                       | Tolerations for pod assignment                                                                                                                                                                                    | `[]`             |
+| `topologySpreadConstraints`                         | Topology Spread Constraints for pod assignment spread across your cluster among failure domains                                                                                                                   | `[]`             |
+| `updateStrategy.type`                               | Deployment strategy type.                                                                                                                                                                                         | `RollingUpdate`  |
+| `revisionHistoryLimit`                              | Number of old ReplicaSets to keep                                                                                                                                                                                 | `10`             |
+| `priorityClassName`                                 | Pod priority class name                                                                                                                                                                                           | `""`             |
+| `runtimeClassName`                                  | Name of the runtime class to be used by the pods                                                                                                                                                                  | `""`             |
+| `schedulerName`                                     | Name of the k8s scheduler (other than default) for the pods                                                                                                                                                       | `""`             |
+| `terminationGracePeriodSeconds`                     | Seconds the pods need to terminate gracefully                                                                                                                                                                     | `""`             |
+| `dnsPolicy`                                         | DNS policy of the pods                                                                                                                                                                                            | `""`             |
+| `dnsConfig`                                         | DNS configuration of the pods                                                                                                                                                                                     | `{}`             |
+| `lifecycleHooks`                                    | for the container to automate configuration before or after startup. By default, the container waits 5 seconds before it stops                                                                                    | `{}`             |
+| `extraVolumes`                                      | Optionally specify extra list of additional volumes for the pods                                                                                                                                                  | `[]`             |
+| `extraVolumeMounts`                                 | Optionally specify extra list of additional volumeMounts for the container                                                                                                                                        | `[]`             |
+| `sidecars`                                          | Add additional sidecar containers to the pods                                                                                                                                                                     | `[]`             |
+| `initContainers`                                    | Add additional init containers to the pods.                                                                                                                                                                       | `[]`             |
+| `pdb.create`                                        | Enable/disable a Pod Disruption Budget creation                                                                                                                                                                   | `true`           |
+| `pdb.minAvailable`                                  | Minimum number/percentage of pods that should remain scheduled                                                                                                                                                    | `""`             |
+| `pdb.maxUnavailable`                                | Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty                                                                     | `""`             |
+| `autoscaling.vpa.enabled`                           | Enable VPA                                                                                                                                                                                                        | `false`          |
+| `autoscaling.vpa.annotations`                       | Annotations for VPA resource                                                                                                                                                                                      | `{}`             |
+| `autoscaling.vpa.controlledResources`               | VPA List of resources that the vertical pod autoscaler can control. Defaults to cpu and memory                                                                                                                    | `[]`             |
+| `autoscaling.vpa.maxAllowed`                        | VPA Max allowed resources for the pod                                                                                                                                                                             | `{}`             |
+| `autoscaling.vpa.minAllowed`                        | VPA Min allowed resources for the pod                                                                                                                                                                             | `{}`             |
+| `autoscaling.vpa.updatePolicy.updateMode`           | Autoscaling update policy                                                                                                                                                                                         | `Auto`           |
+| `autoscaling.hpa.enabled`                           | Enable HPA                                                                                                                                                                                                        | `false`          |
+| `autoscaling.hpa.minReplicas`                       | Minimum number of replicas                                                                                                                                                                                        | `2`              |
+| `autoscaling.hpa.maxReplicas`                       | Maximum number of replicas                                                                                                                                                                                        | `5`              |
+| `autoscaling.hpa.targetCPU`                         | Target CPU utilization percentage                                                                                                                                                                                 | `75`             |
+| `autoscaling.hpa.targetMemory`                      | Target Memory utilization percentage                                                                                                                                                                              | `""`             |
+| `autoscaling.hpa.behavior`                          | Scaling behavior                                                                                                                                                                                                  | `{}`             |
+
+### Traffic Exposure parameters
+
+| Name                                    | Description                                                                                                                      | Value                    |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `service.type`                          | Service type                                                                                                                     | `ClusterIP`              |
+| `service.ports.dns`                     | Port for DNS, over UDP and TCP                                                                                                   | `53`                     |
+| `service.nodePorts`                     | Specify the nodePort(s) value(s) for the LoadBalancer and NodePort service types.                                                | `{}`                     |
+| `service.ipFamilyPolicy`                | IP family policy: SingleStack, PreferDualStack or RequireDualStack                                                               | `""`                     |
+| `service.clusterIP`                     | PowerDNS Auth service Cluster IP                                                                                                 | `""`                     |
+| `service.loadBalancerIP`                | LoadBalancer service IP address                                                                                                  | `""`                     |
+| `service.loadBalancerSourceRanges`      | PowerDNS Auth service Load Balancer sources                                                                                      | `[]`                     |
+| `service.loadBalancerClass`             | service Load Balancer class if service type is `LoadBalancer` (optional, cloud specific)                                         | `""`                     |
+| `service.extraPorts`                    | Extra ports to expose (normally used with the `sidecar` value)                                                                   | `[]`                     |
+| `service.sessionAffinity`               | Session Affinity for Kubernetes service, can be "None" or "ClientIP"                                                             | `None`                   |
+| `service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                      | `{}`                     |
+| `service.annotations`                   | Service annotations                                                                                                              | `{}`                     |
+| `service.externalTrafficPolicy`         | Local keeps the addresses of the clients, which zone transfers, DNS updates and answers by location need                         | `Local`                  |
+| `ingress.enabled`                       | Set to true to enable ingress record generation                                                                                  | `false`                  |
+| `ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                     | `false`                  |
+| `ingress.pathType`                      | Ingress path type                                                                                                                | `ImplementationSpecific` |
+| `ingress.hostname`                      | Default host for the ingress resource                                                                                            | `powerdns-auth.local`    |
+| `ingress.path`                          | The path of the web server and the API. You may need to set this to '/*' in order to use this                                    | `/`                      |
+| `ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations. | `{}`                     |
+| `ingress.ingressClassName`              | Set the ingressClassName on the ingress record for k8s 1.18+                                                                     | `""`                     |
+| `ingress.tls`                           | Enable TLS for `ingress.hostname`, with the certificate of the secret `<hostname>-tls`                                           | `false`                  |
+| `ingress.extraHosts`                    | The list of additional hostnames to be covered with this ingress record.                                                         | `[]`                     |
+| `ingress.extraPaths`                    | Any additional arbitrary paths that may need to be added to the ingress under the main host.                                     | `[]`                     |
+| `ingress.extraTls`                      | The tls configuration for additional hostnames to be covered with this ingress record.                                           | `[]`                     |
+| `ingress.secrets`                       | If you're providing your own certificates, please use this to add the certificates as secrets                                    | `[]`                     |
+| `ingress.extraRules`                    | The list of additional rules to be added to this ingress record. Evaluated as a template                                         | `[]`                     |
+| `networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                              | `true`                   |
+| `networkPolicy.allowExternal`           | Don't require the label `<fullname>-client: "true"` for connections                                                              | `true`                   |
+| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations. Otherwise only DNS and the ports of the configured servers       | `true`                   |
+| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
+| `networkPolicy.extraEgress`             | Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                                | `[]`                     |
+| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                           | `{}`                     |
+| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                       | `{}`                     |
+
+### Metrics parameters
+
+| Name                                       | Description                                                                                                                       | Value   |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `metrics.enabled`                          | Enable the resources for Prometheus. The web server has the metrics at /metrics, with the password                                | `false` |
+| `metrics.serviceMonitor.enabled`           | Create ServiceMonitor Resource for scraping metrics using Prometheus Operator                                                     | `false` |
+| `metrics.serviceMonitor.namespace`         | Namespace for the ServiceMonitor Resource (defaults to the Release Namespace). The secret with the password must also exist there | `""`    |
+| `metrics.serviceMonitor.interval`          | Interval at which metrics should be scraped.                                                                                      | `""`    |
+| `metrics.serviceMonitor.scrapeTimeout`     | Timeout after which the scrape is ended                                                                                           | `""`    |
+| `metrics.serviceMonitor.labels`            | Additional labels that can be used so ServiceMonitor will be discovered by Prometheus                                             | `{}`    |
+| `metrics.serviceMonitor.annotations`       | Annotations for the ServiceMonitor                                                                                                | `{}`    |
+| `metrics.serviceMonitor.selector`          | Prometheus instance selector labels                                                                                               | `{}`    |
+| `metrics.serviceMonitor.jobLabel`          | The name of the label on the target service to use as the job name in prometheus.                                                 | `""`    |
+| `metrics.serviceMonitor.honorLabels`       | honorLabels chooses the metric's labels on collisions with target labels                                                          | `false` |
+| `metrics.serviceMonitor.relabelings`       | RelabelConfigs to apply to samples before scraping                                                                                | `[]`    |
+| `metrics.serviceMonitor.metricRelabelings` | MetricRelabelConfigs to apply to samples before ingestion                                                                         | `[]`    |
+| `metrics.prometheusRule.enabled`           | Create a PrometheusRule for Prometheus Operator                                                                                   | `false` |
+| `metrics.prometheusRule.namespace`         | Namespace for the PrometheusRule Resource (defaults to the Release Namespace)                                                     | `""`    |
+| `metrics.prometheusRule.labels`            | Additional labels that can be used so PrometheusRule will be discovered by Prometheus                                             | `{}`    |
+| `metrics.prometheusRule.rules`             | PrometheusRule rules to configure                                                                                                 | `[]`    |
+
+### Other parameters
+
+| Name                                          | Description                                                            | Value   |
+| --------------------------------------------- | ---------------------------------------------------------------------- | ------- |
+| `serviceAccount.create`                       | Enable creation of ServiceAccount                                      | `true`  |
+| `serviceAccount.name`                         | The name of the ServiceAccount to use.                                 | `""`    |
+| `serviceAccount.annotations`                  | Additional custom annotations for the ServiceAccount                   | `{}`    |
+| `serviceAccount.automountServiceAccountToken` | Allows auto mount of ServiceAccountToken on the serviceAccount created | `false` |
+
+## Upgrading
+
+### To 2.0.0
+
+所有参数都改了名，要重新写 values。Service 名和 Pod 标签不变，数据库可以继续使用，所以能直接升级。升级前请备份数据库。
+
+| 旧参数 | 新参数 |
+| --- | --- |
+| `database.postgresql.*`、`database.mysql.*` | `externalDatabase.*` |
+| `database.existingSecret`（管理员账号） | `dbInit.createDatabase` 和 `dbInit.existingSecret*` |
+| `dbSync.*` | 合并到 `dbInit` |
+| `dbInit.*.image` | `databaseClient.*.image` |
+| `config.luaRecords`、`geoip`、`geoipVolume`、`geoipZones` | `luaRecords`、`geoip` |
+| `config` 的其他部分 | 单独的参数，或 `extraConfiguration` |
+| `ingress.className` | `ingress.ingressClassName` |
+
+另外要注意：
+
+- **API 不再和 DNS 共用一个 Service**，改在 `<fullname>-webserver` 上，客户端要改地址。
+- **网页和指标现在需要密码。**
+- 要保留原来的 API 密钥，请设置 `webserver.apiKey` 或 `existingSecret`。
+- PowerDNS 从 5.0 升到 5.1。其他变化见[官方升级说明](https://doc.powerdns.com/authoritative/upgrading.html)。
+
+## License
+
+Copyright &copy; 2026 Broadcom. The term "Broadcom" refers to Broadcom Inc. and/or its subsidiaries.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
 
-    http://www.apache.org/licenses/LICENSE-2.0
+<http://www.apache.org/licenses/LICENSE-2.0>
 
 Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,

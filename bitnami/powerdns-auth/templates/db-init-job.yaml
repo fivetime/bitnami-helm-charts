@@ -1,0 +1,123 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.dbInit.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-db-init-%d" (include "common.names.fullname" . | trunc 45 | trimSuffix "-") .Release.Revision }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: db-init
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+spec:
+  backoffLimit: {{ .Values.dbInit.backoffLimit }}
+  template:
+    metadata:
+      labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 8 }}
+        app.kubernetes.io/component: db-init
+      {{- if .Values.commonAnnotations }}
+      annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "powerdns-auth.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "powerdns-auth.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      {{- if .Values.dbInit.nodeSelector }}
+      nodeSelector: {{- include "common.tplvalues.render" ( dict "value" .Values.dbInit.nodeSelector "context" $ ) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.dbInit.tolerations }}
+      tolerations: {{- include "common.tplvalues.render" ( dict "value" .Values.dbInit.tolerations "context" $ ) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.dbInit.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.dbInit.podSecurityContext "context" $) | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # The schema belongs to the version of PowerDNS
+        - name: copy-schema
+          image: {{ include "powerdns-auth.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.dbInit.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.dbInit.containerSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
+          command:
+            - bash
+            - -ec
+          args:
+            - cp /usr/local/share/doc/pdns/schema.{pgsql,mysql}.sql /schema/
+          {{- if .Values.dbInit.resources }}
+          resources: {{- toYaml .Values.dbInit.resources | nindent 12 }}
+          {{- else if ne .Values.dbInit.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.dbInit.resourcesPreset) | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: empty-dir
+              mountPath: /schema
+              subPath: schema-dir
+      containers:
+        - name: db-init
+          image: {{ include "powerdns-auth.databaseClient.image" . }}
+          imagePullPolicy: {{ (get .Values.databaseClient .Values.database.type).image.pullPolicy }}
+          {{- if .Values.dbInit.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.dbInit.containerSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
+          command:
+            - bash
+            - /scripts/db-init.sh
+          env:
+            - name: DATABASE_HOST
+              value: {{ tpl .Values.externalDatabase.host . | quote }}
+            - name: DATABASE_PORT
+              value: {{ include "powerdns-auth.database.port" . | quote }}
+            - name: DATABASE_NAME
+              value: {{ .Values.externalDatabase.database | quote }}
+            - name: DATABASE_USER
+              value: {{ .Values.externalDatabase.user | quote }}
+            - name: DATABASE_PASSWORD
+              valueFrom: {{- include "powerdns-auth.secretKeyRef" (dict "existingSecret" .Values.externalDatabase.existingSecret "existingKey" .Values.externalDatabase.existingSecretPasswordKey "key" "database-password" "context" $) | nindent 16 }}
+            {{- if .Values.dbInit.createDatabase }}
+            - name: DATABASE_ADMIN_USER
+              {{- if and .Values.dbInit.existingSecret .Values.dbInit.existingSecretUserKey }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ tpl .Values.dbInit.existingSecret . }}
+                  key: {{ .Values.dbInit.existingSecretUserKey }}
+              {{- else }}
+              value: {{ .Values.dbInit.adminUser | default (ternary "root" "postgres" (eq .Values.database.type "mysql")) | quote }}
+              {{- end }}
+            - name: DATABASE_ADMIN_PASSWORD
+              valueFrom: {{- include "powerdns-auth.secretKeyRef" (dict "existingSecret" .Values.dbInit.existingSecret "existingKey" .Values.dbInit.existingSecretPasswordKey "key" "database-admin-password" "context" $) | nindent 16 }}
+            {{- end }}
+            {{- if or .Values.tsig.keys .Values.tsig.existingSecret }}
+            - name: TSIG_KEYS
+              valueFrom: {{- include "powerdns-auth.secretKeyRef" (dict "existingSecret" .Values.tsig.existingSecret "existingKey" "tsig-keys" "key" "tsig-keys" "context" $) | nindent 16 }}
+            {{- end }}
+            - name: DATABASE_TIMEOUT
+              value: {{ .Values.dbInit.timeout | quote }}
+          {{- if .Values.dbInit.resources }}
+          resources: {{- toYaml .Values.dbInit.resources | nindent 12 }}
+          {{- else if ne .Values.dbInit.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.dbInit.resourcesPreset) | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: empty-dir
+              mountPath: /tmp
+              subPath: tmp-dir
+            - name: empty-dir
+              mountPath: /schema
+              subPath: schema-dir
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: empty-dir
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: {{ printf "%s-scripts" (include "common.names.fullname" .) }}
+{{- end }}

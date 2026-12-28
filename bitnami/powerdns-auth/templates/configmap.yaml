@@ -1,13 +1,13 @@
 {{- /*
-Copyright Simon Li. All Rights Reserved.
+Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- if or .Values.dbInit.enabled .Values.dbSync.enabled }}
+{{- if not .Values.existingConfigmap }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "common.names.fullname" . }}-scripts
+  name: {{ include "common.names.fullname" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
     app.kubernetes.io/component: auth
@@ -15,8 +15,10 @@ metadata:
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 data:
-  db-init.sh: |
-{{- tpl (.Files.Get "resources/scripts/db-init.sh") . | nindent 4 }}
-  db-sync.sh: |
-{{- tpl (.Files.Get "resources/scripts/db-sync.sh") . | nindent 4 }}
+  pdns.conf: |
+    {{- include "powerdns-auth.configuration" . | nindent 4 }}
+  {{- if and .Values.geoip.enabled .Values.geoip.zones }}
+  geoip-zones.yaml: |
+    {{- dict "domains" .Values.geoip.zones | toYaml | nindent 4 }}
+  {{- end }}
 {{- end }}

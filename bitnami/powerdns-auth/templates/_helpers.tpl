@@ -1,50 +1,27 @@
-{{/*
-Copyright Simon Li. All Rights Reserved.
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
-
-{{/* vim: set filetype=mustache: */}}
 
 {{/*
 Return the proper PowerDNS Auth image name
 */}}
 {{- define "powerdns-auth.image" -}}
-{{ include "common.images.image" (dict "imageRoot" .Values.image "global" .Values.global) }}
+{{- include "common.images.image" (dict "imageRoot" .Values.image "global" .Values.global) -}}
 {{- end -}}
 
 {{/*
-Return the proper MySQL image name for db-init
+Return the image with the client of the database
 */}}
-{{- define "powerdns-auth.dbInit.mysql.image" -}}
-{{ include "common.images.image" (dict "imageRoot" .Values.dbInit.mysql.image "global" .Values.global) }}
-{{- end -}}
-
-{{/*
-Return the proper PostgreSQL image name for db-init
-*/}}
-{{- define "powerdns-auth.dbInit.postgresql.image" -}}
-{{ include "common.images.image" (dict "imageRoot" .Values.dbInit.postgresql.image "global" .Values.global) }}
-{{- end -}}
-
-{{/*
-Return the proper MySQL image name for db-sync
-*/}}
-{{- define "powerdns-auth.dbSync.mysql.image" -}}
-{{ include "common.images.image" (dict "imageRoot" .Values.dbSync.mysql.image "global" .Values.global) }}
-{{- end -}}
-
-{{/*
-Return the proper PostgreSQL image name for db-sync
-*/}}
-{{- define "powerdns-auth.dbSync.postgresql.image" -}}
-{{ include "common.images.image" (dict "imageRoot" .Values.dbSync.postgresql.image "global" .Values.global) }}
+{{- define "powerdns-auth.databaseClient.image" -}}
+{{- include "common.images.image" (dict "imageRoot" (get .Values.databaseClient .Values.database.type).image "global" .Values.global) -}}
 {{- end -}}
 
 {{/*
 Return the proper Docker Image Registry Secret Names
 */}}
 {{- define "powerdns-auth.imagePullSecrets" -}}
-{{- include "common.images.pullSecrets" (dict "images" (list .Values.image .Values.dbInit.mysql.image .Values.dbInit.postgresql.image .Values.dbSync.mysql.image .Values.dbSync.postgresql.image) "global" .Values.global) -}}
+{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.image .Values.databaseClient.postgresql.image .Values.databaseClient.mysql.image) "context" $) -}}
 {{- end -}}
 
 {{/*
@@ -59,412 +36,258 @@ Create the name of the service account to use
 {{- end -}}
 
 {{/*
-Return the PowerDNS Auth configuration secret name
+Name of the ConfigMap with the configuration
 */}}
-{{- define "powerdns-auth.configSecretName" -}}
-{{- printf "%s-config" (include "common.names.fullname" .) -}}
-{{- end -}}
-
-{{/*
-Return the database credentials secret name
-*/}}
-{{- define "powerdns-auth.databaseSecretName" -}}
-{{- if .Values.database.existingSecret.enabled -}}
-    {{- .Values.database.existingSecret.name -}}
+{{- define "powerdns-auth.configmapName" -}}
+{{- if .Values.existingConfigmap -}}
+    {{- tpl .Values.existingConfigmap . -}}
 {{- else -}}
-    {{- printf "%s-db" (include "common.names.fullname" .) -}}
+    {{- include "common.names.fullname" . -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Return the database admin credentials secret name
+Name of the secret with the passwords of the web server
 */}}
-{{- define "powerdns-auth.databaseAdminSecretName" -}}
-{{- if .Values.database.existingSecret.enabled -}}
-    {{- .Values.database.existingSecret.name -}}
+{{- define "powerdns-auth.secretName" -}}
+{{- if .Values.existingSecret -}}
+    {{- tpl .Values.existingSecret . -}}
 {{- else -}}
-    {{- printf "%s-db-admin" (include "common.names.fullname" .) -}}
+    {{- include "common.names.fullname" . -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Return the database host
+Name of the secret for ingress.hostname
 */}}
-{{- define "powerdns-auth.databaseHost" -}}
-{{- if eq .Values.database.type "postgresql" -}}
-    {{- .Values.database.postgresql.host -}}
-{{- else -}}
-    {{- .Values.database.mysql.host -}}
-{{- end -}}
+{{- define "powerdns-auth.ingress.secretName" -}}
+{{- printf "%s-tls" (tpl .Values.ingress.hostname . | replace "*." "") -}}
 {{- end -}}
 
 {{/*
-Return the database port
+Reference to a password: in the existing secret, or in the secret of this chart
+{{ include "powerdns-auth.secretKeyRef" (dict "existingSecret" .Values.path.existingSecret "existingKey" "key" "key" "key" "context" $) }}
 */}}
-{{- define "powerdns-auth.databasePort" -}}
-{{- if eq .Values.database.type "postgresql" -}}
-    {{- .Values.database.postgresql.port -}}
-{{- else -}}
-    {{- .Values.database.mysql.port -}}
-{{- end -}}
+{{- define "powerdns-auth.secretKeyRef" -}}
+secretKeyRef:
+{{- if .existingSecret }}
+  name: {{ tpl .existingSecret .context }}
+  key: {{ .existingKey }}
+{{- else }}
+  name: {{ include "common.names.fullname" .context }}
+  key: {{ .key }}
+{{- end }}
 {{- end -}}
 
 {{/*
-Return the database name
+Database port
 */}}
-{{- define "powerdns-auth.databaseName" -}}
-{{- if eq .Values.database.type "postgresql" -}}
-    {{- .Values.database.postgresql.database -}}
-{{- else -}}
-    {{- .Values.database.mysql.database -}}
-{{- end -}}
+{{- define "powerdns-auth.database.port" -}}
+{{- .Values.externalDatabase.port | default (ternary 3306 5432 (eq .Values.database.type "mysql")) -}}
 {{- end -}}
 
 {{/*
-Return the database username
+Password of the database, in the variable that the client library reads. This avoids special characters in pdns.conf
 */}}
-{{- define "powerdns-auth.databaseUsername" -}}
-{{- if eq .Values.database.type "postgresql" -}}
-    {{- .Values.database.postgresql.username -}}
-{{- else -}}
-    {{- .Values.database.mysql.username -}}
-{{- end -}}
+{{- define "powerdns-auth.databasePasswordEnv" -}}
+- name: {{ ternary "MYSQL_PWD" "PGPASSWORD" (eq .Values.database.type "mysql") }}
+  valueFrom: {{- include "powerdns-auth.secretKeyRef" (dict "existingSecret" .Values.externalDatabase.existingSecret "existingKey" .Values.externalDatabase.existingSecretPasswordKey "key" "database-password" "context" $) | nindent 4 }}
 {{- end -}}
 
 {{/*
-Return the database password
-*/}}
-{{- define "powerdns-auth.databasePassword" -}}
-{{- if eq .Values.database.type "postgresql" -}}
-    {{- .Values.database.postgresql.password -}}
-{{- else -}}
-    {{- .Values.database.mysql.password -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Return the database admin username
-*/}}
-{{- define "powerdns-auth.databaseAdminUsername" -}}
-{{- if eq .Values.database.type "postgresql" -}}
-    {{- .Values.database.postgresql.adminUsername -}}
-{{- else -}}
-    {{- .Values.database.mysql.adminUsername -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Return the database admin password
-*/}}
-{{- define "powerdns-auth.databaseAdminPassword" -}}
-{{- if eq .Values.database.type "postgresql" -}}
-    {{- .Values.database.postgresql.adminPassword -}}
-{{- else -}}
-    {{- .Values.database.mysql.adminPassword -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Return true if a secret object should be created for database credentials
-*/}}
-{{- define "powerdns-auth.createDatabaseSecret" -}}
-{{- if not .Values.database.existingSecret.enabled -}}
-    {{- true -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Return true if webserver/API is enabled
-*/}}
-{{- define "powerdns-auth.webserverEnabled" -}}
-{{- if .Values.webserver.enabled -}}
-    {{- true -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Return true if GeoIP backend is enabled
-*/}}
-{{- define "powerdns-auth.geoipEnabled" -}}
-{{- if and .Values.geoip.enabled .Values.geoipZones.enabled -}}
-    {{- true -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Generate PowerDNS configuration
+Settings of PowerDNS. The init container adds the addresses to listen on and the passwords in include-dir
 */}}
 {{- define "powerdns-auth.configuration" -}}
-#################################
-# PowerDNS Authoritative Server Configuration
-# Generated by Helm
-#################################
-
-# Daemon settings
-daemon=no
-guardian=no
-write-pid=no
-disable-syslog=yes
-
-# Network settings
-local-address={{ .Values.config.localAddress }}
-local-port={{ .Values.config.localPort }}
-
-# Logging
-loglevel={{ .Values.config.loglevel }}
-log-dns-details={{ if .Values.config.logDnsDetails }}yes{{ else }}no{{ end }}
-log-dns-queries={{ if .Values.config.logDnsQueries }}yes{{ else }}no{{ end }}
-query-logging={{ if .Values.config.queryLogging }}yes{{ else }}no{{ end }}
-
-# AXFR / Replication
-disable-axfr={{ if .Values.config.disableAxfr }}yes{{ else }}no{{ end }}
-allow-axfr-ips={{ .Values.config.allowAxfrIps }}
-allow-notify-from={{ .Values.config.allowNotifyFrom }}
-
-# Primary/Secondary mode
-primary={{ if .Values.config.primary }}yes{{ else }}no{{ end }}
-secondary={{ if .Values.config.secondary }}yes{{ else }}no{{ end }}
-{{- if .Values.config.alsoNotify }}
-also-notify={{ .Values.config.alsoNotify }}
-{{- end }}
-{{- if .Values.config.onlyNotify }}
-only-notify={{ .Values.config.onlyNotify }}
-{{- end }}
-
-# Autoprimary/Autosecondary
-{{- if .Values.config.autosecondary }}
-autosecondary=yes
-{{- end }}
-{{- if .Values.config.allowUnsignedAutoprimary }}
-allow-unsigned-autoprimary=yes
-{{- end }}
-{{- if .Values.config.allowUnsignedNotify }}
-allow-unsigned-notify=yes
-{{- end }}
-
-# Performance tuning
-{{- if .Values.config.performance }}
-receiver-threads={{ .Values.config.performance.receiverThreads | default 2 }}
-{{- if .Values.config.performance.distributorThreads }}
-distributor-threads={{ .Values.config.performance.distributorThreads }}
-{{- end }}
-signing-threads={{ .Values.config.performance.signingThreads | default 3 }}
-reuseport={{ if .Values.config.performance.reuseport }}yes{{ else }}no{{ end }}
-{{- if .Values.config.performance.udpTruncationThreshold }}
-udp-truncation-threshold={{ .Values.config.performance.udpTruncationThreshold }}
-{{- end }}
-{{- else }}
-# Legacy performance config (deprecated, use config.performance)
-receiver-threads={{ .Values.config.receiverThreads | default 2 }}
-retrieval-threads={{ .Values.config.retrievalThreads | default 2 }}
-signing-threads={{ .Values.config.signingThreads | default 3 }}
-reuseport={{ if .Values.config.reuseport }}yes{{ else }}no{{ end }}
-{{- end }}
-
-# TCP settings
-max-tcp-connection-duration={{ .Values.config.maxTcpConnectionDuration }}
-max-tcp-connections={{ .Values.config.maxTcpConnections }}
-tcp-fast-open={{ .Values.config.tcpFastOpen }}
-
-# DNSSEC defaults
-default-ksk-algorithm={{ .Values.config.defaultKskAlgorithm }}
-default-ksk-size={{ .Values.config.defaultKskSize }}
-{{- if .Values.config.defaultZskAlgorithm }}
-default-zsk-algorithm={{ .Values.config.defaultZskAlgorithm }}
-{{- end }}
-default-zsk-size={{ .Values.config.defaultZskSize }}
-
-# DNAME processing
-dname-processing={{ if .Values.config.dnameProcessing }}yes{{ else }}no{{ end }}
-expand-alias={{ if .Values.config.expandAlias }}yes{{ else }}no{{ end }}
-
-# Security
-version-string={{ .Values.config.versionString }}
-{{- if .Values.config.securityPollSuffix }}
-security-poll-suffix={{ .Values.config.securityPollSuffix }}
-{{- else }}
-security-poll-suffix=
-{{- end }}
-
-# Cache settings
-{{- if .Values.config.cache }}
-cache-ttl={{ .Values.config.cache.ttl | default 20 }}
-negquery-cache-ttl={{ .Values.config.cache.negTtl | default 60 }}
-query-cache-ttl={{ if .Values.config.cache.queryEnabled }}{{ .Values.config.cache.queryTtl | default 20 }}{{ else }}0{{ end }}
-{{- else }}
-# Legacy cache config (deprecated, use config.cache)
-cache-ttl={{ .Values.config.cacheTtl | default 20 }}
-negquery-cache-ttl={{ .Values.config.negqueryCacheTtl | default 60 }}
-query-cache-ttl={{ if .Values.config.queryCacheEnabled }}20{{ else }}0{{ end }}
-{{- end }}
-
-# SOA defaults
-{{- if .Values.config.defaultSoaContent }}
-default-soa-content={{ .Values.config.defaultSoaContent }}
-{{- end }}
-{{- if .Values.config.defaultSoaMail }}
-default-soa-mail={{ .Values.config.defaultSoaMail }}
-{{- end }}
-{{- if .Values.config.defaultSoaName }}
-default-soa-name={{ .Values.config.defaultSoaName }}
-{{- end }}
-default-ttl={{ .Values.config.defaultTtl }}
-
-# DNS UPDATE (RFC 2136)
-{{- if .Values.config.allowDnsupdateFrom }}
-allow-dnsupdate-from={{ .Values.config.allowDnsupdateFrom }}
-dnsupdate={{ if .Values.config.allowDnsupdateFrom }}yes{{ else }}no{{ end }}
-{{- end }}
-{{- if .Values.config.dnsupdateRequireTsig }}
-dnsupdate-require-tsig=yes
-{{- end }}
-{{- if .Values.config.forwardDnsupdate }}
-forward-dnsupdate=yes
-{{- end }}
-
-# LUA records configuration (for dynamic GeoDNS with database backend)
-{{- if .Values.config.luaRecords.enabled }}
-enable-lua-records=yes
-{{- with .Values.config.luaRecords }}
-{{- if .ednsSubnetProcessing }}
-edns-subnet-processing=yes
-{{- end }}
-{{- if .execLimit }}
-lua-records-exec-limit={{ .execLimit }}
-{{- end }}
-{{- if .luaAxfrScript }}
-lua-axfr-script={{ .luaAxfrScript }}
-{{- end }}
-{{- with .healthChecks }}
-{{- if not (eq .enabled false) }}
-{{- if .interval }}
-lua-health-checks-interval={{ .interval }}
-{{- end }}
-{{- if .expireDelay }}
-lua-health-checks-expire-delay={{ .expireDelay }}
-{{- end }}
-{{- /* NOTE: lua-health-checks-max-concurrent and lua-health-checks-timeout are not valid PowerDNS settings */}}
-{{- end }}
-{{- end }}
-{{- end }}
-{{- end }}
-
-# Backend configuration
-{{- /* GeoIP backend is needed for LUA Records geographical functions (pickclosest, country, continent) */}}
-{{- $needGeoip := or .Values.geoip.enabled (and .Values.config.luaRecords.enabled .Values.config.luaRecords.geoipDatabaseFiles) }}
-{{- if eq .Values.database.type "postgresql" }}
-launch={{ if $needGeoip }}geoip,{{ end }}gpgsql
-gpgsql-host={{ include "powerdns-auth.databaseHost" . }}
-gpgsql-port={{ include "powerdns-auth.databasePort" . }}
-gpgsql-dbname={{ include "powerdns-auth.databaseName" . }}
-gpgsql-user={{ include "powerdns-auth.databaseUsername" . }}
-gpgsql-password={{ include "powerdns-auth.databasePassword" . }}
-gpgsql-dnssec=yes
-{{- /* NOTE: gpgsql-prepare-statements removed in PowerDNS 5.0 - prepared statements are always enabled */}}
-{{- else }}
-launch={{ if $needGeoip }}geoip,{{ end }}gmysql
-gmysql-host={{ include "powerdns-auth.databaseHost" . }}
-gmysql-port={{ include "powerdns-auth.databasePort" . }}
-gmysql-dbname={{ include "powerdns-auth.databaseName" . }}
-gmysql-user={{ include "powerdns-auth.databaseUsername" . }}
-gmysql-password={{ include "powerdns-auth.databasePassword" . }}
-gmysql-dnssec=yes
-gmysql-timeout={{ .Values.database.mysql.timeout }}
-{{- end }}
-
-{{- if $needGeoip }}
-# GeoIP backend configuration (required for LUA geo functions)
-{{- if and .Values.config.luaRecords.enabled .Values.config.luaRecords.geoipDatabaseFiles }}
-geoip-database-files={{ join " " .Values.config.luaRecords.geoipDatabaseFiles }}
-{{- else if .Values.geoip.enabled }}
-geoip-database-files={{ join " " .Values.geoip.databases }}
-{{- end }}
-{{- /* geoip-zones-file is only needed for static YAML-based GeoDNS, not for LUA Records */}}
-{{- if and .Values.geoip.enabled .Values.geoipZones.enabled }}
-geoip-zones-file=/etc/powerdns/geoip-zones.yaml
-{{- else if and .Values.geoip.enabled .Values.geoip.zonesFile }}
-geoip-zones-file={{ .Values.geoip.zonesFile }}
-{{- end }}
-{{- if and .Values.geoip.enabled .Values.geoip.dnssecKeydir }}
-geoip-dnssec-keydir={{ .Values.geoip.dnssecKeydir }}
-{{- end }}
-{{- end }}
-
-{{- if .Values.webserver.enabled }}
-# Webserver / API configuration
-webserver=yes
-webserver-address={{ .Values.webserver.address }}
-webserver-port={{ .Values.webserver.port }}
-webserver-allow-from={{ .Values.webserver.allowFrom }}
-{{- if .Values.webserver.password }}
-webserver-password={{ .Values.webserver.password }}
-{{- end }}
-api=yes
-{{- if .Values.webserver.apiKey }}
-api-key={{ .Values.webserver.apiKey }}
-{{- end }}
-{{- end }}
-
-{{- range $key, $value := .Values.config.extra }}
-{{ $key }}={{ $value }}
-{{- end }}
+{{- $backend := ternary "gmysql" "gpgsql" (eq .Values.database.type "mysql") -}}
+{{- $configuration := dict
+  "launch" (ternary (list "geoip" $backend) (list $backend) .Values.geoip.enabled)
+  "include-dir" "/etc/pdns.d"
+  "local-port" .Values.containerPorts.dns
+  "version-string" "anonymous"
+  "security-poll-suffix" ""
+  "disable-syslog" true
+  "write-pid" false
+  "loglevel" .Values.logging.level
+  "log-dns-queries" .Values.logging.queries
+  "receiver-threads" .Values.receiverThreads
+  "distributor-threads" .Values.distributorThreads
+  "reuseport" true
+  "cache-ttl" .Values.cache.packetTTL
+  "query-cache-ttl" .Values.cache.queryTTL
+  "negquery-cache-ttl" .Values.cache.negativeTTL
+  "zone-cache-refresh-interval" .Values.cache.zoneRefreshInterval
+  "primary" .Values.primary
+  "secondary" .Values.secondary
+  "allow-axfr-ips" .Values.zoneTransfer.allowedNetworks
+  "allow-notify-from" .Values.notify.allowedNetworks
+  "also-notify" .Values.notify.servers
+  "edns-subnet-processing" .Values.ednsSubnetProcessing
+  "enable-lua-records" .Values.luaRecords.enabled
+  "webserver" .Values.webserver.enabled
+-}}
+{{- $_ := set $configuration (printf "%s-host" $backend) (tpl .Values.externalDatabase.host .) -}}
+{{- $_ := set $configuration (printf "%s-port" $backend) (include "powerdns-auth.database.port" .) -}}
+{{- $_ := set $configuration (printf "%s-dbname" $backend) .Values.externalDatabase.database -}}
+{{- $_ := set $configuration (printf "%s-user" $backend) .Values.externalDatabase.user -}}
+{{- $_ := set $configuration (printf "%s-dnssec" $backend) true -}}
+{{- if .Values.luaRecords.enabled -}}
+{{- $_ := set $configuration "enable-lua-record-updates" .Values.luaRecords.allowUpdates -}}
+{{- $_ := set $configuration "lua-records-exec-limit" .Values.luaRecords.execLimit -}}
+{{- end -}}
+{{- if .Values.dnsUpdate.enabled -}}
+{{- $_ := set $configuration "dnsupdate" true -}}
+{{- $_ := set $configuration "allow-dnsupdate-from" .Values.dnsUpdate.allowedNetworks -}}
+{{- $_ := set $configuration "dnsupdate-require-tsig" .Values.dnsUpdate.requireTsig -}}
+{{- end -}}
+{{- if .Values.geoip.enabled -}}
+{{- $_ := set $configuration "geoip-database-files" (join " " .Values.geoip.databaseFiles) -}}
+{{- if .Values.geoip.zones -}}
+{{- $_ := set $configuration "geoip-zones-file" "/etc/powerdns/geoip-zones.yaml" -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.webserver.enabled -}}
+{{- $_ := set $configuration "webserver-address" "0.0.0.0" -}}
+{{- $_ := set $configuration "webserver-port" .Values.containerPorts.http -}}
+{{- $_ := set $configuration "webserver-allow-from" .Values.webserver.allowedNetworks -}}
+{{- $_ := set $configuration "api" true -}}
+{{- end -}}
+{{- $extra := include "common.tplvalues.render" (dict "value" .Values.extraConfiguration "context" $) | fromYaml -}}
+{{- range $key, $value := mergeOverwrite $configuration $extra }}
+{{ $key }}={{ include "powerdns-auth.value" $value }}
+{{- end -}}
 {{- end -}}
 
 {{/*
-Compile all warnings into a single message.
+Write a value in the way of pdns.conf
+{{ include "powerdns-auth.value" .Values.path.to.the.value }}
+*/}}
+{{- define "powerdns-auth.value" -}}
+{{- if kindIs "bool" . -}}
+    {{- ternary "yes" "no" . -}}
+{{- else if kindIs "slice" . -}}
+    {{- join "," . -}}
+{{- else if and (kindIs "float64" .) (eq (floor .) .) -}}
+    {{- int64 . -}}
+{{- else if not (kindIs "invalid" .) -}}
+    {{- . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Compile all validation errors into a single message
 */}}
 {{- define "powerdns-auth.validateValues" -}}
 {{- $messages := list -}}
-{{- $messages := append $messages (include "powerdns-auth.validateValues.database" .) -}}
-{{- $messages := append $messages (include "powerdns-auth.validateValues.geoip" .) -}}
-{{- $messages := append $messages (include "powerdns-auth.validateValues.luaRecords" .) -}}
-{{- $messages := without $messages "" -}}
-{{- $message := join "\n" $messages -}}
-{{- if $message -}}
-{{-   printf "\nVALUES VALIDATION:\n%s" $message | fail -}}
+{{- $messages = append $messages (include "powerdns-auth.validateValues.database" .) -}}
+{{- $messages = append $messages (include "powerdns-auth.validateValues.tsig" .) -}}
+{{- $messages = append $messages (include "powerdns-auth.validateValues.geoip" .) -}}
+{{- $messages = append $messages (include "powerdns-auth.validateValues.webserver" .) -}}
+{{- $messages = append $messages (include "powerdns-auth.validateValues.resources" .) -}}
+{{- $messages = without $messages "" -}}
+{{- if $messages -}}
+{{- printf "\nVALUES VALIDATION:\n%s" (join "\n" $messages) | fail -}}
 {{- end -}}
 {{- end -}}
 
-{{/*
-Validate values of PowerDNS Auth - Database
-*/}}
+{{/* Validate values of PowerDNS Auth - Database */}}
 {{- define "powerdns-auth.validateValues.database" -}}
-{{- if not (or (eq .Values.database.type "postgresql") (eq .Values.database.type "mysql")) -}}
-powerdns-auth: database.type
-    Invalid database type. Valid values are "postgresql" or "mysql".
+{{- if not .Values.externalDatabase.host }}
+powerdns-auth: externalDatabase.host
+    The host of the database is required.
 {{- end -}}
-{{- if and (not .Values.database.existingSecret.enabled) (not (include "powerdns-auth.databaseHost" .)) -}}
-powerdns-auth: database host
-    You must provide a database host. Set database.postgresql.host or database.mysql.host.
+{{- if not (or .Values.externalDatabase.password .Values.externalDatabase.existingSecret) }}
+powerdns-auth: externalDatabase.password, externalDatabase.existingSecret
+    The password of the database is required.
+{{- end -}}
+{{- if .Values.dbInit.createDatabase -}}
+{{- if not .Values.dbInit.enabled }}
+powerdns-auth: dbInit.createDatabase
+    This needs dbInit.enabled=true.
+{{- end -}}
+{{- if not (or .Values.dbInit.adminPassword .Values.dbInit.existingSecret) }}
+powerdns-auth: dbInit.adminPassword, dbInit.existingSecret
+    The password of the administrator is required to create the database.
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
-{{/*
-Validate values of PowerDNS Auth - GeoIP
-*/}}
+{{/* Validate values of PowerDNS Auth - TSIG */}}
+{{- define "powerdns-auth.validateValues.tsig" -}}
+{{- if and (or .Values.tsig.keys .Values.tsig.existingSecret) (not .Values.dbInit.enabled) }}
+powerdns-auth: tsig
+    The keys are written by the job, which needs dbInit.enabled=true.
+{{- end -}}
+{{- $names := list -}}
+{{- range $i, $key := .Values.tsig.keys -}}
+{{- $name := toString (default "" $key.name) -}}
+{{- if not (regexMatch "^[a-z0-9_-]+([.][a-z0-9_-]+)*$" $name) }}
+powerdns-auth: tsig.keys[{{ $i }}].name
+    A name in lower case is required, without a dot at the end.
+{{- end -}}
+{{- if has $name $names }}
+powerdns-auth: tsig.keys[{{ $i }}].name
+    The name "{{ $name }}" is used twice.
+{{- end -}}
+{{- if not (has $key.algorithm (list "hmac-md5" "hmac-sha1" "hmac-sha224" "hmac-sha256" "hmac-sha384" "hmac-sha512")) }}
+powerdns-auth: tsig.keys[{{ $i }}].algorithm
+    Must be hmac-md5, hmac-sha1, hmac-sha224, hmac-sha256, hmac-sha384 or hmac-sha512.
+{{- end -}}
+{{- if not (regexMatch "^[A-Za-z0-9+/]+=*$" (toString (default "" $key.secret))) }}
+powerdns-auth: tsig.keys[{{ $i }}].secret
+    A secret in base64 is required.
+{{- end -}}
+{{- $names = append $names $name -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of PowerDNS Auth - GeoIP */}}
 {{- define "powerdns-auth.validateValues.geoip" -}}
-{{- if and .Values.geoip.enabled (not .Values.geoipVolume.enabled) -}}
-powerdns-auth: geoip
-    GeoIP backend is enabled but geoipVolume is not enabled.
-    Set geoipVolume.enabled=true and geoipVolume.existingClaim to mount GeoIP databases.
+{{- if .Values.geoip.enabled -}}
+{{- if not .Values.geoip.databaseFiles }}
+powerdns-auth: geoip.databaseFiles
+    At least one file is required.
 {{- end -}}
-{{- if and .Values.geoipVolume.enabled (not .Values.geoipVolume.existingClaim) -}}
-powerdns-auth: geoipVolume
-    geoipVolume is enabled but existingClaim is not set.
-    Set geoipVolume.existingClaim to the name of a PVC containing GeoIP databases (e.g., from geoip-database chart).
+{{- if not (or .Values.geoip.existingClaim .Values.extraVolumeMounts) }}
+powerdns-auth: geoip.existingClaim
+    A volume claim with the databases is required, or extraVolumes and extraVolumeMounts.
+{{- end -}}
+{{- range $i, $zone := .Values.geoip.zones -}}
+{{- if not (and $zone.domain $zone.ttl $zone.records) }}
+powerdns-auth: geoip.zones[{{ $i }}]
+    The keys "domain", "ttl" and "records" are required.
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
-{{/*
-Validate values of PowerDNS Auth - LUA Records
-*/}}
-{{- define "powerdns-auth.validateValues.luaRecords" -}}
-{{- if .Values.config.luaRecords.enabled -}}
-{{- if and .Values.config.luaRecords.geoipDatabaseFiles (not .Values.geoipVolume.enabled) -}}
-powerdns-auth: luaRecords
-    LUA records with GeoIP functions enabled but geoipVolume is not enabled.
-    You must mount GeoIP database files for country(), continent(), pickclosest() functions.
-    Set geoipVolume.enabled=true and configure the volume source.
+{{/* Validate values of PowerDNS Auth - Web server */}}
+{{- define "powerdns-auth.validateValues.webserver" -}}
+{{- if not .Values.listenAddresses }}
+powerdns-auth: listenAddresses
+    At least one address is required.
 {{- end -}}
+{{- if and .Values.metrics.enabled (not .Values.webserver.enabled) }}
+powerdns-auth: metrics.enabled
+    The metrics need webserver.enabled=true.
+{{- end -}}
+{{- if and .Values.ingress.enabled (not .Values.webserver.enabled) }}
+powerdns-auth: ingress.enabled
+    The Ingress needs webserver.enabled=true.
+{{- end -}}
+{{- if and .Values.webserver.enabled (eq (toString .Values.containerPorts.dns) (toString .Values.containerPorts.http)) }}
+powerdns-auth: containerPorts.http
+    The port is also used by containerPorts.dns.
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of PowerDNS Auth - Resources */}}
+{{- define "powerdns-auth.validateValues.resources" -}}
+{{- if and .Values.pdb.create .Values.pdb.minAvailable .Values.pdb.maxUnavailable }}
+powerdns-auth: pdb.minAvailable, pdb.maxUnavailable
+    Set only one of them.
+{{- end -}}
+{{- if and .Values.autoscaling.hpa.enabled (not (or .Values.autoscaling.hpa.targetCPU .Values.autoscaling.hpa.targetMemory)) }}
+powerdns-auth: autoscaling.hpa.targetCPU, autoscaling.hpa.targetMemory
+    Set at least one of them.
 {{- end -}}
 {{- end -}}

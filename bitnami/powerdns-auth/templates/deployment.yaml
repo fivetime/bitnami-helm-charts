@@ -1,12 +1,12 @@
 {{- /*
-Copyright Simon Li. All Rights Reserved.
+Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-apiVersion: apps/v1
+apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
 kind: Deployment
 metadata:
-  name: {{ template "common.names.fullname" . }}
+  name: {{ include "common.names.fullname" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
     app.kubernetes.io/component: auth
@@ -17,9 +17,7 @@ spec:
   {{- if not .Values.autoscaling.hpa.enabled }}
   replicas: {{ .Values.replicaCount }}
   {{- end }}
-  {{- if .Values.revisionHistoryLimit }}
   revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
-  {{- end }}
   {{- if .Values.updateStrategy }}
   strategy: {{- toYaml .Values.updateStrategy | nindent 4 }}
   {{- end }}
@@ -30,10 +28,11 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/secret-config.yaml") . | sha256sum }}
-        {{- if (include "powerdns-auth.createDatabaseSecret" .) }}
-        checksum/db-secret: {{ include (print $.Template.BasePath "/secret-db.yaml") . | sha256sum }}
+        {{- if not .Values.existingConfigmap }}
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
         {{- end }}
+        {{- /* The secret contains generated values, which differ each time it is rendered */}}
+        checksum/secret: {{ list .Values.webserver.password .Values.webserver.apiKey .Values.externalDatabase.password | toJson | sha256sum }}
         {{- if .Values.podAnnotations }}
         {{- include "common.tplvalues.render" (dict "value" .Values.podAnnotations "context" $) | nindent 8 }}
         {{- end }}
@@ -41,157 +40,144 @@ spec:
         app.kubernetes.io/component: auth
     spec:
       {{- include "powerdns-auth.imagePullSecrets" . | nindent 6 }}
-      serviceAccountName: {{ template "powerdns-auth.serviceAccountName" . }}
-      {{- if .Values.automountServiceAccountToken }}
+      serviceAccountName: {{ include "powerdns-auth.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
-      {{- else }}
-      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- if .Values.hostNetwork }}
+      hostNetwork: true
       {{- end }}
       {{- if .Values.hostAliases }}
       hostAliases: {{- include "common.tplvalues.render" (dict "value" .Values.hostAliases "context" $) | nindent 8 }}
       {{- end }}
-      {{- if .Values.hostNetwork }}
-      hostNetwork: {{ .Values.hostNetwork }}
-      {{- end }}
-      {{- if .Values.hostIPC }}
-      hostIPC: {{ .Values.hostIPC }}
-      {{- end }}
-      {{- if .Values.dnsPolicy }}
-      dnsPolicy: {{ .Values.dnsPolicy }}
-      {{- end }}
-      {{- if .Values.dnsConfig }}
-      dnsConfig: {{- include "common.tplvalues.render" (dict "value" .Values.dnsConfig "context" $) | nindent 8 }}
-      {{- end }}
       {{- if .Values.affinity }}
-      affinity: {{- include "common.tplvalues.render" ( dict "value" .Values.affinity "context" $) | nindent 8 }}
+      affinity: {{- include "common.tplvalues.render" (dict "value" .Values.affinity "context" $) | nindent 8 }}
       {{- else }}
       affinity:
-        podAffinity: {{- include "common.affinities.pods" (dict "type" .Values.podAffinityPreset "customLabels" $podLabels "context" $) | nindent 10 }}
-        podAntiAffinity: {{- include "common.affinities.pods" (dict "type" .Values.podAntiAffinityPreset "customLabels" $podLabels "context" $) | nindent 10 }}
+        podAffinity: {{- include "common.affinities.pods" (dict "type" .Values.podAffinityPreset "component" "auth" "customLabels" $podLabels "context" $) | nindent 10 }}
+        podAntiAffinity: {{- include "common.affinities.pods" (dict "type" .Values.podAntiAffinityPreset "component" "auth" "customLabels" $podLabels "context" $) | nindent 10 }}
         nodeAffinity: {{- include "common.affinities.nodes" (dict "type" .Values.nodeAffinityPreset.type "key" .Values.nodeAffinityPreset.key "values" .Values.nodeAffinityPreset.values) | nindent 10 }}
       {{- end }}
       {{- if .Values.nodeSelector }}
-      nodeSelector: {{- include "common.tplvalues.render" ( dict "value" .Values.nodeSelector "context" $) | nindent 8 }}
+      nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.nodeSelector "context" $) | nindent 8 }}
       {{- end }}
       {{- if .Values.tolerations }}
-      tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.tolerations "context" .) | nindent 8 }}
+      tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.tolerations "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.topologySpreadConstraints }}
+      topologySpreadConstraints: {{- include "common.tplvalues.render" (dict "value" .Values.topologySpreadConstraints "context" $) | nindent 8 }}
       {{- end }}
       {{- if .Values.priorityClassName }}
       priorityClassName: {{ .Values.priorityClassName | quote }}
       {{- end }}
-      {{- if .Values.schedulerName }}
-      schedulerName: {{ .Values.schedulerName | quote }}
-      {{- end }}
       {{- if .Values.runtimeClassName }}
       runtimeClassName: {{ .Values.runtimeClassName | quote }}
       {{- end }}
-      {{- if .Values.topologySpreadConstraints }}
-      topologySpreadConstraints: {{- include "common.tplvalues.render" (dict "value" .Values.topologySpreadConstraints "context" .) | nindent 8 }}
-      {{- end }}
-      {{- if .Values.podSecurityContext.enabled }}
-      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.podSecurityContext "context" $) | nindent 8 }}
+      {{- if .Values.schedulerName }}
+      schedulerName: {{ .Values.schedulerName | quote }}
       {{- end }}
       {{- if .Values.terminationGracePeriodSeconds }}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       {{- end }}
+      {{- if .Values.dnsPolicy }}
+      dnsPolicy: {{ .Values.dnsPolicy }}
+      {{- else if .Values.hostNetwork }}
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- end }}
+      {{- if .Values.dnsConfig }}
+      dnsConfig: {{- include "common.tplvalues.render" (dict "value" .Values.dnsConfig "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.podSecurityContext "context" $) | nindent 8 }}
+      {{- end }}
       initContainers:
-        {{- if .Values.dbSync.enabled }}
-        - name: wait-for-db
-          {{- if eq .Values.database.type "mysql" }}
-          image: {{ template "powerdns-auth.dbSync.mysql.image" . }}
-          imagePullPolicy: {{ .Values.dbSync.mysql.image.pullPolicy }}
-          {{- else }}
-          image: {{ template "powerdns-auth.dbSync.postgresql.image" . }}
-          imagePullPolicy: {{ .Values.dbSync.postgresql.image.pullPolicy }}
+        # Write the settings that depend on the pod and on the secret, then wait for the tables
+        - name: prepare-config
+          image: {{ include "powerdns-auth.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 12 }}
           {{- end }}
-          {{- if .Values.dbSync.containerSecurityContext.enabled }}
-          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.dbSync.containerSecurityContext "context" $) | nindent 12 }}
-          {{- end }}
-          env:
-            {{- if .Values.database.existingSecret.enabled }}
-            - name: DB_USER
-              value: {{ include "powerdns-auth.databaseUsername" . }}
-            - name: DB_PASSWORD
-              value: {{ include "powerdns-auth.databasePassword" . | quote }}
-            {{- else }}
-            - name: DB_USER
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "powerdns-auth.databaseSecretName" . }}
-                  key: DB_USER
-            - name: DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "powerdns-auth.databaseSecretName" . }}
-                  key: DB_PASSWORD
-            {{- end }}
           command:
-            - /bin/sh
-            - -c
+            - bash
+            - -ec
+          args:
             - |
-              {{- if eq .Values.database.type "mysql" }}
-              until mysql -h "{{ include "powerdns-auth.databaseHost" . }}" -P "{{ include "powerdns-auth.databasePort" . }}" \
-                -u "${DB_USER}" -p"${DB_PASSWORD}" "{{ include "powerdns-auth.databaseName" . }}" \
-                -e "SELECT 1 FROM domains LIMIT 1" >/dev/null 2>&1; do
-                echo "Waiting for database schema to be ready..."
-                sleep 5
+              umask 077
+              addresses=()
+              for address in {{ join " " .Values.listenAddresses }}; do
+                if [[ $address != *:* || -n "$(cat /proc/net/if_inet6 2>/dev/null)" ]]; then
+                  addresses+=("$address")
+                fi
               done
-              {{- else }}
-              export PGHOST="{{ include "powerdns-auth.databaseHost" . }}"
-              export PGPORT="{{ include "powerdns-auth.databasePort" . }}"
-              export PGDATABASE="{{ include "powerdns-auth.databaseName" . }}"
-              export PGUSER="${DB_USER}"
-              export PGPASSWORD="${DB_PASSWORD}"
-              until psql -c "SELECT 1 FROM domains LIMIT 1" >/dev/null 2>&1; do
-                echo "Waiting for database schema to be ready..."
-                sleep 5
+              {
+                echo "local-address=${addresses[*]}"
+                {{- if .Values.webserver.enabled }}
+                echo "webserver-password=$(pdnsutil hash-password <<<"$WEBSERVER_PASSWORD")"
+                echo "api-key=$(pdnsutil hash-password <<<"$WEBSERVER_API_KEY")"
+                {{- end }}
+              } >/etc/pdns.d/pod.conf
+              {{- if .Values.geoip.enabled }}
+              for file in{{ range .Values.geoip.databaseFiles }} {{ . | squote }}{{ end }}; do
+                until [[ -r $file ]]; do
+                  if (( SECONDS > {{ .Values.startupTimeout }} )); then
+                    echo "The file $file does not exist" >&2
+                    exit 1
+                  fi
+                  echo "Waiting for the file $file"
+                  sleep 5
+                done
               done
               {{- end }}
-              echo "Database schema is ready!"
-        {{- end }}
-        {{- if and .Values.geoipVolume.enabled .Values.config.luaRecords.enabled .Values.config.luaRecords.geoipDatabaseFiles }}
-        - name: wait-for-geoip
-          image: busybox:1.36
-          imagePullPolicy: IfNotPresent
-          {{- if .Values.dbSync.containerSecurityContext.enabled }}
-          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.dbSync.containerSecurityContext "context" $) | nindent 12 }}
-          {{- end }}
-          command:
-            - /bin/sh
-            - -c
-            - |
-              echo "Waiting for GeoIP databases..."
-              MAX_WAIT=300
-              ELAPSED=0
-              while [ $ELAPSED -lt $MAX_WAIT ]; do
-                ALL_FOUND=true
-                {{- range .Values.config.luaRecords.geoipDatabaseFiles }}
-                if [ ! -f "{{ . }}" ]; then
-                  ALL_FOUND=false
-                  echo "Waiting for {{ . }}..."
+              until error="$(pdnsutil tsigkey list 2>&1 >/dev/null)"; do
+                if (( SECONDS > {{ .Values.startupTimeout }} )); then
+                  echo "The database is not ready after {{ .Values.startupTimeout }} seconds: $error" >&2
+                  exit 1
                 fi
-                {{- end }}
-                if [ "$ALL_FOUND" = "true" ]; then
-                  echo "All GeoIP databases are ready!"
-                  exit 0
-                fi
-                sleep 5
-                ELAPSED=$((ELAPSED + 5))
+                echo "Waiting for the database: $error"
+                sleep 3
               done
-              echo "ERROR: GeoIP databases not found after ${MAX_WAIT}s"
-              echo "Please ensure geoip-database chart is deployed and PVC is populated"
-              exit 1
+          env:
+            {{- include "powerdns-auth.databasePasswordEnv" . | nindent 12 }}
+            {{- if .Values.webserver.enabled }}
+            - name: WEBSERVER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "powerdns-auth.secretName" . }}
+                  key: webserver-password
+            - name: WEBSERVER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "powerdns-auth.secretName" . }}
+                  key: webserver-api-key
+            {{- end }}
+          {{- if .Values.resources }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- else if ne .Values.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.resourcesPreset) | nindent 12 }}
+          {{- end }}
           volumeMounts:
-            - name: geoip-data
-              mountPath: {{ .Values.geoipVolume.mountPath }}
+            - name: empty-dir
+              mountPath: /tmp
+              subPath: tmp-dir
+            - name: empty-dir
+              mountPath: /etc/pdns.d
+              subPath: conf-dir
+            - name: config
+              mountPath: /etc/powerdns
               readOnly: true
-        {{- end }}
+            {{- if and .Values.geoip.enabled .Values.geoip.existingClaim }}
+            - name: geoip
+              mountPath: {{ .Values.geoip.mountPath }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.extraVolumeMounts }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) | nindent 12 }}
+            {{- end }}
         {{- if .Values.initContainers }}
         {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" $) | nindent 8 }}
         {{- end }}
       containers:
         - name: powerdns-auth
-          image: {{ template "powerdns-auth.image" . }}
+          image: {{ include "powerdns-auth.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- if .Values.containerSecurityContext.enabled }}
           securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 12 }}
@@ -203,12 +189,6 @@ spec:
           {{- else }}
           command:
             - pdns_server
-            - --config-dir=/etc/powerdns
-            - --guardian=no
-            - --daemon=no
-            - --disable-syslog
-            - --log-timestamp=no
-            - --write-pid=no
           {{- end }}
           {{- if .Values.diagnosticMode.enabled }}
           args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 12 }}
@@ -216,9 +196,11 @@ spec:
           args: {{- include "common.tplvalues.render" (dict "value" .Values.args "context" $) | nindent 12 }}
           {{- end }}
           env:
+            {{- include "powerdns-auth.databasePasswordEnv" . | nindent 12 }}
             {{- if .Values.extraEnvVars }}
             {{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" $) | nindent 12 }}
             {{- end }}
+          {{- if or .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
           envFrom:
             {{- if .Values.extraEnvVarsCM }}
             - configMapRef:
@@ -228,139 +210,95 @@ spec:
             - secretRef:
                 name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsSecret "context" $) }}
             {{- end }}
+          {{- end }}
           ports:
             - name: dns-udp
-              containerPort: {{ .Values.config.localPort }}
+              containerPort: {{ .Values.containerPorts.dns }}
               protocol: UDP
             - name: dns-tcp
-              containerPort: {{ .Values.config.localPort }}
+              containerPort: {{ .Values.containerPorts.dns }}
               protocol: TCP
             {{- if .Values.webserver.enabled }}
-            - name: api
-              containerPort: {{ .Values.webserver.port }}
-              protocol: TCP
+            - name: http
+              containerPort: {{ .Values.containerPorts.http }}
+            {{- end }}
+            {{- if .Values.extraContainerPorts }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.extraContainerPorts "context" $) | nindent 12 }}
             {{- end }}
           {{- if not .Values.diagnosticMode.enabled }}
-          {{- if .Values.customStartupProbe }}
-          startupProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customStartupProbe "context" $) | nindent 12 }}
-          {{- else if .Values.startupProbe.enabled }}
-          startupProbe:
-            {{- if .Values.webserver.enabled }}
-            httpGet:
-              path: /
-              port: api
-              scheme: HTTP
-            {{- else }}
-            tcpSocket:
-              port: dns-tcp
-            {{- end }}
-            initialDelaySeconds: {{ .Values.startupProbe.initialDelaySeconds }}
-            periodSeconds: {{ .Values.startupProbe.periodSeconds }}
-            timeoutSeconds: {{ .Values.startupProbe.timeoutSeconds }}
-            failureThreshold: {{ .Values.startupProbe.failureThreshold }}
-            successThreshold: {{ .Values.startupProbe.successThreshold }}
-          {{- end }}
           {{- if .Values.customLivenessProbe }}
           livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customLivenessProbe "context" $) | nindent 12 }}
           {{- else if .Values.livenessProbe.enabled }}
-          livenessProbe:
-            {{- if .Values.webserver.enabled }}
-            httpGet:
-              path: /
-              port: api
-              scheme: HTTP
-            {{- else }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.livenessProbe "enabled") "context" $) | nindent 12 }}
             tcpSocket:
               port: dns-tcp
-            {{- end }}
-            initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
-            periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
-            timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
-            failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
-            successThreshold: {{ .Values.livenessProbe.successThreshold }}
           {{- end }}
           {{- if .Values.customReadinessProbe }}
           readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customReadinessProbe "context" $) | nindent 12 }}
           {{- else if .Values.readinessProbe.enabled }}
-          readinessProbe:
-            {{- if .Values.webserver.enabled }}
-            httpGet:
-              path: /
-              port: api
-              scheme: HTTP
-            {{- else }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.readinessProbe "enabled") "context" $) | nindent 12 }}
             tcpSocket:
               port: dns-tcp
-            {{- end }}
-            initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
-            periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
-            timeoutSeconds: {{ .Values.readinessProbe.timeoutSeconds }}
-            failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
-            successThreshold: {{ .Values.readinessProbe.successThreshold }}
           {{- end }}
+          {{- if .Values.customStartupProbe }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customStartupProbe "context" $) | nindent 12 }}
+          {{- else if .Values.startupProbe.enabled }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.startupProbe "enabled") "context" $) | nindent 12 }}
+            tcpSocket:
+              port: dns-tcp
+          {{- end }}
+          {{- end }}
+          {{- if .Values.lifecycleHooks }}
+          lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.lifecycleHooks "context" $) | nindent 12 }}
+          {{- else }}
+          lifecycle:
+            preStop:
+              exec:
+                # Keep serving until the endpoints are updated
+                command:
+                  - sleep
+                  - "5"
           {{- end }}
           {{- if .Values.resources }}
           resources: {{- toYaml .Values.resources | nindent 12 }}
           {{- else if ne .Values.resourcesPreset "none" }}
           resources: {{- include "common.resources.preset" (dict "type" .Values.resourcesPreset) | nindent 12 }}
           {{- end }}
-          {{- if .Values.lifecycleHooks }}
-          lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.lifecycleHooks "context" $) | nindent 12 }}
-          {{- end }}
           volumeMounts:
-            - name: config
-              mountPath: /etc/powerdns/pdns.conf
-              subPath: pdns.conf
-              readOnly: true
-            - name: tmp
+            - name: empty-dir
               mountPath: /tmp
-            - name: run
-              mountPath: /run
-            {{- if and .Values.geoip.enabled .Values.geoipZones.enabled }}
-            - name: geoip-zones
-              mountPath: /etc/powerdns/geoip-zones.yaml
-              subPath: geoip-zones.yaml
+              subPath: tmp-dir
+            - name: empty-dir
+              mountPath: /var/run/pdns
+              subPath: run-dir
+            - name: empty-dir
+              mountPath: /etc/pdns.d
+              subPath: conf-dir
+            - name: config
+              mountPath: /etc/powerdns
               readOnly: true
-            {{- end }}
-            {{- if .Values.geoipVolume.enabled }}
-            - name: geoip-data
-              mountPath: {{ .Values.geoipVolume.mountPath }}
+            {{- if and .Values.geoip.enabled .Values.geoip.existingClaim }}
+            - name: geoip
+              mountPath: {{ .Values.geoip.mountPath }}
               readOnly: true
-            {{- end }}
-            {{- if .Values.persistence.enabled }}
-            - name: data
-              mountPath: {{ .Values.persistence.mountPath }}
             {{- end }}
             {{- if .Values.extraVolumeMounts }}
             {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) | nindent 12 }}
             {{- end }}
         {{- if .Values.sidecars }}
-        {{- include "common.tplvalues.render" ( dict "value" .Values.sidecars "context" $) | nindent 8 }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.sidecars "context" $) | nindent 8 }}
         {{- end }}
       volumes:
+        - name: empty-dir
+          emptyDir: {}
         - name: config
-          secret:
-            secretName: {{ include "powerdns-auth.configSecretName" . }}
-            defaultMode: 0444
-        - name: tmp
-          emptyDir: {}
-        - name: run
-          emptyDir: {}
-        {{- if and .Values.geoip.enabled .Values.geoipZones.enabled }}
-        - name: geoip-zones
           configMap:
-            name: {{ include "common.names.fullname" . }}-geoip-zones
-            defaultMode: 0444
-        {{- end }}
-        {{- if and .Values.geoipVolume.enabled .Values.geoipVolume.existingClaim }}
-        - name: geoip-data
+            name: {{ include "powerdns-auth.configmapName" . }}
+        {{- if and .Values.geoip.enabled .Values.geoip.existingClaim }}
+        - name: geoip
           persistentVolumeClaim:
-            claimName: {{ .Values.geoipVolume.existingClaim }}
-        {{- end }}
-        {{- if .Values.persistence.enabled }}
-        - name: data
-          persistentVolumeClaim:
-            claimName: {{ .Values.persistence.existingClaim | default (include "common.names.fullname" .) }}
+            claimName: {{ tpl .Values.geoip.existingClaim . }}
+            readOnly: true
         {{- end }}
         {{- if .Values.extraVolumes }}
         {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" $) | nindent 8 }}

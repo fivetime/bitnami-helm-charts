@@ -1,5 +1,5 @@
-{{/*
-Copyright Simon Li. All Rights Reserved.
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
@@ -15,7 +15,7 @@ metadata:
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
-  {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.podLabels .Values.commonLabels) "context" .) }}
+  {{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.podLabels .Values.commonLabels ) "context" . ) }}
   podSelector:
     matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 6 }}
       app.kubernetes.io/component: powerdns-admin
@@ -27,50 +27,57 @@ spec:
     - {}
   {{- else }}
   egress:
-    # Allow DNS resolution
+    # Allow dns resolution
     - ports:
         - port: 53
           protocol: UDP
         - port: 53
           protocol: TCP
-    # Allow connection to database
+    {{- /* The policy applies after the translation of a Service to its pods, so their port is needed for a Service with a different one */}}
+    {{- $ports := list }}
     {{- if ne .Values.database.type "sqlite" }}
-    - ports:
-        - port: {{ include "powerdns-admin.databasePort" . }}
-          protocol: TCP
+    {{- $ports = append $ports (include "powerdns-admin.database.port" .) }}
     {{- end }}
-    # Allow connection to PowerDNS API
-    {{- if .Values.powerdnsApi.enabled }}
-    - ports:
-        - port: 8081
-          protocol: TCP
-    {{- end }}
-    # Allow connection to LDAP
-    {{- if .Values.auth.ldap.enabled }}
-    - ports:
-        - port: 389
-          protocol: TCP
-        - port: 636
-          protocol: TCP
-    {{- end }}
-    # Allow connection to SMTP
     {{- if .Values.mail.enabled }}
+    {{- $ports = append $ports (toString .Values.mail.port) }}
+    {{- end }}
+    {{- $urls := list .Values.powerdnsApi.url }}
+    {{- with .Values.auth }}
+    {{- if .ldap.enabled }}
+    {{- $urls = append $urls .ldap.uri }}
+    {{- end }}
+    {{- if .oidc.enabled }}
+    {{- $urls = concat $urls (list .oidc.metadataUrl .oidc.apiUrl .oidc.authorizeUrl .oidc.tokenUrl) }}
+    {{- end }}
+    {{- if .saml.enabled }}
+    {{- $urls = append $urls .saml.metadataUrl }}
+    {{- end }}
+    {{- if or .google.enabled .github.enabled .azure.enabled }}
+    {{- $ports = append $ports "443" }}
+    {{- end }}
+    {{- end }}
+    {{- range compact $urls }}
+    {{- $ports = append $ports (include "powerdns-admin.urlPort" .) }}
+    {{- end }}
+    {{- if $ports }}
+    # Allow the servers that are configured
     - ports:
-        - port: {{ .Values.mail.port }}
+        {{- range $ports | uniq | sortAlpha }}
+        - port: {{ . }}
           protocol: TCP
+        {{- end }}
     {{- end }}
     {{- if .Values.networkPolicy.extraEgress }}
-    {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.extraEgress "context" $) | nindent 4 }}
+    {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraEgress "context" $ ) | nindent 4 }}
     {{- end }}
   {{- end }}
   ingress:
     - ports:
         - port: {{ .Values.containerPorts.http }}
-          protocol: TCP
       {{- if not .Values.networkPolicy.allowExternal }}
       from:
         - podSelector:
-            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 14 }}
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 14 }}
         - podSelector:
             matchLabels:
               {{ include "common.names.fullname" . }}-client: "true"
@@ -90,6 +97,6 @@ spec:
         {{- end }}
       {{- end }}
     {{- if .Values.networkPolicy.extraIngress }}
-    {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.extraIngress "context" $) | nindent 4 }}
+    {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraIngress "context" $ ) | nindent 4 }}
     {{- end }}
 {{- end }}

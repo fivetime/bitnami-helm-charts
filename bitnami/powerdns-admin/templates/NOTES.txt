@@ -2,95 +2,65 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
+{{- $fullname := include "common.names.fullname" . }}
+{{- $namespace := include "common.names.namespace" . }}
+
 ** Please be patient while the chart is being deployed **
 
 {{- if .Values.diagnosticMode.enabled }}
+
 The chart has been deployed in diagnostic mode. All probes have been disabled and the command has been overwritten with:
 
   command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 4 }}
   args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 4 }}
 
-Get the list of pods by executing:
+Get a shell in the pod:
 
-  kubectl get pods --namespace {{ include "common.names.namespace" . | quote }} -l app.kubernetes.io/instance={{ .Release.Name }}
+    kubectl exec --namespace {{ $namespace }} -ti deploy/{{ $fullname }} -- bash
 
-Access the pod you want to debug by executing
+Then start the application with:
 
-  kubectl exec --namespace {{ include "common.names.namespace" . | quote }} -ti <NAME OF THE POD> -- bash
-
+    /opt/scenario/entrypoint.sh gunicorn 'powerdnsadmin:create_app()'
 {{- else }}
 
-PowerDNS-Admin can be accessed through the following DNS name from within your cluster:
+PowerDNS-Admin is available inside the cluster at:
 
-    {{ include "common.names.fullname" . }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }} (port {{ .Values.service.ports.http }})
-
-To access PowerDNS-Admin from outside the cluster execute the following commands:
-
+    http://{{ $fullname }}.{{ $namespace }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.http }}{{ .Values.scriptName }}
 {{- if .Values.ingress.enabled }}
 
-1. Get the PowerDNS-Admin URL and associate its hostname to your cluster external IP:
+From outside the cluster:
 
-   export CLUSTER_IP=$(minikube ip) # On Minikube. Use: `kubectl cluster-info` on others K8s clusters
-   echo "PowerDNS-Admin URL: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.hostname }}"
-   echo "$CLUSTER_IP  {{ .Values.ingress.hostname }}" | sudo tee -a /etc/hosts
-
+    http{{ if .Values.ingress.tls }}s{{ end }}://{{ tpl .Values.ingress.hostname . }}{{ .Values.scriptName }}
 {{- else if eq .Values.service.type "NodePort" }}
 
-1. Get the PowerDNS-Admin URL by running these commands:
+From outside the cluster, use the address of a node and this port:
 
-   export NODE_PORT=$(kubectl get --namespace {{ include "common.names.namespace" . }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "common.names.fullname" . }})
-   export NODE_IP=$(kubectl get nodes --namespace {{ include "common.names.namespace" . }} -o jsonpath="{.items[0].status.addresses[0].address}")
-   echo "PowerDNS-Admin URL: http://$NODE_IP:$NODE_PORT"
-
+    kubectl get service --namespace {{ $namespace }} {{ $fullname }} --output jsonpath='{.spec.ports[0].nodePort}'
 {{- else if eq .Values.service.type "LoadBalancer" }}
 
-1. Get the PowerDNS-Admin URL by running these commands:
+From outside the cluster, use this address. It may take a few minutes until it is available:
 
-   NOTE: It may take a few minutes for the LoadBalancer IP to be available.
-         Watch the status with: 'kubectl get svc --namespace {{ include "common.names.namespace" . }} -w {{ include "common.names.fullname" . }}'
+    kubectl get service --namespace {{ $namespace }} {{ $fullname }} --output jsonpath='{.status.loadBalancer.ingress[0]}'
+{{- else }}
 
-   export SERVICE_IP=$(kubectl get svc --namespace {{ include "common.names.namespace" . }} {{ include "common.names.fullname" . }} --template "{{ "{{ range (index .status.loadBalancer.ingress 0) }}{{ . }}{{ end }}" }}")
-   echo "PowerDNS-Admin URL: http://$SERVICE_IP:{{ .Values.service.ports.http }}"
+From your computer, open http://127.0.0.1:8080{{ .Values.scriptName }} after:
 
-{{- else if eq .Values.service.type "ClusterIP" }}
-
-1. Get the PowerDNS-Admin URL by running these commands:
-
-   kubectl port-forward --namespace {{ include "common.names.namespace" . }} svc/{{ include "common.names.fullname" . }} {{ .Values.service.ports.http }}:{{ .Values.service.ports.http }} &
-   echo "PowerDNS-Admin URL: http://127.0.0.1:{{ .Values.service.ports.http }}"
-
+    kubectl port-forward --namespace {{ $namespace }} service/{{ $fullname }} 8080:{{ .Values.service.ports.http }}
 {{- end }}
+{{- if .Values.auth.local.signupEnabled }}
 
-2. Open a browser and access PowerDNS-Admin using the obtained URL.
-
-3. On first access, you will need to create an admin account.
-
-{{- if .Values.powerdnsApi.enabled }}
-
-4. After logging in, configure the PowerDNS API connection:
-   - Go to Settings > PDNS
-   - API URL: {{ .Values.powerdnsApi.url }}
-   - API Version: {{ .Values.powerdnsApi.version }}
-   - API Key: (use the value from your PowerDNS server configuration)
-
+WARNING: Everybody can create an account, and the first one becomes the administrator. Create yours now, then set auth.local.signupEnabled=false.
 {{- end }}
+{{- if not .Values.existingSecret }}
 
+Keep a copy of the secret-key and the salt. The API keys stop working if the salt is lost:
+
+    kubectl get secret --namespace {{ $namespace }} {{ $fullname }} --output yaml
+{{- end }}
 {{- end }}
 
 {{- include "common.warnings.rollingTag" .Values.image }}
+{{- include "common.warnings.resources" (dict "sections" (list "") "context" $) }}
+{{- include "common.warnings.modifiedImages" (dict "images" (list .Values.image .Values.databaseClient.postgresql.image .Values.databaseClient.mysql.image) "context" $) }}
+{{- include "common.errors.insecureImages" (dict "images" (list .Values.image .Values.databaseClient.postgresql.image .Values.databaseClient.mysql.image) "context" $) }}
 {{- include "powerdns-admin.validateValues" . }}
-
-{{- if and (not .Values.powerdnsAdmin.existingSecret) (not .Values.powerdnsAdmin.secretKey) }}
-
-WARNING: You have not set a SECRET_KEY. This is required for secure session handling.
-         Generate one with: python -c "import os; print(os.urandom(32).hex())"
-         Set it via: powerdnsAdmin.secretKey or powerdnsAdmin.existingSecret
-
-{{- end }}
-
-{{- if and (eq .Values.database.type "sqlite") (gt (int .Values.replicaCount) 1) }}
-
-WARNING: You are using SQLite with multiple replicas. SQLite does not support concurrent writes.
-         Consider using PostgreSQL or MySQL for production deployments with multiple replicas.
-
-{{- end }}

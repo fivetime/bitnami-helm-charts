@@ -1,0 +1,146 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if ne .Values.database.type "sqlite" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-scripts" (include "common.names.fullname" .) }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+data:
+  migrate.py: |-
+    # Wait for the database, then update its tables, one replica at a time
+    import hashlib
+    import os
+    import subprocess
+    import sys
+    import time
+
+    sys.path.insert(0, "/app")
+    os.chdir("/app")
+
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import SQLAlchemyError
+    from powerdnsadmin.lib.settings import AppSettings
+
+    timeout = int(os.environ["DATABASE_TIMEOUT"])
+    engine = create_engine(AppSettings.build_database_uri_from_environment(),
+                           isolation_level="AUTOCOMMIT")
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            connection = engine.connect()
+            break
+        except SQLAlchemyError as error:
+            reason = str(getattr(error, "orig", error)).strip()
+            if time.monotonic() > deadline:
+                sys.exit(f"No connection to the database after {timeout} seconds: {reason}")
+            print(f"Waiting for the database: {reason}", flush=True)
+            time.sleep(5)
+
+    # The lock ends with the connection
+    print("Waiting for other replicas", flush=True)
+    if engine.dialect.name == "postgresql":
+        connection.execute(text("SELECT pg_advisory_lock(hashtext('powerdns-admin'))"))
+    else:
+        # The names of locks are shared by all databases of the server
+        name = hashlib.sha256(os.environ["DATABASE_NAME"].encode()).hexdigest()[:40]
+        if connection.execute(text("SELECT GET_LOCK(:name, 600)"), {"name": name}).scalar() != 1:
+            sys.exit("Another replica still updates the database")
+    sys.exit(subprocess.call(["flask", "db", "upgrade"]))
+  {{- if .Values.dbInit.enabled }}
+  db-init.sh: |-
+    #!/bin/bash
+    # Create the user and the database, and set the password of the user
+    set -euo pipefail
+
+    {{- if eq .Values.database.type "postgresql" }}
+    export PGHOST="$DATABASE_HOST" PGPORT="$DATABASE_PORT" PGDATABASE=postgres
+    export PGUSER="$DATABASE_ADMIN_USER" PGPASSWORD="$DATABASE_ADMIN_PASSWORD" PGCONNECT_TIMEOUT=5
+    client=(psql --no-psqlrc --quiet --set=ON_ERROR_STOP=1)
+    query=(--command='SELECT 1')
+    {{- else }}
+    export MYSQL_PWD="$DATABASE_ADMIN_PASSWORD"
+    client=(mysql --host="$DATABASE_HOST" --port="$DATABASE_PORT" --user="$DATABASE_ADMIN_USER" --connect-timeout=5)
+    query=(--execute='SELECT 1')
+    {{- end }}
+
+    until error="$("${client[@]}" "${query[@]}" 2>&1 >/dev/null)"; do
+        if (( SECONDS > DATABASE_TIMEOUT )); then
+            echo "No connection to the database after ${DATABASE_TIMEOUT} seconds: ${error}" >&2
+            exit 1
+        fi
+        echo "Waiting for the database: ${error}"
+        sleep 5
+    done
+
+    {{- if eq .Values.database.type "postgresql" }}
+    "${client[@]}" <<'EOF'
+    \getenv user DATABASE_USER
+    \getenv password DATABASE_PASSWORD
+    \getenv database DATABASE_NAME
+    SELECT format('CREATE ROLE %I LOGIN', :'user')
+        WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'user') \gexec
+    ALTER ROLE :"user" WITH LOGIN PASSWORD :'password';
+    SELECT format('CREATE DATABASE %I OWNER %I', :'database', :'user')
+        WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'database') \gexec
+    EOF
+    PGDATABASE="$DATABASE_NAME" "${client[@]}" <<'EOF'
+    \getenv user DATABASE_USER
+    GRANT ALL ON SCHEMA public TO :"user";
+    EOF
+    {{- else }}
+    # Quote a string, and the name of a database
+    string() { local s="${1//\\/\\\\}"; printf "'%s'" "${s//"'"/"''"}"; }
+    name() { printf '`%s`' "${1//'`'/'``'}"; }
+    user="$(string "$DATABASE_USER")@'%'"
+    password="$(string "$DATABASE_PASSWORD")"
+    database="$(name "$DATABASE_NAME")"
+    "${client[@]}" <<EOF
+    CREATE DATABASE IF NOT EXISTS ${database} CHARACTER SET utf8mb4;
+    CREATE USER IF NOT EXISTS ${user} IDENTIFIED BY ${password};
+    ALTER USER ${user} IDENTIFIED BY ${password};
+    GRANT ALL PRIVILEGES ON ${database}.* TO ${user};
+    EOF
+    {{- end }}
+    echo "The database is ready"
+  {{- end }}
+  {{- if .Values.backup.enabled }}
+  backup.sh: |-
+    #!/bin/bash
+    # Write a backup, and delete the oldest ones
+    set -euo pipefail
+
+    prefix=/backup/powerdns-admin-
+    {{- if eq .Values.database.type "postgresql" }}
+    extension=dump
+    {{- else }}
+    extension=sql.gz
+    {{- end }}
+    file="${prefix}$(date +%Y%m%d-%H%M%S).${extension}"
+    trap 'rm -f "${file}.part"' EXIT
+
+    {{- if eq .Values.database.type "postgresql" }}
+    PGPASSWORD="$DATABASE_PASSWORD" pg_dump --host="$DATABASE_HOST" --port="$DATABASE_PORT" \
+        --username="$DATABASE_USER" --format=custom --no-owner --no-privileges --file="${file}.part" "$DATABASE_NAME"
+    {{- else }}
+    export MYSQL_PWD="$DATABASE_PASSWORD"
+    mysqldump --host="$DATABASE_HOST" --port="$DATABASE_PORT" --user="$DATABASE_USER" \
+        --single-transaction --no-tablespaces --column-statistics=0 "$DATABASE_NAME" | gzip > "${file}.part"
+    {{- end }}
+    mv "${file}.part" "$file"
+
+    # The names contain the time, so they sort by age
+    files=("${prefix}"*."${extension}")
+    for (( i = 0; i < ${#files[@]} - BACKUP_RETENTION; i++ )); do
+        rm -f "${files[i]}"
+    done
+    ls -l /backup
+  {{- end }}
+{{- end }}

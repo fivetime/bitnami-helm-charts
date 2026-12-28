@@ -1,993 +1,677 @@
-# PowerDNS-Admin Helm Chart
+<!--- app-name: PowerDNS-Admin -->
 
-[PowerDNS-Admin](https://github.com/PowerDNS-Admin/PowerDNS-Admin) 是一个功能强大的 PowerDNS Web 管理界面，提供用户管理、区域模板、多种认证方式等企业级功能。
+# PowerDNS-Admin packaged by Broadcom
 
-## 概述
+PowerDNS-Admin 是 PowerDNS 权威服务器的 Web 管理界面，可以管理域名和记录、用户和权限，支持 LDAP、OpenID Connect、SAML 登录，也提供 API。
 
-本 Helm Chart 基于 Bitnami 风格开发，提供生产就绪的 PowerDNS-Admin 部署方案，支持：
-
-- 多种数据库后端（PostgreSQL、MySQL、SQLite）
-- 多种认证方式（LDAP、SAML、OAuth/OIDC、Google、GitHub、Azure AD）
-- 双因素认证（TOTP）
-- 高可用部署（HPA、VPA、PDB）
-- Ingress 和 TLS 支持
-- NetworkPolicy 网络隔离
-- Prometheus/Grafana 监控
-- OpenTelemetry 分布式追踪
-- 自动备份
-
-## 架构图
-
-```
-                                    ┌─────────────────┐
-                                    │    Ingress      │
-                                    │  (可选 TLS)     │
-                                    └────────┬────────┘
-                                             │
-                                    ┌────────▼────────┐
-                                    │     Service     │
-                                    │   (ClusterIP)   │
-                                    └────────┬────────┘
-                                             │
-                    ┌────────────────────────┼────────────────────────┐
-                    │                        │                        │
-           ┌────────▼────────┐      ┌────────▼────────┐      ┌────────▼────────┐
-           │   Pod (PDA)     │      │   Pod (PDA)     │      │   Pod (PDA)     │
-           │   Gunicorn      │      │   Gunicorn      │      │   Gunicorn      │
-           └────────┬────────┘      └────────┬────────┘      └────────┬────────┘
-                    │                        │                        │
-                    └────────────────────────┼────────────────────────┘
-                                             │
-              ┌──────────────────────────────┼──────────────────────────────┐
-              │                              │                              │
-     ┌────────▼────────┐            ┌────────▼────────┐            ┌────────▼────────┐
-     │   PostgreSQL    │            │   PowerDNS      │            │   LDAP/OAuth    │
-     │   (外部)        │            │   Auth API      │            │   (可选)        │
-     └─────────────────┘            └─────────────────┘            └─────────────────┘
-```
+[Overview of PowerDNS-Admin](https://github.com/PowerDNS-Admin/PowerDNS-Admin)
 
 ## TL;DR
 
-```bash
-# 添加依赖
-helm dependency update
+用 SQLite 试用，不需要数据库服务器：
 
-# 安装（使用外部 PostgreSQL）
-helm install powerdns-admin . \
-  --set powerdnsAdmin.secretKey="$(python3 -c 'import os; print(os.urandom(32).hex())')" \
-  --set externalDatabase.host=my-postgresql \
-  --set externalDatabase.password=mypassword
-
-# 安装（使用 SQLite，仅开发环境）
-helm install powerdns-admin . \
-  --set powerdnsAdmin.secretKey="$(python3 -c 'import os; print(os.urandom(32).hex())')" \
-  --set database.type=sqlite
+```console
+helm install powerdns-admin oci://REGISTRY_NAME/REPOSITORY_NAME/powerdns-admin \
+  --set database.type=sqlite \
+  --set auth.local.signupEnabled=true
 ```
 
-## 前提条件
+> 注意：把 `REGISTRY_NAME` 和 `REPOSITORY_NAME` 换成 chart 所在仓库的地址和名字。
+
+## Introduction
+
+这个 chart 部署 PowerDNS-Admin，可以选配创建数据库的 Job 和定时备份。它不包含数据库服务器，也不包含 PowerDNS。
+
+镜像使用 PowerDNS-Admin 官方镜像。
+
+## Prerequisites
 
 - Kubernetes 1.23+
-- Helm 3.8+
-- PV provisioner（如需持久化）
-- 外部数据库（生产环境推荐 PostgreSQL 或 MySQL）
+- Helm 3.8.0+
+- PostgreSQL、MySQL 或 MariaDB 服务器，仅试用时可以不要
+- 支持动态供给的 StorageClass，使用 SQLite 或备份时需要
 
-## 安装
+## Installing the Chart
 
-### 基本安装
+1. 准备数据库密码和 PowerDNS API 密钥：
 
-```bash
-# 生成 SECRET_KEY
-export SECRET_KEY=$(python3 -c "import os; print(os.urandom(32).hex())")
+   ```console
+   kubectl create secret generic powerdns-admin-db --from-literal=password=DB_PASSWORD
+   kubectl create secret generic powerdns-admin-api --from-literal=api-key=API_KEY
+   ```
 
-# 创建数据库 Secret（如使用外部数据库）
-kubectl create secret generic powerdns-admin-db \
-  --from-literal=password=your-db-password
+2. 写 `values.yaml`：
 
-# 安装 Chart
-helm install powerdns-admin . \
-  --set powerdnsAdmin.secretKey="${SECRET_KEY}" \
-  --set externalDatabase.host=my-postgresql \
-  --set externalDatabase.existingSecret=powerdns-admin-db
-```
+   ```yaml
+   externalDatabase:
+     host: postgresql.example.com
+     existingSecret: powerdns-admin-db
+   powerdnsApi:
+     url: http://powerdns-auth:8081
+     existingSecret: powerdns-admin-api
+   auth:
+     local:
+       signupEnabled: true
+   ```
 
-### 使用 values 文件
+3. 安装：
 
-```bash
-helm install powerdns-admin . -f my-values.yaml
-```
+   ```console
+   helm install powerdns-admin oci://REGISTRY_NAME/REPOSITORY_NAME/powerdns-admin --values values.yaml
+   ```
 
-## 卸载
+4. 打开网页，马上注册自己的账号。**第一个注册的人就是管理员**。
+5. 把 `auth.local.signupEnabled` 改回 `false`，再执行 `helm upgrade`。
 
-```bash
+## Uninstalling the Chart
+
+```console
 helm uninstall powerdns-admin
-
-# 清理 PVC（如需要）
-kubectl delete pvc -l app.kubernetes.io/name=powerdns-admin
 ```
 
-## 参数
+SQLite 和备份的卷会保留，不需要时手动删除：
 
-> 本 Chart 包含 363 个可配置参数。
+```console
+kubectl delete pvc --selector app.kubernetes.io/instance=powerdns-admin
+```
 
-### 全局参数
+外部数据库也会保留。以后还要接着用它，请先保存 Secret 里的 `salt`，见下一节。
 
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC | `"auto"` |
-| `global.defaultStorageClass` | Global default StorageClass for Persistent Volume(s) | `""` |
-| `global.imagePullSecrets` | Global Docker registry secret names as an array | `[]` |
-| `global.imageRegistry` | Global Docker image registry | `""` |
-| `global.security.allowInsecureImages` | Allows skipping image verification | `false` |
+## Configuration and installation details
 
-### 通用参数
+### Resource requests and limits
 
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `clusterDomain` | Kubernetes cluster domain name | `"cluster.local"` |
-| `commonAnnotations` | Annotations to add to all deployed objects | `{}` |
-| `commonLabels` | Labels to add to all deployed objects | `{}` |
-| `extraDeploy` | Array of extra objects to deploy with the release | `[]` |
-| `fullnameOverride` | String to fully override common.names.fullname | `""` |
-| `kubeVersion` | Override Kubernetes version | `""` |
-| `nameOverride` | String to partially override common.names.fullname | `""` |
-| `namespaceOverride` | String to fully override common.names.namespace | `""` |
+默认的 `resourcesPreset: small` 适合少量用户，生产环境请设置 `resources`。4 个 worker 空闲时约占 370 MiB 内存，数量由 `gunicorn.workers` 决定。
 
-### 诊断模式
+### Secret key and salt
 
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `diagnosticMode.args` | Args to override all containers in the deployment | 见 values.yaml |
-| `diagnosticMode.command` | Command to override all containers in the deployment | 见 values.yaml |
-| `diagnosticMode.enabled` | Enable diagnostic mode (all probes will be disabled and the command will be overridden) | `false` |
+`secretKey` 用来签名会话，`salt` 用来计算 API key 的哈希。留空时自动生成，升级时保持不变。
 
-### 镜像参数
+`salt` 丢失或改变后，所有 API key 都会失效。用 GitOps 部署时，建议自己准备 Secret：
 
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `image.digest` | PowerDNS-Admin image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag | `""` |
-| `image.pullPolicy` | PowerDNS-Admin image pull policy | `"IfNotPresent"` |
-| `image.pullSecrets` | PowerDNS-Admin image pull secrets | `[]` |
-| `image.registry` | [default: docker.io] PowerDNS-Admin image registry | `"docker.io"` |
-| `image.repository` | [default: powerdnsadmin/pda-legacy] PowerDNS-Admin image repository | `"powerdnsadmin/pda-legacy"` |
-| `image.tag` | PowerDNS-Admin image tag (immutable tags are recommended) | `"v0.4.2"` |
-
-### PowerDNS-Admin 应用配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `powerdnsAdmin.bindAddress` | Listen address | `"0.0.0.0"` |
-| `powerdnsAdmin.csrfCookieSecure` | Set CSRF cookie secure flag | `false` |
-| `powerdnsAdmin.existingSecret` | Name of existing secret containing secretKey and salt | `""` |
-| `powerdnsAdmin.hstsEnabled` | Enable HTTP Strict Transport Security header | `false` |
-| `powerdnsAdmin.logLevel` | Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL) | `"INFO"` |
-| `powerdnsAdmin.offlineMode` | Enable offline mode (disable external JS/CSS) | `false` |
-| `powerdnsAdmin.port` | Listen port | `9191` |
-| `powerdnsAdmin.salt` | Password hashing salt (required) | `""` |
-| `powerdnsAdmin.scriptName` | URL prefix path (e.g., /pdns for reverse proxy) | `""` |
-| `powerdnsAdmin.secretKey` | Flask secret key for session management (required) | `""` |
-| `powerdnsAdmin.serverExternalSsl` | Force HTTPS URL generation | `false` |
-| `powerdnsAdmin.sessionCookieSecure` | Set session cookie secure flag | `false` |
-| `powerdnsAdmin.sessionType` | Session storage type (sqlalchemy, filesystem) | `"sqlalchemy"` |
-| `powerdnsAdmin.signupEnabled` | Allow user self-registration | `true` |
-| `powerdnsAdmin.sqlalchemyEngineOptions` | SQLAlchemy engine options (JSON format) | `""` |
-| `powerdnsAdmin.sqlalchemyTrackModifications` | Enable SQLAlchemy track modifications | `true` |
-
-### PowerDNS API 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `powerdnsApi.enabled` | Enable PowerDNS API integration | `true` |
-| `powerdnsApi.existingSecret` | Name of existing secret containing API key (key: api-key) | `""` |
-| `powerdnsApi.key` | PowerDNS API key | `""` |
-| `powerdnsApi.url` | PowerDNS API URL (e.g., http://powerdns-auth:8081) | `"http://powerdns-auth:8081"` |
-| `powerdnsApi.version` | PowerDNS API version | `"4.5.0"` |
-
-### Gunicorn 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `gunicorn.accessLog` | Access log path ("-" for stdout, "" to disable) | `"-"` |
-| `gunicorn.errorLog` | Error log path ("-" for stderr) | `"-"` |
-| `gunicorn.loglevel` | Gunicorn log level | `"info"` |
-| `gunicorn.timeout` | Worker timeout in seconds | `120` |
-| `gunicorn.workers` | Number of worker processes | `4` |
-
-### 数据库类型配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `database.type` | Database backend type (sqlite, postgresql, mysql) | `"postgresql"` |
-
-### SQLite 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `sqlite.path` | SQLite database path | `"/data/powerdns-admin.db"` |
-
-### 外部数据库配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `externalDatabase.database` | Database name | `"powerdns_admin"` |
-| `externalDatabase.existingSecret` | Name of existing secret containing database password | `""` |
-| `externalDatabase.existingSecretPasswordKey` | Key in existing secret for password | `"password"` |
-| `externalDatabase.host` | Database server host | `""` |
-| `externalDatabase.password` | Database password | `""` |
-| `externalDatabase.port` | Database server port | `5432` |
-| `externalDatabase.username` | Database username | `"powerdns_admin"` |
-
-### 数据库初始化
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `dbInit.enabled` | 启用数据库初始化 Job | `false` |
-| `dbInit.connection.maxRetries` | 数据库连接最大重试次数 | `15` |
-| `dbInit.connection.retryInterval` | 重试间隔 (秒) | `5` |
-| `dbInit.existingSecret.enabled` | 使用已有 Secret (管理员凭据) | `false` |
-| `dbInit.existingSecret.name` | Secret 名称 | `""` |
-| `dbInit.existingSecret.adminUserKey` | 管理员用户名键 | `"user"` |
-| `dbInit.existingSecret.adminPasswordKey` | 管理员密码键 | `"password"` |
-| `dbInit.admin.username` | 管理员用户名 (existingSecret 禁用时) | `"postgres"` |
-| `dbInit.admin.password` | 管理员密码 (existingSecret 禁用时) | `""` |
-| `dbInit.postgresql.image.repository` | PostgreSQL 镜像仓库 | `postgres` |
-| `dbInit.postgresql.image.tag` | PostgreSQL 镜像标签 | `16-alpine` |
-| `dbInit.mysql.image.repository` | MySQL 镜像仓库 | `mysql` |
-| `dbInit.mysql.image.tag` | MySQL 镜像标签 | `8.0` |
-
-### 本地认证
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `auth.local.enabled` | Enable local database authentication | `true` |
-
-### LDAP 认证
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `auth.ldap.adminGroup` | Admin group | `""` |
-| `auth.ldap.adminPassword` | Admin bind password | `""` |
-| `auth.ldap.adminUsername` | Admin bind DN | `"cn=admin,dc=example,dc=com"` |
-| `auth.ldap.baseDn` | Base DN | `"dc=example,dc=com"` |
-| `auth.ldap.domain` | AD domain (for AD type) | `""` |
-| `auth.ldap.enabled` | Enable LDAP authentication | `false` |
-| `auth.ldap.existingSecret` | Name of existing secret containing password (key: bind-password) | `""` |
-| `auth.ldap.filterBasic` | Basic filter | `"(objectClass=inetOrgPerson)"` |
-| `auth.ldap.filterGroup` | Group filter | `"(objectClass=posixGroup)"` |
-| `auth.ldap.filterGroupToAccount` | Group to account filter | `""` |
-| `auth.ldap.filterUsername` | Username filter | `"(uid=%s)"` |
-| `auth.ldap.operatorGroup` | Operator group | `""` |
-| `auth.ldap.sgEnabled` | Enable security group | `false` |
-| `auth.ldap.type` | LDAP type: ldap, ad | `"ldap"` |
-| `auth.ldap.uri` | LDAP server URI | `"ldap://ldap.example.com:389"` |
-| `auth.ldap.userGroup` | User group | `""` |
-
-### SAML 认证
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `auth.saml.assertionEncrypted` | Expect encrypted assertions | `false` |
-| `auth.saml.attributeAccount` | Account attribute name | `""` |
-| `auth.saml.attributeAdmin` | Admin attribute name | `""` |
-| `auth.saml.attributeEmail` | Email attribute name | `"email"` |
-| `auth.saml.attributeGivenname` | Given name attribute name | `"givenname"` |
-| `auth.saml.attributeGroup` | Group attribute name | `""` |
-| `auth.saml.attributeSurname` | Surname attribute name | `"surname"` |
-| `auth.saml.attributeUsername` | Username attribute name | `""` |
-| `auth.saml.certData` | SP certificate data (Base64 encoded) | `""` |
-| `auth.saml.certPath` | Path to SP certificate file | `""` |
-| `auth.saml.debug` | Enable SAML debug mode | `false` |
-| `auth.saml.enabled` | Enable SAML authentication | `false` |
-| `auth.saml.existingSecret` | Name of existing secret containing SAML cert/key | `""` |
-| `auth.saml.groupAdminName` | Admin group name | `""` |
-| `auth.saml.groupOperatorName` | Operator group name | `""` |
-| `auth.saml.groupToAccountMapping` | Group to account mapping | `""` |
-| `auth.saml.idpEntityId` | IdP entity ID | `""` |
-| `auth.saml.idpSsoBinding` | IdP SSO binding format | `""` |
-| `auth.saml.keyData` | SP private key data (Base64 encoded, stored in Secret) | `""` |
-| `auth.saml.keyPath` | Path to SP private key file | `""` |
-| `auth.saml.logout` | Enable SAML logout | `false` |
-| `auth.saml.logoutUrl` | Logout redirect URL | `""` |
-| `auth.saml.metadataCacheLifetime` | Metadata cache lifetime in seconds | `1` |
-| `auth.saml.metadataUrl` | IdP metadata URL | `""` |
-| `auth.saml.nameidFormat` | NameID format | `""` |
-| `auth.saml.path` | Path to SAML configuration directory | `""` |
-| `auth.saml.signRequest` | Sign SAML requests | `false` |
-| `auth.saml.spContactMail` | SP contact email | `""` |
-| `auth.saml.spContactName` | SP contact name | `""` |
-| `auth.saml.spEntityId` | SP entity ID | `""` |
-| `auth.saml.spRequestedAttributes` | SP requested attributes (JSON) | `""` |
-| `auth.saml.wantAttributeStatement` | Require attribute statement (set false for Okta) | `true` |
-| `auth.saml.wantMessageSigned` | Require signed messages | `false` |
-
-### OIDC 认证
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `auth.oidc.accountDescriptionProperty` | Account description property | `""` |
-| `auth.oidc.accountNameProperty` | Account name property | `""` |
-| `auth.oidc.apiUrl` | API URL for user info | `""` |
-| `auth.oidc.authorizeUrl` | Authorization endpoint URL | `""` |
-| `auth.oidc.clientId` | Client ID | `""` |
-| `auth.oidc.clientSecret` | Client secret | `""` |
-| `auth.oidc.email` | Email claim | `"email"` |
-| `auth.oidc.enabled` | Enable OIDC authentication | `false` |
-| `auth.oidc.existingSecret` | Name of existing secret containing client secret (key: client-secret) | `""` |
-| `auth.oidc.firstName` | First name claim | `"given_name"` |
-| `auth.oidc.lastName` | Last name claim | `"family_name"` |
-| `auth.oidc.logoutUrl` | Logout URL | `""` |
-| `auth.oidc.metadataUrl` | OIDC discovery URL | `""` |
-| `auth.oidc.scope` | OAuth scope | `"openid email profile"` |
-| `auth.oidc.tokenUrl` | Token endpoint URL | `""` |
-| `auth.oidc.username` | Username claim | `"preferred_username"` |
-
-### Google OAuth
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `auth.google.clientId` | Google Client ID | `""` |
-| `auth.google.clientSecret` | Google Client secret | `""` |
-| `auth.google.enabled` | Enable Google OAuth | `false` |
-| `auth.google.existingSecret` | Name of existing secret containing client secret (key: client-secret) | `""` |
-| `auth.google.scope` | OAuth scope | `"openid email profile"` |
-
-### GitHub OAuth
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `auth.github.clientId` | GitHub Client ID | `""` |
-| `auth.github.clientSecret` | GitHub Client secret | `""` |
-| `auth.github.enabled` | Enable GitHub OAuth | `false` |
-| `auth.github.existingSecret` | Name of existing secret containing client secret (key: client-secret) | `""` |
-| `auth.github.scope` | OAuth scope | `"user:email"` |
-
-### Azure AD OAuth
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `auth.azure.apiUrl` | API URL | `""` |
-| `auth.azure.authorizeUrl` | Authorization URL | `""` |
-| `auth.azure.clientId` | Azure AD Client ID | `""` |
-| `auth.azure.clientSecret` | Azure AD Client secret | `""` |
-| `auth.azure.enabled` | Enable Azure AD OAuth | `false` |
-| `auth.azure.existingSecret` | Name of existing secret containing client secret (key: client-secret) | `""` |
-| `auth.azure.scope` | OAuth scope | `"User.Read openid email profile"` |
-| `auth.azure.tenantId` | Azure AD Tenant ID | `""` |
-| `auth.azure.tokenUrl` | Token URL | `""` |
-
-### 远程用户认证
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `auth.remoteUser.cookies` | Cookies to clear on logout (comma-separated) | `""` |
-| `auth.remoteUser.enabled` | Enable remote user authentication | `false` |
-| `auth.remoteUser.logoutUrl` | Logout redirect URL | `""` |
-
-### 双因素认证 (TOTP)
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `auth.twoFactor.enabled` | Enable TOTP two-factor authentication | `true` |
-| `auth.twoFactor.issuerName` | Issuer name shown in authenticator apps | `"PowerDNS-Admin"` |
-
-### 验证码配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `captcha.enabled` | Enable CAPTCHA on login | `true` |
-| `captcha.height` | CAPTCHA image height | `60` |
-| `captcha.length` | CAPTCHA character length | `6` |
-| `captcha.sessionKey` | CAPTCHA session key name | `"captcha_image"` |
-| `captcha.width` | CAPTCHA image width | `160` |
-
-### 邮件配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `mail.debug` | Enable mail debug mode | `false` |
-| `mail.defaultSender` | Default sender (tuple format: '("Name", "email@example.com")') | 见 values.yaml |
-| `mail.enabled` | Enable mail notifications | `false` |
-| `mail.existingSecret` | Name of existing secret containing password (key: smtp-password) | `""` |
-| `mail.password` | SMTP password | `""` |
-| `mail.port` | SMTP port | `25` |
-| `mail.server` | SMTP server address | `"localhost"` |
-| `mail.useSsl` | Use SSL | `false` |
-| `mail.useTls` | Use TLS | `false` |
-| `mail.username` | SMTP username | `""` |
-
-### 部署配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `dnsConfig` | DNS Configuration for pod | `{}` |
-| `dnsPolicy` | DNS Policy for pod | `""` |
-| `hostAliases` | Add host aliases | `[]` |
-| `hostIPC` | Specify if host IPC should be enabled for PowerDNS-Admin pod | `false` |
-| `hostNetwork` | Specify if host network should be enabled for PowerDNS-Admin pod | `false` |
-| `podAnnotations` | Annotations for PowerDNS-Admin pods | `{}` |
-| `podLabels` | Extra labels for PowerDNS-Admin pods | `{}` |
-| `priorityClassName` | Priority class name for pod scheduling | `""` |
-| `replicaCount` | Number of PowerDNS-Admin replicas to deploy | `1` |
-| `revisionHistoryLimit` | The number of old ReplicaSets to retain | `10` |
-| `runtimeClassName` | Name of the runtime class to be used | `""` |
-| `schedulerName` | Name of the scheduler to use | `""` |
-| `terminationGracePeriodSeconds` | Termination grace period in seconds | `""` |
-| `updateStrategy.rollingUpdate.maxSurge` | Maximum number of pods that can be created above the desired amount | `1` |
-| `updateStrategy.rollingUpdate.maxUnavailable` | Maximum number of pods that can be unavailable during update | `0` |
-| `updateStrategy.type` | Deployment strategy type | `"RollingUpdate"` |
-
-### 亲和性配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `affinity` | Affinity for pod assignment | `{}` |
-| `nodeAffinityPreset.key` | Node label key to match. Ignored if `affinity` is set | `""` |
-| `nodeAffinityPreset.type` | Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard` | `""` |
-| `nodeAffinityPreset.values` | Node label values to match. Ignored if `affinity` is set | `[]` |
-| `nodeSelector` | Node labels for pod assignment | `{}` |
-| `podAffinityPreset` | Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard` | `""` |
-| `podAntiAffinityPreset` | Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard` | `"soft"` |
-| `tolerations` | Tolerations for pod assignment | `[]` |
-| `topologySpreadConstraints` | Topology Spread Constraints for pod assignment | `[]` |
-
-### 安全配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation | `false` |
-| `containerSecurityContext.capabilities.drop` | List of capabilities to be dropped | 见 values.yaml |
-| `containerSecurityContext.enabled` | Enable containers' Security Context | `true` |
-| `containerSecurityContext.privileged` | Set container's Security Context privileged | `false` |
-| `containerSecurityContext.readOnlyRootFilesystem` | Set container's Security Context readOnlyRootFilesystem | `false` |
-| `containerSecurityContext.runAsGroup` | Set containers' Security Context runAsGroup | `1001` |
-| `containerSecurityContext.runAsNonRoot` | Set container's Security Context runAsNonRoot | `true` |
-| `containerSecurityContext.runAsUser` | Set containers' Security Context runAsUser | `1001` |
-| `containerSecurityContext.seLinuxOptions` | [object,nullable] Set SELinux options in container | `{}` |
-| `containerSecurityContext.seccompProfile.type` | Set container's Security Context seccomp profile | `"RuntimeDefault"` |
-| `podSecurityContext.enabled` | Enable pods' Security Context | `true` |
-| `podSecurityContext.fsGroup` | Set PowerDNS-Admin pod's Security Context fsGroup | `1001` |
-| `podSecurityContext.fsGroupChangePolicy` | Set filesystem group change policy | `"Always"` |
-| `podSecurityContext.supplementalGroups` | Set filesystem extra groups | `[]` |
-| `podSecurityContext.sysctls` | Set kernel settings using the sysctl interface | `[]` |
-
-### 容器配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `args` | Override default container args (useful when using custom images) | `[]` |
-| `command` | Override default container command (useful when using custom images) | `[]` |
-| `extraEnvVars` | Array with extra environment variables to add to the container | `[]` |
-| `extraEnvVarsCM` | Name of existing ConfigMap containing extra env vars | `""` |
-| `extraEnvVarsSecret` | Name of existing Secret containing extra env vars | `""` |
-| `extraVolumeMounts` | Optionally specify extra list of additional volumeMounts for the container | `[]` |
-| `extraVolumes` | Optionally specify extra list of additional volumes for the pod | `[]` |
-| `initContainers` | Add additional init containers to the pod | `[]` |
-| `lifecycleHooks` | for the container to automate configuration before or after startup | `{}` |
-| `sidecars` | Add additional sidecar containers to the pod | `[]` |
-
-### 默认 Init Containers 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `defaultInitContainers.waitForDatabase.enabled` | Enable wait-for-database init container | `true` |
-| `defaultInitContainers.waitForDatabase.image.pullPolicy` | Image pull policy | `"IfNotPresent"` |
-| `defaultInitContainers.waitForDatabase.image.registry` | Image registry | `"docker.io"` |
-| `defaultInitContainers.waitForDatabase.image.repository` | Image repository | `"busybox"` |
-| `defaultInitContainers.waitForDatabase.image.tag` | Image tag | `"1.36"` |
-| `defaultInitContainers.waitForDatabase.resources.limits.cpu` | CPU limit | `"100m"` |
-| `defaultInitContainers.waitForDatabase.resources.limits.memory` | Memory limit | `"64Mi"` |
-| `defaultInitContainers.waitForDatabase.resources.requests.cpu` | CPU request | `"50m"` |
-| `defaultInitContainers.waitForDatabase.resources.requests.memory` | Memory request | `"32Mi"` |
-| `defaultInitContainers.waitForDatabase.timeout` | Timeout in seconds | `300` |
-
-### 资源配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `resources` | Set container requests and limits for different resources like CPU or memory (essential for production workloads) | `{}` |
-| `resourcesPreset` | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set. | `"small"` |
-
-### 容器端口
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `containerPorts.http` | HTTP container port | `9191` |
-
-### 健康检查 - Liveness Probe
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `livenessProbe.enabled` | Enable livenessProbe | `true` |
-| `livenessProbe.failureThreshold` | Failure threshold for livenessProbe | `6` |
-| `livenessProbe.initialDelaySeconds` | Initial delay seconds for livenessProbe | `30` |
-| `livenessProbe.path` | HTTP path for livenessProbe | `"/"` |
-| `livenessProbe.periodSeconds` | Period seconds for livenessProbe | `10` |
-| `livenessProbe.successThreshold` | Success threshold for livenessProbe | `1` |
-| `livenessProbe.timeoutSeconds` | Timeout seconds for livenessProbe | `5` |
-
-### 健康检查 - Readiness Probe
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `readinessProbe.enabled` | Enable readinessProbe | `true` |
-| `readinessProbe.failureThreshold` | Failure threshold for readinessProbe | `3` |
-| `readinessProbe.initialDelaySeconds` | Initial delay seconds for readinessProbe | `10` |
-| `readinessProbe.path` | HTTP path for readinessProbe | `"/"` |
-| `readinessProbe.periodSeconds` | Period seconds for readinessProbe | `10` |
-| `readinessProbe.successThreshold` | Success threshold for readinessProbe | `1` |
-| `readinessProbe.timeoutSeconds` | Timeout seconds for readinessProbe | `5` |
-
-### 健康检查 - Startup Probe
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `startupProbe.enabled` | Enable startupProbe | `true` |
-| `startupProbe.failureThreshold` | Failure threshold for startupProbe | `30` |
-| `startupProbe.initialDelaySeconds` | Initial delay seconds for startupProbe | `5` |
-| `startupProbe.path` | HTTP path for startupProbe | `"/"` |
-| `startupProbe.periodSeconds` | Period seconds for startupProbe | `5` |
-| `startupProbe.successThreshold` | Success threshold for startupProbe | `1` |
-| `startupProbe.timeoutSeconds` | Timeout seconds for startupProbe | `3` |
-
-### 自定义健康检查
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `customLivenessProbe` | Custom livenessProbe that overrides the default one | `{}` |
-| `customReadinessProbe` | Custom readinessProbe that overrides the default one | `{}` |
-| `customStartupProbe` | Custom startupProbe that overrides the default one | `{}` |
-
-### Service 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `service.annotations` | Additional custom annotations for service | `{}` |
-| `service.clusterIP` | Service Cluster IP | `""` |
-| `service.externalTrafficPolicy` | Service external traffic policy | `"Cluster"` |
-| `service.extraPorts` | Extra ports to expose in the service | `[]` |
-| `service.loadBalancerIP` | Service Load Balancer IP | `""` |
-| `service.loadBalancerSourceRanges` | Service Load Balancer sources | `[]` |
-| `service.nodePorts.http` | Node port for HTTP | `""` |
-| `service.ports.http` | HTTP service port | `80` |
-| `service.sessionAffinity` | Session affinity for the service | `"None"` |
-| `service.sessionAffinityConfig` | Additional settings for the sessionAffinity | `{}` |
-| `service.type` | Service type | `"ClusterIP"` |
-
-### Ingress 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `ingress.annotations` | Additional annotations for the Ingress resource | `{}` |
-| `ingress.apiVersion` | Force Ingress API version (automatically detected if not set) | `""` |
-| `ingress.enabled` | Enable ingress record generation | `false` |
-| `ingress.extraHosts` | An array with additional hostname(s) to be covered with the ingress record | `[]` |
-| `ingress.extraPaths` | An array with additional arbitrary paths | `[]` |
-| `ingress.extraRules` | Additional rules to be covered with this ingress record | `[]` |
-| `ingress.extraTls` | TLS configuration for additional hostname(s) | `[]` |
-| `ingress.hostname` | Default host for the ingress record | `"powerdns-admin.local"` |
-| `ingress.className` | IngressClass that will be used to implement the Ingress | `""` |
-| `ingress.path` | Default path for the ingress record | `"/"` |
-| `ingress.pathType` | Ingress path type | `"ImplementationSpecific"` |
-| `ingress.secrets` | Custom TLS certificates as secrets | `[]` |
-| `ingress.selfSigned` | Create a TLS secret using self-signed certificates | `false` |
-| `ingress.tls` | Enable TLS configuration for the hostname | `false` |
-
-### 持久化配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `persistence.accessModes` | PVC Access Mode | 见 values.yaml |
-| `persistence.annotations` | Persistent Volume Claim annotations | `{}` |
-| `persistence.dataSource` | Custom PVC data source | `{}` |
-| `persistence.enabled` | Enable persistence using Persistent Volume Claims | `true` |
-| `persistence.existingClaim` | Name of an existing PVC to use | `""` |
-| `persistence.labels` | Persistent Volume Claim labels | `{}` |
-| `persistence.selector` | Selector to match an existing Persistent Volume | `{}` |
-| `persistence.size` | PVC Storage Request | `"1Gi"` |
-| `persistence.storageClass` | Storage class for the PV claim | `""` |
-
-### ServiceAccount 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `serviceAccount.annotations` | Additional Service Account annotations | `{}` |
-| `serviceAccount.automountServiceAccountToken` | Automount service account token for the pod | `false` |
-| `serviceAccount.create` | Specifies whether a ServiceAccount should be created | `true` |
-| `serviceAccount.name` | Name of the ServiceAccount to use | `""` |
-
-### RBAC 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `rbac.create` | Specifies whether RBAC resources should be created | `false` |
-| `rbac.rules` | Custom RBAC rules to set | `[]` |
-
-### HPA 自动扩缩容
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `autoscaling.hpa.behavior.scaleDown.policies` | Scale down policies | 见 values.yaml |
-| `autoscaling.hpa.behavior.scaleDown.stabilizationWindowSeconds` | Scale down stabilization window (seconds) | `300` |
-| `autoscaling.hpa.behavior.scaleUp.policies` | Scale up policies | 见 values.yaml |
-| `autoscaling.hpa.behavior.scaleUp.selectPolicy` | Scale up policy selection (Max, Min, Disabled) | `"Max"` |
-| `autoscaling.hpa.behavior.scaleUp.stabilizationWindowSeconds` | Scale up stabilization window (seconds) | `0` |
-| `autoscaling.hpa.enabled` | Enable HPA | `false` |
-| `autoscaling.hpa.maxReplicas` | Maximum number of replicas | `10` |
-| `autoscaling.hpa.minReplicas` | Minimum number of replicas | `1` |
-| `autoscaling.hpa.targetCPU` | Target CPU utilization percentage | `80` |
-| `autoscaling.hpa.targetMemory` | Target Memory utilization percentage | `""` |
-
-### VPA 自动扩缩容
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `autoscaling.vpa.annotations` | VPA annotations | `{}` |
-| `autoscaling.vpa.controlledResources` | VPA controlled resources (cpu, memory) | `[]` |
-| `autoscaling.vpa.enabled` | Enable VPA | `false` |
-| `autoscaling.vpa.maxAllowed` | VPA max allowed resources | `{}` |
-| `autoscaling.vpa.minAllowed` | VPA min allowed resources | `{}` |
-| `autoscaling.vpa.updatePolicy.updateMode` | VPA update mode (Auto, Recreate, Initial, Off) | `"Auto"` |
-
-### PodDisruptionBudget 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `pdb.create` | Enable/disable a Pod Disruption Budget creation | `true` |
-| `pdb.maxUnavailable` | Maximum number/percentage of pods that may be made unavailable | `1` |
-| `pdb.minAvailable` | Minimum number/percentage of pods that should remain scheduled | `""` |
-
-### 网络策略配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `networkPolicy.allowExternal` | Don't require server label for connections | `true` |
-| `networkPolicy.allowExternalEgress` | Allow the pod to access any range of port and all destinations | `true` |
-| `networkPolicy.enabled` | Enable network policy | `false` |
-| `networkPolicy.extraEgress` | Add extra egress rules to the NetworkPolicy | `[]` |
-| `networkPolicy.extraIngress` | Add extra ingress rules to the NetworkPolicy | `[]` |
-| `networkPolicy.ingressNSMatchLabels` | Labels to match to allow traffic from other namespaces | `{}` |
-| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces | `{}` |
-
-### 监控 - 基本配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `metrics.enabled` | Enable Prometheus metrics endpoint | `false` |
-| `metrics.path` | Metrics endpoint path | `"/metrics"` |
-| `metrics.port` | Metrics endpoint port (if different from container port) | `""` |
-
-### 监控 - ServiceMonitor
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `metrics.serviceMonitor.enabled` | Create ServiceMonitor resource | `false` |
-| `metrics.serviceMonitor.honorLabels` | Honor labels from the target | `false` |
-| `metrics.serviceMonitor.interval` | Scrape interval | `"30s"` |
-| `metrics.serviceMonitor.jobLabel` | The name of the label on the target service to use as the job name | `""` |
-| `metrics.serviceMonitor.labels` | Additional labels for the ServiceMonitor | `{}` |
-| `metrics.serviceMonitor.metricRelabelings` | Metric relabelings | `[]` |
-| `metrics.serviceMonitor.namespace` | Namespace for the ServiceMonitor | `""` |
-| `metrics.serviceMonitor.relabelings` | Metric relabelings | `[]` |
-| `metrics.serviceMonitor.scrapeTimeout` | Scrape timeout | `"10s"` |
-| `metrics.serviceMonitor.selector` | Additional selector for the ServiceMonitor | `{}` |
-
-### 监控 - PrometheusRule
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `metrics.prometheusRule.enabled` | Create PrometheusRule resource | `false` |
-| `metrics.prometheusRule.labels` | Additional labels for the PrometheusRule | `{}` |
-| `metrics.prometheusRule.namespace` | Namespace for the PrometheusRule | `""` |
-| `metrics.prometheusRule.rules` | PrometheusRule definitions | `[]` |
-
-### 监控 - Grafana Dashboard
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `metrics.grafana.annotations` | Additional annotations for the ConfigMap | `{}` |
-| `metrics.grafana.enabled` | Create Grafana dashboard ConfigMap | `false` |
-| `metrics.grafana.labels.grafana_dashboard` | Grafana dashboard discovery label | `"1"` |
-| `metrics.grafana.namespace` | Namespace for the ConfigMap | `""` |
-
-### 备份配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `backup.enabled` | Enable backup CronJob | `false` |
-| `backup.image.pullPolicy` | Backup image pull policy | `"IfNotPresent"` |
-| `backup.image.registry` | Backup image registry | `"docker.io"` |
-| `backup.image.repository` | Backup image repository | `"postgres"` |
-| `backup.image.tag` | Backup image tag | `"16-alpine"` |
-| `backup.resources.limits.cpu` | CPU limit for backup container | `"500m"` |
-| `backup.resources.limits.memory` | Memory limit for backup container | `"256Mi"` |
-| `backup.resources.requests.cpu` | CPU request for backup container | `"100m"` |
-| `backup.resources.requests.memory` | Memory request for backup container | `"128Mi"` |
-| `backup.retention` | Number of backups to retain | `7` |
-| `backup.schedule` | Cron schedule for backup | `"0 2 * * *"` |
-| `backup.storage.pvc.existingClaim` | Use existing PVC | `""` |
-| `backup.storage.pvc.size` | PVC size | `"5Gi"` |
-| `backup.storage.pvc.storageClass` | PVC storage class | `""` |
-| `backup.storage.s3.bucket` | S3 bucket name | `""` |
-| `backup.storage.s3.endpoint` | S3 endpoint URL | `""` |
-| `backup.storage.s3.existingSecret` | Existing secret with S3 credentials (keys: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) | `""` |
-| `backup.storage.type` | Storage type (pvc or s3) | `"pvc"` |
-
-### OpenTelemetry 配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `opentelemetry.enabled` | Enable OpenTelemetry tracing | `false` |
-| `opentelemetry.endpoint` | OTLP exporter endpoint | `""` |
-| `opentelemetry.propagators` | Trace context propagators | 见 values.yaml |
-| `opentelemetry.sampler.ratio` | Sampling ratio (0.0 to 1.0) | `"0.1"` |
-| `opentelemetry.sampler.type` | Sampler type (e.g., parentbased_traceidratio) | `"parentbased_traceidratio"` |
-| `opentelemetry.serviceName` | Service name for traces | `"powerdns-admin"` |
-
-### 多租户配置
-
-| 参数 | 描述 | 默认值 |
-|------|------|--------|
-| `multiTenancy.defaultTenant` | Default tenant name | `"default"` |
-| `multiTenancy.enabled` | Enable multi-tenancy features | `false` |
-| `multiTenancy.isolationMode` | Isolation mode (namespace or label) | `"namespace"` |
-
-## 配置示例
-
-### 使用外部 PostgreSQL
+```console
+kubectl create secret generic powerdns-admin-keys \
+  --from-literal=secret-key="$(openssl rand -hex 32)" \
+  --from-literal=salt="$(python3 -c 'import bcrypt; print(bcrypt.gensalt().decode())')"
+```
 
 ```yaml
-powerdnsAdmin:
-  secretKey: "your-very-long-secret-key-here"
-
-database:
-  type: postgresql
-
-externalDatabase:
-  host: "postgresql.database.svc.cluster.local"
-  port: 5432
-  database: "powerdns_admin"
-  username: "powerdns_admin"
-  existingSecret: "postgresql-credentials"
+existingSecret: powerdns-admin-keys
 ```
 
-### 启用 LDAP 认证
+`secret-key` 至少 32 个字符，`salt` 必须是 bcrypt 格式，否则 2026.11.0 及以后的版本拒绝启动。
+
+### Create the database
+
+让 Job 创建用户和数据库，它需要数据库的管理员账号：
+
+```yaml
+dbInit:
+  enabled: true
+  existingSecret: postgres-admin
+  existingSecretUserKey: user
+  existingSecretPasswordKey: password
+```
+
+每次安装和升级都会运行。已有的数据库不受影响，用户的密码会改成 `externalDatabase` 里的密码。
+
+表结构由应用 Pod 的 init 容器创建和更新，多个副本依次进行。
+
+### Settings in the web interface
+
+大多数设置既能用参数设置，也能在网页里改。两处都设置时，哪个生效取决于版本：
+
+| 版本 | 生效的设置 |
+| --- | --- |
+| 2026.08.1 | 参数 |
+| 2026.11.0 及以后 | 网页里保存过的设置。`powerdnsApi` 例外，始终用参数 |
+
+没有对应参数的设置，用 `extraEnvVars` 设置，见[设置列表](https://github.com/PowerDNS-Admin/PowerDNS-Admin/blob/master/docs/wiki/configuration/Environment-variables.md)：
+
+```yaml
+extraEnvVars:
+  - name: SITE_NAME
+    value: "My DNS"
+```
+
+### Image version
+
+默认版本是 `v2026.08.1`。**使用 PostgreSQL 时不要升级到 `v2026.11.3`**：它[无法新建用户](https://github.com/PowerDNS-Admin/PowerDNS-Admin/issues/1987)，通过 OIDC、LDAP 首次登录也会失败。请等待包含修复的版本。
+
+MySQL 和 SQLite 没有这个问题，可以使用 `v2026.11.3`，它包含多项安全修复。
+
+数据库升级后不能退回旧版本，升级前请先备份。
+
+### Ingress and HTTPS
+
+```yaml
+ingress:
+  enabled: true
+  ingressClassName: nginx
+  hostname: dns.example.com
+  tls: true
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+sessionCookieSecure: true
+csrfCookieSecure: true
+trustedProxies:
+  - 10.0.0.0/8
+```
+
+- **证书**：从 Secret `<hostname>-tls` 读取，可以由 cert-manager、`ingress.secrets` 或 `ingress.selfSigned` 创建，也可以自己创建。
+- **`trustedProxies`**：填 Ingress Pod 的地址段。不填时，所有用户共用一份登录失败次数，一个人输错密码会影响所有人。2026.11.0 及以后的版本才有这个限制。
+- **没有 HTTPS 时**：把 `serverExternalSsl` 设为 `false`，否则 OAuth 和 OIDC 登录后会跳转到 `https://`。
+
+### Login with LDAP
 
 ```yaml
 auth:
   ldap:
     enabled: true
-    type: "ad"
-    uri: "ldap://ad.example.com:389"
-    baseDn: "DC=example,DC=com"
-    adminUsername: "CN=ldap-reader,OU=Service Accounts,DC=example,DC=com"
-    existingSecret: "ldap-credentials"
-    filterBasic: "(objectClass=user)"
-    filterUsername: "(sAMAccountName=%s)"
-    sgEnabled: true
-    adminGroup: "PowerDNS-Admins"
-    operatorGroup: "PowerDNS-Operators"
-    userGroup: "PowerDNS-Users"
-    domain: "example.com"
+    uri: ldaps://ldap.example.com
+    baseDn: dc=example,dc=com
+    adminUser: cn=reader,dc=example,dc=com
+    existingSecret: powerdns-admin-ldap
+    groupsEnabled: true
+    adminGroup: cn=dns-admins,ou=groups,dc=example,dc=com
 ```
 
-### 启用 OIDC (Keycloak)
+密码放在 Secret 的 `bind-password` 里。
+
+使用 Active Directory 时，再设置 `type: ad`、`domain`、`filterBasic: (objectClass=user)` 和 `filterUsername: sAMAccountName`。
+
+### Login with OpenID Connect
 
 ```yaml
 auth:
   oidc:
     enabled: true
-    clientId: "powerdns-admin"
-    existingSecret: "oidc-credentials"
-    scope: "openid email profile"
-    tokenUrl: "https://keycloak.example.com/realms/master/protocol/openid-connect/token"
-    authorizeUrl: "https://keycloak.example.com/realms/master/protocol/openid-connect/auth"
-    metadataUrl: "https://keycloak.example.com/realms/master/.well-known/openid-configuration"
-    logoutUrl: "https://keycloak.example.com/realms/master/protocol/openid-connect/logout"
+    clientId: powerdns-admin
+    existingSecret: powerdns-admin-oidc
+    metadataUrl: https://sso.example.com/realms/main/.well-known/openid-configuration
+    apiUrl: https://sso.example.com/realms/main/protocol/openid-connect/
 ```
 
-### 高可用配置
+密码放在 Secret 的 `client-secret` 里。在认证服务器上登记回调地址 `https://<hostname>/oidc/authorized`。
 
-```yaml
-replicaCount: 3
-
-autoscaling:
-  hpa:
-    enabled: true
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPU: 70
-
-pdb:
-  create: true
-  minAvailable: 2
-
-podAntiAffinityPreset: hard
-
-topologySpreadConstraints:
-  - maxSkew: 1
-    topologyKey: topology.kubernetes.io/zone
-    whenUnsatisfiable: ScheduleAnyway
-    labelSelector:
-      matchLabels:
-        app.kubernetes.io/name: powerdns-admin
-```
-
-### 启用 Ingress 和 TLS
-
-```yaml
-ingress:
-  enabled: true
-  hostname: "dns-admin.example.com"
-  className: "nginx"
-  annotations:
-    cert-manager.io/cluster-issuer: "letsencrypt-prod"
-  tls: true
-```
-
-### 与 PowerDNS Auth 集成
-
-```yaml
-powerdnsApi:
-  enabled: true
-  url: "http://powerdns-auth:8081"
-  existingSecret: "powerdns-api-key"
-  version: "4.8.0"
-```
-
-### 启用 Prometheus 监控
-
-```yaml
-metrics:
-  enabled: true
-  serviceMonitor:
-    enabled: true
-    interval: "30s"
-    labels:
-      release: prometheus
-  grafana:
-    enabled: true
-    labels:
-      grafana_dashboard: "1"
-```
-
-### 启用定时备份
+### Backup and restore
 
 ```yaml
 backup:
   enabled: true
-  schedule: "0 2 * * *"  # 每天凌晨 2 点
+  schedule: "0 2 * * *"
   retention: 7
-  storage:
-    type: pvc
-    pvc:
-      size: 10Gi
-      storageClass: "standard"
 ```
 
-### 启用 OpenTelemetry 追踪
+备份写到单独的卷里，只保留最近 `retention` 份。客户端版本不能低于数据库服务器，需要时修改 `databaseClient`。
 
-```yaml
-opentelemetry:
-  enabled: true
-  endpoint: "http://otel-collector:4317"
-  serviceName: "powerdns-admin"
-  sampler:
-    type: "parentbased_traceidratio"
-    ratio: "0.1"
-```
+恢复 PostgreSQL 的步骤：
 
-## 从 v1.x 升级到 v2.0
+1. 停止应用：`kubectl scale deployment powerdns-admin --replicas=0`
+2. 启动一个带有备份卷和数据库密码的 Pod：
 
-### ⚠️ 重大变更
+   ```console
+   kubectl create job restore --from=cronjob/powerdns-admin-backup --dry-run=client --output json \
+     | jq '.spec.template.spec.containers[0].command = ["sleep", "3600"]' \
+     | kubectl apply --filename -
+   ```
 
-v2.0.0 完全重构了参数命名以符合 Bitnami 规范，**所有参数路径都已变更**。
+3. 恢复最新的一份：
 
-### 主要变更映射
+   ```console
+   kubectl exec job/restore -- bash -c 'PGPASSWORD="$DATABASE_PASSWORD" pg_restore \
+     --host="$DATABASE_HOST" --port="$DATABASE_PORT" --username="$DATABASE_USER" --dbname="$DATABASE_NAME" \
+     --clean --if-exists --no-owner "$(ls /backup/*.dump | tail -1)"'
+   ```
 
-| v1.x 路径 | v2.0 路径 |
-|-----------|-----------|
-| `config.*` | `powerdnsAdmin.*` |
-| `postgresql.*` / `mysql.*` | `externalDatabase.*` |
-| `powerdns.*` | `powerdnsApi.*` |
-| `ldap.*` | `auth.ldap.*` |
-| `saml.*` | `auth.saml.*` |
-| `oidc.*` | `auth.oidc.*` |
-| `google.*` | `auth.google.*` |
-| `github.*` | `auth.github.*` |
-| `azure.*` | `auth.azure.*` |
-| `totp.*` | `auth.twoFactor.*` |
-| `autoscaling.enabled` | `autoscaling.hpa.enabled` |
-| `initContainersConfig.*` | `defaultInitContainers.*` |
+   MySQL 改用：
 
-### 升级步骤
+   ```console
+   kubectl exec job/restore -- bash -c 'gunzip < "$(ls /backup/*.sql.gz | tail -1)" \
+     | MYSQL_PWD="$DATABASE_PASSWORD" mysql --host="$DATABASE_HOST" --port="$DATABASE_PORT" --user="$DATABASE_USER" "$DATABASE_NAME"'
+   ```
 
-1. **备份数据库和配置**
+4. 删除 Pod 并启动应用：
 
-```bash
-# 备份当前 values
-helm get values powerdns-admin > values-backup.yaml
+   ```console
+   kubectl delete job restore
+   kubectl scale deployment powerdns-admin --replicas=1
+   ```
 
-# 备份数据库
-kubectl exec -it <db-pod> -- pg_dump powerdns_admin > backup.sql
-```
+### Network policy
 
-2. **转换 values 文件**
+默认允许所有连接。设置 `networkPolicy.allowExternalEgress=false` 后，只能访问 DNS 和已配置的服务器端口。
 
-将旧的 values 转换为新格式，参考上面的映射表。
+有些网络插件按 Pod 的端口判断。如果 Service 的端口和 Pod 的端口不同，用 `networkPolicy.extraEgress` 加上 Pod 的端口。
 
-3. **执行升级**
+## Parameters
 
-```bash
-helm upgrade powerdns-admin . -f values-v2.yaml
-```
+### Global parameters
 
-## 使用 Percona PostgreSQL Operator
+| Name                                                  | Description                                                                                                                                                                                                                                                                                                                                                         | Value   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `global.imageRegistry`                                | Global Docker image registry                                                                                                                                                                                                                                                                                                                                        | `""`    |
+| `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
+| `global.defaultStorageClass`                          | Global default StorageClass for Persistent Volume(s)                                                                                                                                                                                                                                                                                                                | `""`    |
+| `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
+| `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
 
-### 使用 Percona PostgreSQL Operator 的 Secret (推荐)
+### Common parameters
 
-```yaml
-database:
-  type: postgresql
+| Name                     | Description                                                                                    | Value           |
+| ------------------------ | ---------------------------------------------------------------------------------------------- | --------------- |
+| `nameOverride`           | String to partially override powerdns-admin.fullname template (will maintain the release name) | `""`            |
+| `fullnameOverride`       | String to fully override powerdns-admin.fullname template                                      | `""`            |
+| `namespaceOverride`      | String to fully override common.names.namespace                                                | `""`            |
+| `kubeVersion`            | Force target Kubernetes version (using Helm capabilities if not set)                           | `""`            |
+| `clusterDomain`          | Kubernetes Cluster Domain                                                                      | `cluster.local` |
+| `extraDeploy`            | Extra objects to deploy (value evaluated as a template)                                        | `[]`            |
+| `commonLabels`           | Add labels to all the deployed resources                                                       | `{}`            |
+| `commonAnnotations`      | Add annotations to all the deployed resources                                                  | `{}`            |
+| `diagnosticMode.enabled` | Enable diagnostic mode (all probes will be disabled and the command will be overridden)        | `false`         |
+| `diagnosticMode.command` | Command to override all containers in the deployment                                           | `["sleep"]`     |
+| `diagnosticMode.args`    | Args to override all containers in the deployment                                              | `["infinity"]`  |
 
-externalDatabase:
-  host: percona-postgresql-pg-primary.kube-infra.svc.cluster.local
-  port: 5432
-  database: powerdns_admin
-  username: powerdns_admin
-  password: "my-secure-password"  # 应用用户密码
+### PowerDNS-Admin parameters
 
-dbInit:
-  enabled: true
-  existingSecret:
-    enabled: true
-    name: percona-postgresql-pg-pguser-postgres  # Percona 生成的管理员 Secret
-    adminUserKey: user
-    adminPasswordKey: password
-```
+| Name                             | Description                                                                                                                                                                                                 | Value                      |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `image.registry`                 | PowerDNS-Admin image registry                                                                                                                                                                               | `docker.io`                |
+| `image.repository`               | PowerDNS-Admin image repository                                                                                                                                                                             | `powerdnsadmin/pda-legacy` |
+| `image.digest`                   | PowerDNS-Admin image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                              | `""`                       |
+| `image.pullPolicy`               | PowerDNS-Admin image pull policy                                                                                                                                                                            | `IfNotPresent`             |
+| `image.pullSecrets`              | PowerDNS-Admin image pull secrets                                                                                                                                                                           | `[]`                       |
+| `secretKey`                      | Key that signs the sessions, at least 32 characters. Generated if empty                                                                                                                                     | `""`                       |
+| `salt`                           | bcrypt salt for the hashes of the API keys, e.g. the output of `bcrypt.gensalt()`. Generated if empty. A change invalidates all API keys                                                                    | `""`                       |
+| `existingSecret`                 | Name of an existing secret with the keys `secret-key` and `salt`. `secretKey` and `salt` are ignored if set                                                                                                 | `""`                       |
+| `logLevel`                       | Log level of the application and of Gunicorn: debug, info, warning, error or critical                                                                                                                       | `info`                     |
+| `gunicorn.workers`               | Number of worker processes                                                                                                                                                                                  | `4`                        |
+| `gunicorn.timeout`               | Time in seconds after which a worker that does not respond is restarted                                                                                                                                     | `120`                      |
+| `gunicorn.accessLog`             | Write each request to the console, including those of the probes                                                                                                                                            | `false`                    |
+| `scriptName`                     | Path under which the application is served, e.g. `/powerdns`. The proxy must not remove it from the requests                                                                                                | `""`                       |
+| `trustedProxies`                 | Addresses or CIDRs of the proxies in front of the application, e.g. the ingress controller. Without them, all clients behind a proxy share the limit for failed logins. Used by version 2026.11.0 and later | `[]`                       |
+| `serverExternalSsl`              | Use https:// in the addresses that are sent to OAuth and OIDC providers                                                                                                                                     | `true`                     |
+| `sessionCookieSecure`            | Send the session cookie over HTTPS only. Set to true if all users come through HTTPS                                                                                                                        | `false`                    |
+| `csrfCookieSecure`               | Send the CSRF cookie over HTTPS only. Set to true if all users come through HTTPS                                                                                                                           | `false`                    |
+| `hstsEnabled`                    | Redirect to HTTPS and send the header Strict-Transport-Security                                                                                                                                             | `false`                    |
+| `captcha.enabled`                | Show a captcha                                                                                                                                                                                              | `true`                     |
+| `captcha.length`                 | Number of characters                                                                                                                                                                                        | `6`                        |
+| `captcha.width`                  | Width in pixels                                                                                                                                                                                             | `160`                      |
+| `captcha.height`                 | Height in pixels                                                                                                                                                                                            | `60`                       |
+| `powerdnsApi.url`                | URL of the API, e.g. `http://powerdns-auth:8081`                                                                                                                                                            | `""`                       |
+| `powerdnsApi.key`                | API key                                                                                                                                                                                                     | `""`                       |
+| `powerdnsApi.existingSecret`     | Name of an existing secret with the API key. `powerdnsApi.key` is ignored if set                                                                                                                            | `""`                       |
+| `powerdnsApi.existingSecretKey`  | Key of the existing secret that contains the API key                                                                                                                                                        | `api-key`                  |
+| `mail.enabled`                   | Send mails                                                                                                                                                                                                  | `false`                    |
+| `mail.host`                      | SMTP server                                                                                                                                                                                                 | `""`                       |
+| `mail.port`                      | SMTP port                                                                                                                                                                                                   | `25`                       |
+| `mail.useTls`                    | Use STARTTLS                                                                                                                                                                                                | `false`                    |
+| `mail.useSsl`                    | Use TLS from the start of the connection                                                                                                                                                                    | `false`                    |
+| `mail.user`                      | SMTP user                                                                                                                                                                                                   | `""`                       |
+| `mail.password`                  | SMTP password                                                                                                                                                                                               | `""`                       |
+| `mail.existingSecret`            | Name of an existing secret with the SMTP password. `mail.password` is ignored if set                                                                                                                        | `""`                       |
+| `mail.existingSecretPasswordKey` | Key of the existing secret that contains the SMTP password                                                                                                                                                  | `smtp-password`            |
+| `mail.sender`                    | Address of the sender, e.g. `PowerDNS-Admin <noreply@example.com>`                                                                                                                                          | `""`                       |
+| `extraConfiguration`             | Extra settings of the application, in Python. Environment variables take precedence                                                                                                                         | `""`                       |
+| `command`                        | Override default container command (useful when using custom images)                                                                                                                                        | `[]`                       |
+| `args`                           | Override default container args (useful when using custom images)                                                                                                                                           | `[]`                       |
+| `extraEnvVars`                   | Array with extra environment variables. Any setting of the application can be set this way                                                                                                                  | `[]`                       |
+| `extraEnvVarsCM`                 | Name of existing ConfigMap containing extra env vars                                                                                                                                                        | `""`                       |
+| `extraEnvVarsSecret`             | Name of existing Secret containing extra env vars                                                                                                                                                           | `""`                       |
 
-此配置会：
-1. 使用 Percona Operator 的管理员 Secret 创建数据库和用户
-2. 应用以 `powerdns_admin` 用户连接数据库
-3. 表结构由 PowerDNS-Admin 容器启动时自动创建 (`flask db upgrade`)
+### Authentication parameters
 
-## 故障排除
+| Name                                  | Description                                                                                                               | Value                                                |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `auth.local.enabled`                  | Allow to log in with local accounts                                                                                       | `true`                                               |
+| `auth.local.signupEnabled`            | Allow everybody to create an account. The first account becomes the administrator, so it is needed for a new installation | `false`                                              |
+| `auth.twoFactor.enabled`              | Show the field for the code in the login form                                                                             | `true`                                               |
+| `auth.twoFactor.force`                | Require two-factor authentication for all local accounts                                                                  | `false`                                              |
+| `auth.ldap.enabled`                   | Enable LDAP                                                                                                               | `false`                                              |
+| `auth.ldap.type`                      | Type of the server: `ldap` or `ad`                                                                                        | `ldap`                                               |
+| `auth.ldap.uri`                       | URI of the server, e.g. `ldaps://ldap.example.com:636`                                                                    | `""`                                                 |
+| `auth.ldap.baseDn`                    | Base DN                                                                                                                   | `""`                                                 |
+| `auth.ldap.adminUser`                 | DN of the account that searches for users                                                                                 | `""`                                                 |
+| `auth.ldap.adminPassword`             | Password of that account                                                                                                  | `""`                                                 |
+| `auth.ldap.existingSecret`            | Name of an existing secret with the password. `auth.ldap.adminPassword` is ignored if set                                 | `""`                                                 |
+| `auth.ldap.existingSecretPasswordKey` | Key of the existing secret that contains the password                                                                     | `bind-password`                                      |
+| `auth.ldap.domain`                    | Domain, for Active Directory                                                                                              | `""`                                                 |
+| `auth.ldap.filterBasic`               | Filter for all users                                                                                                      | `(objectClass=inetOrgPerson)`                        |
+| `auth.ldap.filterUsername`            | Attribute with the name of the user, e.g. `uid` or `sAMAccountName`                                                       | `uid`                                                |
+| `auth.ldap.filterGroup`               | Filter for groups                                                                                                         | `(objectClass=groupOfNames)`                         |
+| `auth.ldap.filterGroupname`           | Attribute of a group that contains its members                                                                            | `member`                                             |
+| `auth.ldap.groupsEnabled`             | Assign the roles by group, and refuse users without one of the groups                                                     | `false`                                              |
+| `auth.ldap.adminGroup`                | DN of the group for the role Administrator                                                                                | `""`                                                 |
+| `auth.ldap.operatorGroup`             | DN of the group for the role Operator                                                                                     | `""`                                                 |
+| `auth.ldap.userGroup`                 | DN of the group for the role User                                                                                         | `""`                                                 |
+| `auth.oidc.enabled`                   | Enable OpenID Connect                                                                                                     | `false`                                              |
+| `auth.oidc.clientId`                  | Client ID                                                                                                                 | `""`                                                 |
+| `auth.oidc.clientSecret`              | Client secret                                                                                                             | `""`                                                 |
+| `auth.oidc.existingSecret`            | Name of an existing secret with the client secret. `auth.oidc.clientSecret` is ignored if set                             | `""`                                                 |
+| `auth.oidc.existingSecretKey`         | Key of the existing secret that contains the client secret                                                                | `client-secret`                                      |
+| `auth.oidc.scope`                     | Scope                                                                                                                     | `openid email profile`                               |
+| `auth.oidc.metadataUrl`               | URL that ends with `/.well-known/openid-configuration`. The provider is configured from it                                | `""`                                                 |
+| `auth.oidc.apiUrl`                    | URL of the API, normally the one of the provider                                                                          | `""`                                                 |
+| `auth.oidc.authorizeUrl`              | Authorization endpoint, only if `auth.oidc.metadataUrl` is empty                                                          | `""`                                                 |
+| `auth.oidc.tokenUrl`                  | Token endpoint, only if `auth.oidc.metadataUrl` is empty                                                                  | `""`                                                 |
+| `auth.oidc.logoutUrl`                 | Logout endpoint, if the metadata does not contain it                                                                      | `""`                                                 |
+| `auth.oidc.usernameClaim`             | Claim with the name of the user                                                                                           | `preferred_username`                                 |
+| `auth.oidc.emailClaim`                | Claim with the mail address                                                                                               | `email`                                              |
+| `auth.oidc.firstNameClaim`            | Claim with the first name                                                                                                 | `given_name`                                         |
+| `auth.oidc.lastNameClaim`             | Claim with the last name                                                                                                  | `family_name`                                        |
+| `auth.oidc.accountNameClaim`          | Claim with the name of the account (group of users) to assign                                                             | `""`                                                 |
+| `auth.oidc.accountDescriptionClaim`   | Claim with the description of that account                                                                                | `""`                                                 |
+| `auth.google.enabled`                 | Enable the login with Google                                                                                              | `false`                                              |
+| `auth.google.clientId`                | Client ID                                                                                                                 | `""`                                                 |
+| `auth.google.clientSecret`            | Client secret                                                                                                             | `""`                                                 |
+| `auth.google.existingSecret`          | Name of an existing secret with the client secret. `auth.google.clientSecret` is ignored if set                           | `""`                                                 |
+| `auth.google.existingSecretKey`       | Key of the existing secret that contains the client secret                                                                | `client-secret`                                      |
+| `auth.google.scope`                   | Scope                                                                                                                     | `openid email profile`                               |
+| `auth.github.enabled`                 | Enable the login with GitHub                                                                                              | `false`                                              |
+| `auth.github.clientId`                | Client ID                                                                                                                 | `""`                                                 |
+| `auth.github.clientSecret`            | Client secret                                                                                                             | `""`                                                 |
+| `auth.github.existingSecret`          | Name of an existing secret with the client secret. `auth.github.clientSecret` is ignored if set                           | `""`                                                 |
+| `auth.github.existingSecretKey`       | Key of the existing secret that contains the client secret                                                                | `client-secret`                                      |
+| `auth.github.scope`                   | Scope                                                                                                                     | `email`                                              |
+| `auth.azure.enabled`                  | Enable the login with Microsoft Entra ID                                                                                  | `false`                                              |
+| `auth.azure.tenantId`                 | Tenant ID                                                                                                                 | `""`                                                 |
+| `auth.azure.clientId`                 | Client ID                                                                                                                 | `""`                                                 |
+| `auth.azure.clientSecret`             | Client secret                                                                                                             | `""`                                                 |
+| `auth.azure.existingSecret`           | Name of an existing secret with the client secret. `auth.azure.clientSecret` is ignored if set                            | `""`                                                 |
+| `auth.azure.existingSecretKey`        | Key of the existing secret that contains the client secret                                                                | `client-secret`                                      |
+| `auth.azure.scope`                    | Scope                                                                                                                     | `User.Read openid email profile`                     |
+| `auth.saml.enabled`                   | Enable SAML                                                                                                               | `false`                                              |
+| `auth.saml.debug`                     | Enable debug messages                                                                                                     | `false`                                              |
+| `auth.saml.metadataUrl`               | URL of the metadata of the identity provider. It must be reachable when the application starts                            | `""`                                                 |
+| `auth.saml.metadataCacheLifetime`     | Time in minutes after which the metadata is loaded again                                                                  | `15`                                                 |
+| `auth.saml.idpEntityId`               | Entity ID of the identity provider, if the metadata contains more than one                                                | `""`                                                 |
+| `auth.saml.idpSsoBinding`             | Binding for the login                                                                                                     | `urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect` |
+| `auth.saml.nameidFormat`              | Format of the NameID                                                                                                      | `""`                                                 |
+| `auth.saml.spEntityId`                | Entity ID of this application                                                                                             | `""`                                                 |
+| `auth.saml.spContactName`             | Name of the contact person. Required for SAML                                                                             | `""`                                                 |
+| `auth.saml.spContactMail`             | Mail address of the contact person. Required for SAML                                                                     | `""`                                                 |
+| `auth.saml.spRequestedAttributes`     | Attributes to request in the metadata                                                                                     | `[]`                                                 |
+| `auth.saml.cert`                      | Certificate of this application, in PEM format                                                                            | `""`                                                 |
+| `auth.saml.key`                       | Private key of that certificate, in PEM format                                                                            | `""`                                                 |
+| `auth.saml.existingSecret`            | Name of an existing secret with the keys `tls.crt` and `tls.key`. `auth.saml.cert` and `auth.saml.key` are ignored if set | `""`                                                 |
+| `auth.saml.signRequest`               | Sign the requests                                                                                                         | `false`                                              |
+| `auth.saml.wantMessageSigned`         | Require signed messages                                                                                                   | `true`                                               |
+| `auth.saml.wantAttributeStatement`    | Require an attribute statement. Set to false for Okta without attributes                                                  | `true`                                               |
+| `auth.saml.assertionEncrypted`        | Require encrypted assertions                                                                                              | `true`                                               |
+| `auth.saml.logout`                    | Log out at the identity provider too                                                                                      | `true`                                               |
+| `auth.saml.logoutUrl`                 | Page to show after the logout                                                                                             | `""`                                                 |
+| `auth.saml.attributes.email`          | Attribute with the mail address                                                                                           | `email`                                              |
+| `auth.saml.attributes.givenname`      | Attribute with the first name                                                                                             | `givenname`                                          |
+| `auth.saml.attributes.surname`        | Attribute with the last name                                                                                              | `surname`                                            |
+| `auth.saml.attributes.name`           | Attribute with the full name, instead of the first and the last name                                                      | `""`                                                 |
+| `auth.saml.attributes.username`       | Attribute with the name of the user. The NameID is used if empty                                                          | `""`                                                 |
+| `auth.saml.attributes.admin`          | Attribute that makes the user an administrator if its value is `true`                                                     | `""`                                                 |
+| `auth.saml.attributes.account`        | Attribute with the accounts of the user                                                                                   | `""`                                                 |
+| `auth.saml.attributes.group`          | Attribute with the groups of the user                                                                                     | `""`                                                 |
+| `auth.saml.adminGroup`                | Group for the role Administrator                                                                                          | `""`                                                 |
+| `auth.saml.operatorGroup`             | Group for the role Operator                                                                                               | `""`                                                 |
+| `auth.saml.groupToAccountMapping`     | Accounts to assign by group, e.g. `group1=account1,group2=account2`                                                       | `""`                                                 |
 
-### Pod 启动失败
+### Database parameters
 
-检查 Pod 日志：
-```bash
-kubectl logs -l app.kubernetes.io/name=powerdns-admin
-```
+| Name                                                       | Description                                                                                                                                                                                                                     | Value            |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `database.type`                                            | Type of the database: postgresql, mysql (also for MariaDB) or sqlite. SQLite is for tests, with one replica only                                                                                                                | `postgresql`     |
+| `externalDatabase.host`                                    | Database host                                                                                                                                                                                                                   | `""`             |
+| `externalDatabase.port`                                    | Database port. Empty means 5432 for PostgreSQL and 3306 for MySQL                                                                                                                                                               | `""`             |
+| `externalDatabase.user`                                    | Database user                                                                                                                                                                                                                   | `powerdns_admin` |
+| `externalDatabase.database`                                | Database name                                                                                                                                                                                                                   | `powerdns_admin` |
+| `externalDatabase.password`                                | Database password                                                                                                                                                                                                               | `""`             |
+| `externalDatabase.existingSecret`                          | Name of an existing secret with the database password. `externalDatabase.password` is ignored if set                                                                                                                            | `""`             |
+| `externalDatabase.existingSecretPasswordKey`               | Key of the existing secret that contains the database password                                                                                                                                                                  | `password`       |
+| `externalDatabase.extraParams`                             | Extra parameters of the connection, e.g. `sslmode=require` for PostgreSQL                                                                                                                                                       | `""`             |
+| `databaseClient.postgresql.image.registry`                 | PostgreSQL client image registry                                                                                                                                                                                                | `docker.io`      |
+| `databaseClient.postgresql.image.repository`               | PostgreSQL client image repository                                                                                                                                                                                              | `postgres`       |
+| `databaseClient.postgresql.image.digest`                   | PostgreSQL client image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                               | `""`             |
+| `databaseClient.postgresql.image.pullPolicy`               | PostgreSQL client image pull policy                                                                                                                                                                                             | `IfNotPresent`   |
+| `databaseClient.postgresql.image.pullSecrets`              | PostgreSQL client image pull secrets                                                                                                                                                                                            | `[]`             |
+| `databaseClient.mysql.image.registry`                      | MySQL client image registry                                                                                                                                                                                                     | `docker.io`      |
+| `databaseClient.mysql.image.repository`                    | MySQL client image repository                                                                                                                                                                                                   | `mysql`          |
+| `databaseClient.mysql.image.digest`                        | MySQL client image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                                    | `""`             |
+| `databaseClient.mysql.image.pullPolicy`                    | MySQL client image pull policy                                                                                                                                                                                                  | `IfNotPresent`   |
+| `databaseClient.mysql.image.pullSecrets`                   | MySQL client image pull secrets                                                                                                                                                                                                 | `[]`             |
+| `dbInit.enabled`                                           | Create the user and the database                                                                                                                                                                                                | `false`          |
+| `dbInit.adminUser`                                         | Administrator of the database server. Empty means postgres for PostgreSQL and root for MySQL                                                                                                                                    | `""`             |
+| `dbInit.adminPassword`                                     | Password of the administrator                                                                                                                                                                                                   | `""`             |
+| `dbInit.existingSecret`                                    | Name of an existing secret with the credentials of the administrator. `dbInit.adminPassword` is ignored if set                                                                                                                  | `""`             |
+| `dbInit.existingSecretUserKey`                             | Key of the existing secret that contains the name of the administrator. `dbInit.adminUser` is used if empty                                                                                                                     | `""`             |
+| `dbInit.existingSecretPasswordKey`                         | Key of the existing secret that contains the password of the administrator                                                                                                                                                      | `password`       |
+| `dbInit.timeout`                                           | Time in seconds to wait for the database server                                                                                                                                                                                 | `120`            |
+| `dbInit.backoffLimit`                                      | Number of retries of the job                                                                                                                                                                                                    | `6`              |
+| `dbInit.nodeSelector`                                      | Node labels for the pod of the job                                                                                                                                                                                              | `{}`             |
+| `dbInit.tolerations`                                       | Tolerations for the pod of the job                                                                                                                                                                                              | `[]`             |
+| `dbInit.podSecurityContext.enabled`                        | Enable the security context of the pods                                                                                                                                                                                         | `true`           |
+| `dbInit.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                              | `Always`         |
+| `dbInit.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                                  | `[]`             |
+| `dbInit.podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                                     | `[]`             |
+| `dbInit.podSecurityContext.fsGroup`                        | Set fsGroup of the pods                                                                                                                                                                                                         | `1001`           |
+| `dbInit.containerSecurityContext.enabled`                  | Enable the security context of the containers                                                                                                                                                                                   | `true`           |
+| `dbInit.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                | `{}`             |
+| `dbInit.containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                                                      | `1001`           |
+| `dbInit.containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                                                     | `1001`           |
+| `dbInit.containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                                                                   | `true`           |
+| `dbInit.containerSecurityContext.privileged`               | Set container's Security Context privileged                                                                                                                                                                                     | `false`          |
+| `dbInit.containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                                         | `true`           |
+| `dbInit.containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                                       | `false`          |
+| `dbInit.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                              | `["ALL"]`        |
+| `dbInit.containerSecurityContext.seccompProfile.type`      | Set container's Security Context seccomp profile                                                                                                                                                                                | `RuntimeDefault` |
+| `dbInit.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if dbInit.resources is set (dbInit.resources is recommended for production). | `nano`           |
+| `dbInit.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                               | `{}`             |
 
-常见原因：
-1. `powerdnsAdmin.secretKey` 未设置
-2. 数据库连接失败
-3. 资源不足
+### PowerDNS-Admin deployment parameters
 
-### 数据库连接失败
+| Name                                                      | Description                                                                                                                                                                                                                                                                                       | Value            |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `replicaCount`                                            | Number of replicas to deploy                                                                                                                                                                                                                                                                      | `1`              |
+| `containerPorts.http`                                     | Port on which the application listens                                                                                                                                                                                                                                                             | `8000`           |
+| `livenessProbe.enabled`                                   | Enable livenessProbe                                                                                                                                                                                                                                                                              | `true`           |
+| `livenessProbe.initialDelaySeconds`                       | Initial delay seconds for livenessProbe                                                                                                                                                                                                                                                           | `30`             |
+| `livenessProbe.periodSeconds`                             | Period seconds for livenessProbe                                                                                                                                                                                                                                                                  | `10`             |
+| `livenessProbe.timeoutSeconds`                            | Timeout seconds for livenessProbe                                                                                                                                                                                                                                                                 | `5`              |
+| `livenessProbe.failureThreshold`                          | Failure threshold for livenessProbe                                                                                                                                                                                                                                                               | `6`              |
+| `livenessProbe.successThreshold`                          | Success threshold for livenessProbe                                                                                                                                                                                                                                                               | `1`              |
+| `readinessProbe.enabled`                                  | Enable readinessProbe                                                                                                                                                                                                                                                                             | `true`           |
+| `readinessProbe.initialDelaySeconds`                      | Initial delay seconds for readinessProbe                                                                                                                                                                                                                                                          | `5`              |
+| `readinessProbe.periodSeconds`                            | Period seconds for readinessProbe                                                                                                                                                                                                                                                                 | `10`             |
+| `readinessProbe.timeoutSeconds`                           | Timeout seconds for readinessProbe                                                                                                                                                                                                                                                                | `5`              |
+| `readinessProbe.failureThreshold`                         | Failure threshold for readinessProbe                                                                                                                                                                                                                                                              | `3`              |
+| `readinessProbe.successThreshold`                         | Success threshold for readinessProbe                                                                                                                                                                                                                                                              | `1`              |
+| `startupProbe.enabled`                                    | Enable startupProbe                                                                                                                                                                                                                                                                               | `false`          |
+| `startupProbe.initialDelaySeconds`                        | Initial delay seconds for startupProbe                                                                                                                                                                                                                                                            | `5`              |
+| `startupProbe.periodSeconds`                              | Period seconds for startupProbe                                                                                                                                                                                                                                                                   | `5`              |
+| `startupProbe.timeoutSeconds`                             | Timeout seconds for startupProbe                                                                                                                                                                                                                                                                  | `5`              |
+| `startupProbe.failureThreshold`                           | Failure threshold for startupProbe                                                                                                                                                                                                                                                                | `60`             |
+| `startupProbe.successThreshold`                           | Success threshold for startupProbe                                                                                                                                                                                                                                                                | `1`              |
+| `customLivenessProbe`                                     | Custom livenessProbe that overrides the default one                                                                                                                                                                                                                                               | `{}`             |
+| `customReadinessProbe`                                    | Custom readinessProbe that overrides the default one                                                                                                                                                                                                                                              | `{}`             |
+| `customStartupProbe`                                      | Custom startupProbe that overrides the default one                                                                                                                                                                                                                                                | `{}`             |
+| `resourcesPreset`                                         | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).                                                                                 | `small`          |
+| `resources`                                               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                                                                                 | `{}`             |
+| `podSecurityContext.enabled`                              | Enable the security context of the pods                                                                                                                                                                                                                                                           | `true`           |
+| `podSecurityContext.fsGroupChangePolicy`                  | Set filesystem group change policy                                                                                                                                                                                                                                                                | `Always`         |
+| `podSecurityContext.sysctls`                              | Set kernel settings using the sysctl interface                                                                                                                                                                                                                                                    | `[]`             |
+| `podSecurityContext.supplementalGroups`                   | Set filesystem extra groups                                                                                                                                                                                                                                                                       | `[]`             |
+| `podSecurityContext.fsGroup`                              | Set fsGroup of the pods                                                                                                                                                                                                                                                                           | `1001`           |
+| `containerSecurityContext.enabled`                        | Enable the security context of the containers                                                                                                                                                                                                                                                     | `true`           |
+| `containerSecurityContext.seLinuxOptions`                 | Set SELinux options in container                                                                                                                                                                                                                                                                  | `{}`             |
+| `containerSecurityContext.runAsUser`                      | Set containers' Security Context runAsUser                                                                                                                                                                                                                                                        | `1001`           |
+| `containerSecurityContext.runAsGroup`                     | Set containers' Security Context runAsGroup                                                                                                                                                                                                                                                       | `1001`           |
+| `containerSecurityContext.runAsNonRoot`                   | Set container's Security Context runAsNonRoot                                                                                                                                                                                                                                                     | `true`           |
+| `containerSecurityContext.privileged`                     | Set container's Security Context privileged                                                                                                                                                                                                                                                       | `false`          |
+| `containerSecurityContext.readOnlyRootFilesystem`         | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                                                                                                           | `true`           |
+| `containerSecurityContext.allowPrivilegeEscalation`       | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                                                                                                         | `false`          |
+| `containerSecurityContext.capabilities.drop`              | List of capabilities to be dropped                                                                                                                                                                                                                                                                | `["ALL"]`        |
+| `containerSecurityContext.seccompProfile.type`            | Set container's Security Context seccomp profile                                                                                                                                                                                                                                                  | `RuntimeDefault` |
+| `defaultInitContainers.databaseMigration.enabled`         | Enable the init container. The application updates the tables itself if disabled, which can fail if several replicas start at the same time                                                                                                                                                       | `true`           |
+| `defaultInitContainers.databaseMigration.timeout`         | Time in seconds to wait for the database                                                                                                                                                                                                                                                          | `300`            |
+| `defaultInitContainers.databaseMigration.resourcesPreset` | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if defaultInitContainers.databaseMigration.resources is set (defaultInitContainers.databaseMigration.resources is recommended for production). | `small`          |
+| `defaultInitContainers.databaseMigration.resources`       | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                                                                                 | `{}`             |
+| `automountServiceAccountToken`                            | Mount Service Account token in pod                                                                                                                                                                                                                                                                | `false`          |
+| `hostAliases`                                             | Deployment pod host aliases                                                                                                                                                                                                                                                                       | `[]`             |
+| `podLabels`                                               | Extra labels for the pods                                                                                                                                                                                                                                                                         | `{}`             |
+| `podAnnotations`                                          | Annotations for the pods                                                                                                                                                                                                                                                                          | `{}`             |
+| `podAffinityPreset`                                       | Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                                                                                                               | `""`             |
+| `podAntiAffinityPreset`                                   | Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                                                                                                          | `soft`           |
+| `nodeAffinityPreset.type`                                 | Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`                                                                                                                                                                                                         | `""`             |
+| `nodeAffinityPreset.key`                                  | Node label key to match. Ignored if `affinity` is set                                                                                                                                                                                                                                             | `""`             |
+| `nodeAffinityPreset.values`                               | Node label values to match. Ignored if `affinity` is set                                                                                                                                                                                                                                          | `[]`             |
+| `affinity`                                                | Affinity for pod assignment                                                                                                                                                                                                                                                                       | `{}`             |
+| `nodeSelector`                                            | Node labels for pod assignment                                                                                                                                                                                                                                                                    | `{}`             |
+| `tolerations`                                             | Tolerations for pod assignment                                                                                                                                                                                                                                                                    | `[]`             |
+| `topologySpreadConstraints`                               | Topology Spread Constraints for pod assignment spread across your cluster among failure domains                                                                                                                                                                                                   | `[]`             |
+| `updateStrategy.type`                                     | Deployment strategy type. Recreate is always used with SQLite                                                                                                                                                                                                                                     | `RollingUpdate`  |
+| `revisionHistoryLimit`                                    | Number of old ReplicaSets to keep                                                                                                                                                                                                                                                                 | `10`             |
+| `priorityClassName`                                       | Pod priority class name                                                                                                                                                                                                                                                                           | `""`             |
+| `runtimeClassName`                                        | Name of the runtime class to be used by the pods                                                                                                                                                                                                                                                  | `""`             |
+| `schedulerName`                                           | Name of the k8s scheduler (other than default) for the pods                                                                                                                                                                                                                                       | `""`             |
+| `terminationGracePeriodSeconds`                           | Seconds the pods need to terminate gracefully                                                                                                                                                                                                                                                     | `""`             |
+| `dnsPolicy`                                               | DNS policy of the pods                                                                                                                                                                                                                                                                            | `""`             |
+| `dnsConfig`                                               | DNS configuration of the pods                                                                                                                                                                                                                                                                     | `{}`             |
+| `lifecycleHooks`                                          | for the container to automate configuration before or after startup. By default, the container waits 5 seconds before it stops                                                                                                                                                                    | `{}`             |
+| `extraVolumes`                                            | Optionally specify extra list of additional volumes for the pods                                                                                                                                                                                                                                  | `[]`             |
+| `extraVolumeMounts`                                       | Optionally specify extra list of additional volumeMounts for the container                                                                                                                                                                                                                        | `[]`             |
+| `sidecars`                                                | Add additional sidecar containers to the pods                                                                                                                                                                                                                                                     | `[]`             |
+| `initContainers`                                          | Add additional init containers to the pods. They run before the one that updates the database                                                                                                                                                                                                     | `[]`             |
+| `pdb.create`                                              | Enable/disable a Pod Disruption Budget creation                                                                                                                                                                                                                                                   | `true`           |
+| `pdb.minAvailable`                                        | Minimum number/percentage of pods that should remain scheduled                                                                                                                                                                                                                                    | `""`             |
+| `pdb.maxUnavailable`                                      | Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty                                                                                                                                                     | `""`             |
+| `autoscaling.vpa.enabled`                                 | Enable VPA                                                                                                                                                                                                                                                                                        | `false`          |
+| `autoscaling.vpa.annotations`                             | Annotations for VPA resource                                                                                                                                                                                                                                                                      | `{}`             |
+| `autoscaling.vpa.controlledResources`                     | VPA List of resources that the vertical pod autoscaler can control. Defaults to cpu and memory                                                                                                                                                                                                    | `[]`             |
+| `autoscaling.vpa.maxAllowed`                              | VPA Max allowed resources for the pod                                                                                                                                                                                                                                                             | `{}`             |
+| `autoscaling.vpa.minAllowed`                              | VPA Min allowed resources for the pod                                                                                                                                                                                                                                                             | `{}`             |
+| `autoscaling.vpa.updatePolicy.updateMode`                 | Autoscaling update policy                                                                                                                                                                                                                                                                         | `Auto`           |
+| `autoscaling.hpa.enabled`                                 | Enable HPA                                                                                                                                                                                                                                                                                        | `false`          |
+| `autoscaling.hpa.minReplicas`                             | Minimum number of replicas                                                                                                                                                                                                                                                                        | `2`              |
+| `autoscaling.hpa.maxReplicas`                             | Maximum number of replicas                                                                                                                                                                                                                                                                        | `5`              |
+| `autoscaling.hpa.targetCPU`                               | Target CPU utilization percentage                                                                                                                                                                                                                                                                 | `75`             |
+| `autoscaling.hpa.targetMemory`                            | Target Memory utilization percentage                                                                                                                                                                                                                                                              | `""`             |
+| `autoscaling.hpa.behavior`                                | Scaling behavior                                                                                                                                                                                                                                                                                  | `{}`             |
 
-验证数据库连接：
-```bash
-kubectl exec -it <pod-name> -- python3 -c "
-from sqlalchemy import create_engine
-engine = create_engine('postgresql://user:pass@host:5432/db')
-engine.connect()
-print('Connection successful')
-"
-```
+### Traffic Exposure parameters
 
-### OAuth/LDAP 认证失败
+| Name                                    | Description                                                                                                                                                                         | Value                    |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `service.type`                          | Service type                                                                                                                                                                        | `ClusterIP`              |
+| `service.ports.http`                    | Service HTTP port                                                                                                                                                                   | `80`                     |
+| `service.nodePorts`                     | Specify the nodePort(s) value(s) for the LoadBalancer and NodePort service types.                                                                                                   | `{}`                     |
+| `service.clusterIP`                     | PowerDNS-Admin service Cluster IP                                                                                                                                                   | `""`                     |
+| `service.loadBalancerIP`                | LoadBalancer service IP address                                                                                                                                                     | `""`                     |
+| `service.loadBalancerSourceRanges`      | PowerDNS-Admin service Load Balancer sources                                                                                                                                        | `[]`                     |
+| `service.loadBalancerClass`             | service Load Balancer class if service type is `LoadBalancer` (optional, cloud specific)                                                                                            | `""`                     |
+| `service.extraPorts`                    | Extra ports to expose (normally used with the `sidecar` value)                                                                                                                      | `[]`                     |
+| `service.sessionAffinity`               | Session Affinity for Kubernetes service, can be "None" or "ClientIP"                                                                                                                | `None`                   |
+| `service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                                                                         | `{}`                     |
+| `service.annotations`                   | Service annotations                                                                                                                                                                 | `{}`                     |
+| `service.externalTrafficPolicy`         | Enable client source IP preservation                                                                                                                                                | `Cluster`                |
+| `networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                                                                                 | `true`                   |
+| `networkPolicy.allowExternal`           | Don't require the label `<fullname>-client: "true"` for connections                                                                                                                 | `true`                   |
+| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations. Otherwise only DNS, the database, and the servers for the PowerDNS API, mail and authentication that are configured | `true`                   |
+| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                                                                        | `[]`                     |
+| `networkPolicy.extraEgress`             | Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                                                                                   | `[]`                     |
+| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                                                                              | `{}`                     |
+| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                                                                          | `{}`                     |
+| `ingress.enabled`                       | Set to true to enable ingress record generation                                                                                                                                     | `false`                  |
+| `ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                                                                        | `false`                  |
+| `ingress.pathType`                      | Ingress path type                                                                                                                                                                   | `ImplementationSpecific` |
+| `ingress.hostname`                      | Default host for the ingress resource                                                                                                                                               | `powerdns-admin.local`   |
+| `ingress.path`                          | The Path to PowerDNS-Admin. You may need to set this to '/*' in order to use this                                                                                                   | `/`                      |
+| `ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.                                                    | `{}`                     |
+| `ingress.ingressClassName`              | Set the ingressClassName on the ingress record for k8s 1.18+                                                                                                                        | `""`                     |
+| `ingress.tls`                           | Enable TLS for `ingress.hostname`, with the certificate of the secret `<hostname>-tls`                                                                                              | `false`                  |
+| `ingress.extraHosts`                    | The list of additional hostnames to be covered with this ingress record.                                                                                                            | `[]`                     |
+| `ingress.extraPaths`                    | Any additional arbitrary paths that may need to be added to the ingress under the main host.                                                                                        | `[]`                     |
+| `ingress.extraTls`                      | The tls configuration for additional hostnames to be covered with this ingress record.                                                                                              | `[]`                     |
+| `ingress.secrets`                       | If you're providing your own certificates, please use this to add the certificates as secrets                                                                                       | `[]`                     |
+| `ingress.extraRules`                    | The list of additional rules to be added to this ingress record. Evaluated as a template                                                                                            | `[]`                     |
 
-启用调试模式：
-```yaml
-powerdnsAdmin:
-  logLevel: "DEBUG"
+### Persistence parameters
 
-# 对于 SAML
-auth:
-  saml:
-    debug: true
-```
+| Name                         | Description                                                                                       | Value               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- | ------------------- |
+| `persistence.enabled`        | Enable persistence using Persistent Volume Claims, for SQLite only                                | `true`              |
+| `persistence.storageClass`   | Storage class of the volume                                                                       | `""`                |
+| `persistence.accessModes`    | Access modes of the volume                                                                        | `["ReadWriteOnce"]` |
+| `persistence.size`           | Size of the volume                                                                                | `1Gi`               |
+| `persistence.existingClaim`  | Name of an existing PVC to use                                                                    | `""`                |
+| `persistence.annotations`    | Annotations for the PVC                                                                           | `{}`                |
+| `persistence.selector`       | Selector to match an existing Persistent Volume                                                   | `{}`                |
+| `persistence.dataSource`     | Custom PVC data source                                                                            | `{}`                |
+| `persistence.resourcePolicy` | Set it to "keep" to avoid removing the PVC during a helm uninstall. Empty leaves it to be deleted | `keep`              |
+
+### Backup parameters
+
+| Name                                                       | Description                                                                                                                                                                                                                     | Value               |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `backup.enabled`                                           | Enable the backup                                                                                                                                                                                                               | `false`             |
+| `backup.schedule`                                          | Schedule in cron syntax                                                                                                                                                                                                         | `0 2 * * *`         |
+| `backup.timeZone`                                          | Time zone of the schedule, e.g. `Etc/UTC`                                                                                                                                                                                       | `""`                |
+| `backup.retention`                                         | Number of backups to keep                                                                                                                                                                                                       | `7`                 |
+| `backup.nodeSelector`                                      | Node labels for the pods of the backup                                                                                                                                                                                          | `{}`                |
+| `backup.tolerations`                                       | Tolerations for the pods of the backup                                                                                                                                                                                          | `[]`                |
+| `backup.podSecurityContext.enabled`                        | Enable the security context of the pods                                                                                                                                                                                         | `true`              |
+| `backup.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                              | `Always`            |
+| `backup.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                                  | `[]`                |
+| `backup.podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                                     | `[]`                |
+| `backup.podSecurityContext.fsGroup`                        | Set fsGroup of the pods                                                                                                                                                                                                         | `1001`              |
+| `backup.containerSecurityContext.enabled`                  | Enable the security context of the containers                                                                                                                                                                                   | `true`              |
+| `backup.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                | `{}`                |
+| `backup.containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                                                      | `1001`              |
+| `backup.containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                                                     | `1001`              |
+| `backup.containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                                                                   | `true`              |
+| `backup.containerSecurityContext.privileged`               | Set container's Security Context privileged                                                                                                                                                                                     | `false`             |
+| `backup.containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                                         | `true`              |
+| `backup.containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                                       | `false`             |
+| `backup.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                              | `["ALL"]`           |
+| `backup.containerSecurityContext.seccompProfile.type`      | Set container's Security Context seccomp profile                                                                                                                                                                                | `RuntimeDefault`    |
+| `backup.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if backup.resources is set (backup.resources is recommended for production). | `nano`              |
+| `backup.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                               | `{}`                |
+| `backup.persistence.storageClass`                          | Storage class of the volume                                                                                                                                                                                                     | `""`                |
+| `backup.persistence.accessModes`                           | Access modes of the volume                                                                                                                                                                                                      | `["ReadWriteOnce"]` |
+| `backup.persistence.size`                                  | Size of the volume                                                                                                                                                                                                              | `5Gi`               |
+| `backup.persistence.existingClaim`                         | Name of an existing PVC to use                                                                                                                                                                                                  | `""`                |
+| `backup.persistence.annotations`                           | Annotations for the PVC                                                                                                                                                                                                         | `{}`                |
+| `backup.persistence.selector`                              | Selector to match an existing Persistent Volume                                                                                                                                                                                 | `{}`                |
+| `backup.persistence.dataSource`                            | Custom PVC data source                                                                                                                                                                                                          | `{}`                |
+| `backup.persistence.resourcePolicy`                        | Set it to "keep" to avoid removing the PVC during a helm uninstall. Empty leaves it to be deleted                                                                                                                               | `keep`              |
+
+### Other parameters
+
+| Name                                          | Description                                                            | Value   |
+| --------------------------------------------- | ---------------------------------------------------------------------- | ------- |
+| `serviceAccount.create`                       | Enable creation of ServiceAccount                                      | `true`  |
+| `serviceAccount.name`                         | The name of the ServiceAccount to use.                                 | `""`    |
+| `serviceAccount.annotations`                  | Additional custom annotations for the ServiceAccount                   | `{}`    |
+| `serviceAccount.automountServiceAccountToken` | Allows auto mount of ServiceAccountToken on the serviceAccount created | `false` |
+
+## Troubleshooting
+
+| 现象 | 原因和处理 |
+| --- | --- |
+| init 容器一直显示 `Waiting for the database` | 日志里有具体原因。`password authentication failed` 表示用户不存在或密码不对，可以启用 `dbInit` |
+| 启动时报 `Refusing to start because SECRET_KEY…` | `secret-key` 不足 32 个字符，或 `salt` 不是 bcrypt 格式 |
+| `Can't locate revision` | 数据库被更新版本的应用升级过，改回那个版本 |
+| 登录后又回到登录页 | 设置了 `sessionCookieSecure`，但访问时用的是 HTTP |
+| 注册时报错，日志里有 `cannot cast type boolean to smallint` | 在 PostgreSQL 上用了 `v2026.11.3`，见“Image version” |
+| 关闭注册后，打开 `/register` 显示 500 错误 | 注册确实已关闭，只是错误页不对，[上游已修复](https://github.com/PowerDNS-Admin/PowerDNS-Admin/pull/1990)，尚未发布 |
 
 ## License
 
-Apache 2.0 License - 详见 [LICENSE](LICENSE)
+Copyright &copy; 2026 Broadcom. The term "Broadcom" refers to Broadcom Inc. and/or its subsidiaries.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+<http://www.apache.org/licenses/LICENSE-2.0>
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.

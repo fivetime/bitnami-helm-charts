@@ -1,13 +1,13 @@
-# Copyright Anthropic. All Rights Reserved.
+# Copyright Broadcom, Inc. All Rights Reserved.
 # SPDX-License-Identifier: APACHE-2.0
 
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
+## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
 
 ## @param global.imageRegistry Global Docker image registry
 ## @param global.imagePullSecrets Global Docker registry secret names as an array
-## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
 ##
 global:
   imageRegistry: ""
@@ -16,6 +16,8 @@ global:
   ##   - myRegistryKeySecretName
   ##
   imagePullSecrets: []
+  ## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
+  ##
   defaultStorageClass: ""
   ## Security parameters
   ##
@@ -29,37 +31,36 @@ global:
     ## Compatibility adaptations for Openshift
     ##
     openshift:
-      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC
+      ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
       ##
       adaptSecurityContext: auto
 
 ## @section Common parameters
 
-## @param kubeVersion Override Kubernetes version
-##
-kubeVersion: ""
-## @param nameOverride String to partially override common.names.fullname
+## @param nameOverride String to partially override powerdns-admin.fullname template (will maintain the release name)
 ##
 nameOverride: ""
-## @param fullnameOverride String to fully override common.names.fullname
+## @param fullnameOverride String to fully override powerdns-admin.fullname template
 ##
 fullnameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
 ##
 namespaceOverride: ""
-## @param commonLabels Labels to add to all deployed objects
+## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
 ##
-commonLabels: {}
-## @param commonAnnotations Annotations to add to all deployed objects
-##
-commonAnnotations: {}
-## @param clusterDomain Kubernetes cluster domain name
+kubeVersion: ""
+## @param clusterDomain Kubernetes Cluster Domain
 ##
 clusterDomain: cluster.local
-## @param extraDeploy Array of extra objects to deploy with the release
+## @param extraDeploy Extra objects to deploy (value evaluated as a template)
 ##
 extraDeploy: []
-
+## @param commonLabels Add labels to all the deployed resources
+##
+commonLabels: {}
+## @param commonAnnotations Add annotations to all the deployed resources
+##
+commonAnnotations: {}
 ## Enable diagnostic mode in the deployment
 ##
 diagnosticMode:
@@ -75,13 +76,14 @@ diagnosticMode:
   args:
     - infinity
 
-## @section PowerDNS-Admin Image parameters
+## @section PowerDNS-Admin parameters
 
 ## PowerDNS-Admin image
-## ref: https://hub.docker.com/r/powerdnsadmin/pda-legacy
+## ref: https://hub.docker.com/r/powerdnsadmin/pda-legacy/tags/
 ## @param image.registry [default: docker.io] PowerDNS-Admin image registry
 ## @param image.repository [default: powerdnsadmin/pda-legacy] PowerDNS-Admin image repository
-## @param image.tag PowerDNS-Admin image tag (immutable tags are recommended)
+## Version 2026.11.3 cannot create users in PostgreSQL. ref: https://github.com/PowerDNS-Admin/PowerDNS-Admin/issues/1987
+## @skip image.tag PowerDNS-Admin image tag (immutable tags are recommended)
 ## @param image.digest PowerDNS-Admin image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
 ## @param image.pullPolicy PowerDNS-Admin image pull policy
 ## @param image.pullSecrets PowerDNS-Admin image pull secrets
@@ -89,555 +91,769 @@ diagnosticMode:
 image:
   registry: docker.io
   repository: powerdnsadmin/pda-legacy
-  tag: v0.4.2
+  tag: v2026.08.1
   digest: ""
+  ## Specify a imagePullPolicy
+  ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
+  ##
   pullPolicy: IfNotPresent
   ## Optionally specify an array of imagePullSecrets.
   ## Secrets must be manually created in the namespace.
-  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
   ## e.g:
   ## pullSecrets:
   ##   - myRegistryKeySecretName
   ##
   pullSecrets: []
-
-## @section PowerDNS-Admin Configuration parameters
-
-## PowerDNS-Admin specific configuration
-## @param powerdnsAdmin.secretKey Flask secret key for session management (required)
-## @param powerdnsAdmin.salt Password hashing salt (required)
-## @param powerdnsAdmin.bindAddress Listen address
-## @param powerdnsAdmin.port Listen port
-## @param powerdnsAdmin.logLevel Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
-## @param powerdnsAdmin.offlineMode Enable offline mode (disable external JS/CSS)
-## @param powerdnsAdmin.signupEnabled Allow user self-registration
-## @param powerdnsAdmin.sessionType Session storage type (sqlalchemy, filesystem)
-## @param powerdnsAdmin.csrfCookieSecure Set CSRF cookie secure flag
-## @param powerdnsAdmin.sessionCookieSecure Set session cookie secure flag
-## @param powerdnsAdmin.serverExternalSsl Force HTTPS URL generation
-## @param powerdnsAdmin.hstsEnabled Enable HTTP Strict Transport Security header
-## @param powerdnsAdmin.scriptName URL prefix path (e.g., /pdns for reverse proxy)
-## @param powerdnsAdmin.existingSecret Name of existing secret containing secretKey and salt
+## @param secretKey Key that signs the sessions, at least 32 characters. Generated if empty
 ##
-powerdnsAdmin:
-  secretKey: ""
-  salt: ""
-  bindAddress: "0.0.0.0"
-  port: 8000
-  logLevel: "INFO"
-  offlineMode: false
-  signupEnabled: true
-  sessionType: "sqlalchemy"
-  csrfCookieSecure: false
-  sessionCookieSecure: false
-  serverExternalSsl: false
-  hstsEnabled: false
-  scriptName: ""
-  existingSecret: ""
-  ## @param powerdnsAdmin.sqlalchemyTrackModifications Enable SQLAlchemy track modifications
-  ##
-  sqlalchemyTrackModifications: true
-  ## @param powerdnsAdmin.sqlalchemyEngineOptions SQLAlchemy engine options (JSON format)
-  ##
-  sqlalchemyEngineOptions: ""
-
-## @section PowerDNS API parameters
-
-## PowerDNS Authoritative Server API configuration
-## @param powerdnsApi.enabled Enable PowerDNS API integration
-## @param powerdnsApi.url PowerDNS API URL (e.g., http://powerdns-auth:8081)
-## @param powerdnsApi.key PowerDNS API key
-## @param powerdnsApi.version PowerDNS API version
-## @param powerdnsApi.existingSecret Name of existing secret containing API key (key: api-key)
+secretKey: ""
+## @param salt bcrypt salt for the hashes of the API keys, e.g. the output of `bcrypt.gensalt()`. Generated if empty. A change invalidates all API keys
 ##
-powerdnsApi:
-  enabled: true
-  url: "http://powerdns-auth:8081"
-  key: ""
-  version: "4.5.0"
-  existingSecret: ""
-
-## @section Gunicorn Configuration
-
-## Gunicorn web server settings
-## @param gunicorn.timeout Worker timeout in seconds
-## @param gunicorn.workers Number of worker processes
-## @param gunicorn.loglevel Gunicorn log level
-## @param gunicorn.accessLog Access log path ("-" for stdout, "" to disable)
-## @param gunicorn.errorLog Error log path ("-" for stderr)
+salt: ""
+## @param existingSecret Name of an existing secret with the keys `secret-key` and `salt`. `secretKey` and `salt` are ignored if set
+##
+existingSecret: ""
+## @param logLevel Log level of the application and of Gunicorn: debug, info, warning, error or critical
+##
+logLevel: info
+## Gunicorn, the server of the application
 ##
 gunicorn:
-  timeout: 120
+  ## @param gunicorn.workers Number of worker processes
+  ##
   workers: 4
-  loglevel: "info"
-  accessLog: "-"
-  errorLog: "-"
-
-## @section Database parameters
-
-## Database type selector
-## @param database.type Database backend type (sqlite, postgresql, mysql)
+  ## @param gunicorn.timeout Time in seconds after which a worker that does not respond is restarted
+  ##
+  timeout: 120
+  ## @param gunicorn.accessLog Write each request to the console, including those of the probes
+  ##
+  accessLog: false
+## @param scriptName Path under which the application is served, e.g. `/powerdns`. The proxy must not remove it from the requests
 ##
-database:
-  type: postgresql
-
-## SQLite configuration (for development/testing only)
-## @param sqlite.path SQLite database path
+scriptName: ""
+## @param trustedProxies [array] Addresses or CIDRs of the proxies in front of the application, e.g. the ingress controller. Without them, all clients behind a proxy share the limit for failed logins. Used by version 2026.11.0 and later
 ##
-sqlite:
-  path: "/data/powerdns-admin.db"
-
-## External Database configuration
-## @param externalDatabase.host Database server host
-## @param externalDatabase.port Database server port
-## @param externalDatabase.database Database name
-## @param externalDatabase.username Database username
-## @param externalDatabase.password Database password
-## @param externalDatabase.existingSecret Name of existing secret containing database password
-## @param externalDatabase.existingSecretPasswordKey Key in existing secret for password
+trustedProxies: []
+## @param serverExternalSsl Use https:// in the addresses that are sent to OAuth and OIDC providers
 ##
-externalDatabase:
-  host: ""
-  port: 5432
-  database: "powerdns_admin"
-  username: "powerdns_admin"
-  password: ""
+serverExternalSsl: true
+## @param sessionCookieSecure Send the session cookie over HTTPS only. Set to true if all users come through HTTPS
+##
+sessionCookieSecure: false
+## @param csrfCookieSecure Send the CSRF cookie over HTTPS only. Set to true if all users come through HTTPS
+##
+csrfCookieSecure: false
+## @param hstsEnabled Redirect to HTTPS and send the header Strict-Transport-Security
+##
+hstsEnabled: false
+## Captcha in the form to create an account
+##
+captcha:
+  ## @param captcha.enabled Show a captcha
+  ##
+  enabled: true
+  ## @param captcha.length Number of characters
+  ##
+  length: 6
+  ## @param captcha.width Width in pixels
+  ##
+  width: 160
+  ## @param captcha.height Height in pixels
+  ##
+  height: 60
+## API of the PowerDNS server to manage. It can be set in the web interface instead if `url` is empty
+##
+powerdnsApi:
+  ## @param powerdnsApi.url URL of the API, e.g. `http://powerdns-auth:8081`
+  ##
+  url: ""
+  ## @param powerdnsApi.key API key
+  ##
+  key: ""
+  ## @param powerdnsApi.existingSecret Name of an existing secret with the API key. `powerdnsApi.key` is ignored if set
+  ##
   existingSecret: ""
-  existingSecretPasswordKey: "password"
-
-## @section Database Initialization parameters
-
-## Database initialization job configuration
-## This job creates the database and user before the application starts
+  ## @param powerdnsApi.existingSecretKey Key of the existing secret that contains the API key
+  ##
+  existingSecretKey: api-key
+## Mail server, to verify the mail addresses of new accounts
 ##
-dbInit:
-  ## @param dbInit.enabled Enable database initialization job
+mail:
+  ## @param mail.enabled Send mails
   ##
   enabled: false
-  ## Database connection settings for initialization
+  ## @param mail.host SMTP server
   ##
-  connection:
-    ## @param dbInit.connection.maxRetries Maximum retries for database connection
-    ##
-    maxRetries: 15
-    ## @param dbInit.connection.retryInterval Retry interval in seconds
-    ##
-    retryInterval: 5
-  ## Existing secret for admin credentials
-  ## Use this to reference an external secret (e.g., from Percona PostgreSQL Operator)
+  host: ""
+  ## @param mail.port SMTP port
   ##
-  existingSecret:
-    ## @param dbInit.existingSecret.enabled Use existing secret for admin credentials
-    ##
-    enabled: false
-    ## @param dbInit.existingSecret.name Name of the existing secret
-    ##
-    name: ""
-    ## @param dbInit.existingSecret.adminUserKey Key for admin username in the secret
-    ##
-    adminUserKey: "user"
-    ## @param dbInit.existingSecret.adminPasswordKey Key for admin password in the secret
-    ##
-    adminPasswordKey: "password"
-  ## Admin credentials (only used if existingSecret.enabled is false)
+  port: 25
+  ## @param mail.useTls Use STARTTLS
   ##
-  admin:
-    ## @param dbInit.admin.username Admin username for database initialization
-    ##
-    username: "postgres"
-    ## @param dbInit.admin.password Admin password for database initialization
-    ##
-    password: ""
-  ## PostgreSQL image for db-init job
+  useTls: false
+  ## @param mail.useSsl Use TLS from the start of the connection
   ##
-  postgresql:
-    image:
-      ## @param dbInit.postgresql.image.registry PostgreSQL image registry
-      ##
-      registry: docker.io
-      ## @param dbInit.postgresql.image.repository PostgreSQL image repository
-      ##
-      repository: postgres
-      ## @param dbInit.postgresql.image.tag PostgreSQL image tag
-      ##
-      tag: "16-alpine"
-      ## @param dbInit.postgresql.image.pullPolicy PostgreSQL image pull policy
-      ##
-      pullPolicy: IfNotPresent
-  ## MySQL image for db-init job
+  useSsl: false
+  ## @param mail.user SMTP user
   ##
-  mysql:
-    image:
-      ## @param dbInit.mysql.image.registry MySQL image registry
-      ##
-      registry: docker.io
-      ## @param dbInit.mysql.image.repository MySQL image repository
-      ##
-      repository: mysql
-      ## @param dbInit.mysql.image.tag MySQL image tag
-      ##
-      tag: "8.0"
-      ## @param dbInit.mysql.image.pullPolicy MySQL image pull policy
-      ##
-      pullPolicy: IfNotPresent
-  ## @param dbInit.resourcesPreset Set container resources according to one common preset
+  user: ""
+  ## @param mail.password SMTP password
   ##
-  resourcesPreset: "nano"
-  ## @param dbInit.resources Set container requests and limits for different resources
+  password: ""
+  ## @param mail.existingSecret Name of an existing secret with the SMTP password. `mail.password` is ignored if set
   ##
-  resources: {}
-  ## Pod security context
+  existingSecret: ""
+  ## @param mail.existingSecretPasswordKey Key of the existing secret that contains the SMTP password
   ##
-  podSecurityContext:
-    ## @param dbInit.podSecurityContext.enabled Enable pod security context
-    ##
-    enabled: true
-    ## @param dbInit.podSecurityContext.fsGroup Group ID for the filesystem
-    ##
-    fsGroup: 1001
-  ## Container security context
+  existingSecretPasswordKey: smtp-password
+  ## @param mail.sender Address of the sender, e.g. `PowerDNS-Admin <noreply@example.com>`
   ##
-  containerSecurityContext:
-    ## @param dbInit.containerSecurityContext.enabled Enable container security context
-    ##
-    enabled: true
-    ## @param dbInit.containerSecurityContext.runAsUser User ID for the container
-    ##
-    runAsUser: 1001
-    ## @param dbInit.containerSecurityContext.runAsNonRoot Run container as non-root
-    ##
-    runAsNonRoot: true
+  sender: ""
+## @param extraConfiguration Extra settings of the application, in Python. Environment variables take precedence
+## ref: https://github.com/PowerDNS-Admin/PowerDNS-Admin/blob/master/powerdnsadmin/default_config.py
+## e.g:
+## extraConfiguration: |
+##   SESSION_COOKIE_SAMESITE = 'Strict'
+##
+extraConfiguration: ""
+## @param command Override default container command (useful when using custom images)
+##
+command: []
+## @param args Override default container args (useful when using custom images)
+##
+args: []
+## @param extraEnvVars Array with extra environment variables. Any setting of the application can be set this way
+## ref: https://github.com/PowerDNS-Admin/PowerDNS-Admin/blob/master/docs/wiki/configuration/Environment-variables.md
+## e.g:
+## extraEnvVars:
+##   - name: SITE_NAME
+##     value: "My DNS"
+##
+extraEnvVars: []
+## @param extraEnvVarsCM Name of existing ConfigMap containing extra env vars
+##
+extraEnvVarsCM: ""
+## @param extraEnvVarsSecret Name of existing Secret containing extra env vars
+##
+extraEnvVarsSecret: ""
 
 ## @section Authentication parameters
 
-## Authentication configuration
-## @param auth.local.enabled Enable local database authentication
-##
 auth:
+  ## Local accounts
+  ##
   local:
+    ## @param auth.local.enabled Allow to log in with local accounts
+    ##
     enabled: true
-
-  ## LDAP authentication settings
-  ## @param auth.ldap.enabled Enable LDAP authentication
-  ## @param auth.ldap.type LDAP type: ldap, ad
-  ## @param auth.ldap.uri LDAP server URI
-  ## @param auth.ldap.baseDn Base DN
-  ## @param auth.ldap.adminUsername Admin bind DN
-  ## @param auth.ldap.adminPassword Admin bind password
-  ## @param auth.ldap.filterBasic Basic filter
-  ## @param auth.ldap.filterUsername Username filter
-  ## @param auth.ldap.filterGroup Group filter
-  ## @param auth.ldap.filterGroupToAccount Group to account filter
-  ## @param auth.ldap.sgEnabled Enable security group
-  ## @param auth.ldap.adminGroup Admin group
-  ## @param auth.ldap.operatorGroup Operator group
-  ## @param auth.ldap.userGroup User group
-  ## @param auth.ldap.domain AD domain (for AD type)
-  ## @param auth.ldap.existingSecret Name of existing secret containing password (key: bind-password)
-  ##
-  ldap:
-    enabled: false
-    type: "ldap"
-    uri: "ldap://ldap.example.com:389"
-    baseDn: "dc=example,dc=com"
-    adminUsername: "cn=admin,dc=example,dc=com"
-    adminPassword: ""
-    filterBasic: "(objectClass=inetOrgPerson)"
-    filterUsername: "(uid=%s)"
-    filterGroup: "(objectClass=posixGroup)"
-    filterGroupToAccount: ""
-    sgEnabled: false
-    adminGroup: ""
-    operatorGroup: ""
-    userGroup: ""
-    domain: ""
-    existingSecret: ""
-
-  ## SAML authentication settings
-  ## @param auth.saml.enabled Enable SAML authentication
-  ## @param auth.saml.debug Enable SAML debug mode
-  ## @param auth.saml.path Path to SAML configuration directory
-  ## @param auth.saml.metadataUrl IdP metadata URL
-  ## @param auth.saml.metadataCacheLifetime Metadata cache lifetime in seconds
-  ## @param auth.saml.idpSsoBinding IdP SSO binding format
-  ## @param auth.saml.idpEntityId IdP entity ID
-  ## @param auth.saml.nameidFormat NameID format
-  ## @param auth.saml.spEntityId SP entity ID
-  ## @param auth.saml.spContactName SP contact name
-  ## @param auth.saml.spContactMail SP contact email
-  ## @param auth.saml.spRequestedAttributes SP requested attributes (JSON)
-  ## @param auth.saml.certPath Path to SP certificate file
-  ## @param auth.saml.keyPath Path to SP private key file
-  ## @param auth.saml.certData SP certificate data (Base64 encoded)
-  ## @param auth.saml.keyData SP private key data (Base64 encoded, stored in Secret)
-  ## @param auth.saml.signRequest Sign SAML requests
-  ## @param auth.saml.logout Enable SAML logout
-  ## @param auth.saml.logoutUrl Logout redirect URL
-  ## @param auth.saml.assertionEncrypted Expect encrypted assertions
-  ## @param auth.saml.wantMessageSigned Require signed messages
-  ## @param auth.saml.wantAttributeStatement Require attribute statement (set false for Okta)
-  ## @param auth.saml.attributeEmail Email attribute name
-  ## @param auth.saml.attributeGivenname Given name attribute name
-  ## @param auth.saml.attributeSurname Surname attribute name
-  ## @param auth.saml.attributeUsername Username attribute name
-  ## @param auth.saml.attributeAdmin Admin attribute name
-  ## @param auth.saml.attributeAccount Account attribute name
-  ## @param auth.saml.attributeGroup Group attribute name
-  ## @param auth.saml.groupAdminName Admin group name
-  ## @param auth.saml.groupOperatorName Operator group name
-  ## @param auth.saml.groupToAccountMapping Group to account mapping
-  ## @param auth.saml.existingSecret Name of existing secret containing SAML cert/key
-  ##
-  saml:
-    enabled: false
-    debug: false
-    path: ""
-    metadataUrl: ""
-    metadataCacheLifetime: 1
-    idpSsoBinding: ""
-    idpEntityId: ""
-    nameidFormat: ""
-    spEntityId: ""
-    spContactName: ""
-    spContactMail: ""
-    spRequestedAttributes: ""
-    certPath: ""
-    keyPath: ""
-    certData: ""
-    keyData: ""
-    signRequest: false
-    logout: false
-    logoutUrl: ""
-    assertionEncrypted: false
-    wantMessageSigned: false
-    wantAttributeStatement: true
-    attributeEmail: "email"
-    attributeGivenname: "givenname"
-    attributeSurname: "surname"
-    attributeUsername: ""
-    attributeAdmin: ""
-    attributeAccount: ""
-    attributeGroup: ""
-    groupAdminName: ""
-    groupOperatorName: ""
-    groupToAccountMapping: ""
-    existingSecret: ""
-
-  ## OAuth/OIDC authentication settings
-  ## @param auth.oidc.enabled Enable OIDC authentication
-  ## @param auth.oidc.clientId Client ID
-  ## @param auth.oidc.clientSecret Client secret
-  ## @param auth.oidc.scope OAuth scope
-  ## @param auth.oidc.apiUrl API URL for user info
-  ## @param auth.oidc.tokenUrl Token endpoint URL
-  ## @param auth.oidc.authorizeUrl Authorization endpoint URL
-  ## @param auth.oidc.metadataUrl OIDC discovery URL
-  ## @param auth.oidc.logoutUrl Logout URL
-  ## @param auth.oidc.username Username claim
-  ## @param auth.oidc.email Email claim
-  ## @param auth.oidc.firstName First name claim
-  ## @param auth.oidc.lastName Last name claim
-  ## @param auth.oidc.accountNameProperty Account name property
-  ## @param auth.oidc.accountDescriptionProperty Account description property
-  ## @param auth.oidc.existingSecret Name of existing secret containing client secret (key: client-secret)
-  ##
-  oidc:
-    enabled: false
-    clientId: ""
-    clientSecret: ""
-    scope: "openid email profile"
-    apiUrl: ""
-    tokenUrl: ""
-    authorizeUrl: ""
-    metadataUrl: ""
-    logoutUrl: ""
-    username: "preferred_username"
-    email: "email"
-    firstName: "given_name"
-    lastName: "family_name"
-    accountNameProperty: ""
-    accountDescriptionProperty: ""
-    existingSecret: ""
-
-  ## Google OAuth settings
-  ## @param auth.google.enabled Enable Google OAuth
-  ## @param auth.google.clientId Google Client ID
-  ## @param auth.google.clientSecret Google Client secret
-  ## @param auth.google.scope OAuth scope
-  ## @param auth.google.existingSecret Name of existing secret containing client secret (key: client-secret)
-  ##
-  google:
-    enabled: false
-    clientId: ""
-    clientSecret: ""
-    scope: "openid email profile"
-    existingSecret: ""
-
-  ## GitHub OAuth settings
-  ## @param auth.github.enabled Enable GitHub OAuth
-  ## @param auth.github.clientId GitHub Client ID
-  ## @param auth.github.clientSecret GitHub Client secret
-  ## @param auth.github.scope OAuth scope
-  ## @param auth.github.existingSecret Name of existing secret containing client secret (key: client-secret)
-  ##
-  github:
-    enabled: false
-    clientId: ""
-    clientSecret: ""
-    scope: "user:email"
-    existingSecret: ""
-
-  ## Azure AD OAuth settings
-  ## @param auth.azure.enabled Enable Azure AD OAuth
-  ## @param auth.azure.clientId Azure AD Client ID
-  ## @param auth.azure.clientSecret Azure AD Client secret
-  ## @param auth.azure.tenantId Azure AD Tenant ID
-  ## @param auth.azure.scope OAuth scope
-  ## @param auth.azure.authorizeUrl Authorization URL
-  ## @param auth.azure.tokenUrl Token URL
-  ## @param auth.azure.apiUrl API URL
-  ## @param auth.azure.existingSecret Name of existing secret containing client secret (key: client-secret)
-  ##
-  azure:
-    enabled: false
-    clientId: ""
-    clientSecret: ""
-    tenantId: ""
-    scope: "User.Read openid email profile"
-    authorizeUrl: ""
-    tokenUrl: ""
-    apiUrl: ""
-    existingSecret: ""
-
-  ## Remote user authentication (reverse proxy)
-  ## @param auth.remoteUser.enabled Enable remote user authentication
-  ## @param auth.remoteUser.logoutUrl Logout redirect URL
-  ## @param auth.remoteUser.cookies Cookies to clear on logout (comma-separated)
-  ##
-  remoteUser:
-    enabled: false
-    logoutUrl: ""
-    cookies: ""
-
-  ## Two-Factor Authentication (TOTP)
-  ## @param auth.twoFactor.enabled Enable TOTP two-factor authentication
-  ## @param auth.twoFactor.issuerName Issuer name shown in authenticator apps
+    ## @param auth.local.signupEnabled Allow everybody to create an account. The first account becomes the administrator, so it is needed for a new installation
+    ##
+    signupEnabled: false
+  ## Two-factor authentication (TOTP)
   ##
   twoFactor:
+    ## @param auth.twoFactor.enabled Show the field for the code in the login form
+    ##
     enabled: true
-    issuerName: "PowerDNS-Admin"
+    ## @param auth.twoFactor.force Require two-factor authentication for all local accounts
+    ##
+    force: false
+  ## LDAP and Active Directory
+  ##
+  ldap:
+    ## @param auth.ldap.enabled Enable LDAP
+    ##
+    enabled: false
+    ## @param auth.ldap.type Type of the server: `ldap` or `ad`
+    ##
+    type: ldap
+    ## @param auth.ldap.uri URI of the server, e.g. `ldaps://ldap.example.com:636`
+    ##
+    uri: ""
+    ## @param auth.ldap.baseDn Base DN
+    ##
+    baseDn: ""
+    ## @param auth.ldap.adminUser DN of the account that searches for users
+    ##
+    adminUser: ""
+    ## @param auth.ldap.adminPassword Password of that account
+    ##
+    adminPassword: ""
+    ## @param auth.ldap.existingSecret Name of an existing secret with the password. `auth.ldap.adminPassword` is ignored if set
+    ##
+    existingSecret: ""
+    ## @param auth.ldap.existingSecretPasswordKey Key of the existing secret that contains the password
+    ##
+    existingSecretPasswordKey: bind-password
+    ## @param auth.ldap.domain Domain, for Active Directory
+    ##
+    domain: ""
+    ## @param auth.ldap.filterBasic Filter for all users
+    ##
+    filterBasic: "(objectClass=inetOrgPerson)"
+    ## @param auth.ldap.filterUsername Attribute with the name of the user, e.g. `uid` or `sAMAccountName`
+    ##
+    filterUsername: uid
+    ## @param auth.ldap.filterGroup Filter for groups
+    ##
+    filterGroup: "(objectClass=groupOfNames)"
+    ## @param auth.ldap.filterGroupname Attribute of a group that contains its members
+    ##
+    filterGroupname: member
+    ## @param auth.ldap.groupsEnabled Assign the roles by group, and refuse users without one of the groups
+    ##
+    groupsEnabled: false
+    ## @param auth.ldap.adminGroup DN of the group for the role Administrator
+    ##
+    adminGroup: ""
+    ## @param auth.ldap.operatorGroup DN of the group for the role Operator
+    ##
+    operatorGroup: ""
+    ## @param auth.ldap.userGroup DN of the group for the role User
+    ##
+    userGroup: ""
+  ## OpenID Connect. Register the redirect URI https://<hostname>/oidc/authorized at the provider
+  ##
+  oidc:
+    ## @param auth.oidc.enabled Enable OpenID Connect
+    ##
+    enabled: false
+    ## @param auth.oidc.clientId Client ID
+    ##
+    clientId: ""
+    ## @param auth.oidc.clientSecret Client secret
+    ##
+    clientSecret: ""
+    ## @param auth.oidc.existingSecret Name of an existing secret with the client secret. `auth.oidc.clientSecret` is ignored if set
+    ##
+    existingSecret: ""
+    ## @param auth.oidc.existingSecretKey Key of the existing secret that contains the client secret
+    ##
+    existingSecretKey: client-secret
+    ## @param auth.oidc.scope Scope
+    ##
+    scope: openid email profile
+    ## @param auth.oidc.metadataUrl URL that ends with `/.well-known/openid-configuration`. The provider is configured from it
+    ##
+    metadataUrl: ""
+    ## @param auth.oidc.apiUrl URL of the API, normally the one of the provider
+    ##
+    apiUrl: ""
+    ## @param auth.oidc.authorizeUrl Authorization endpoint, only if `auth.oidc.metadataUrl` is empty
+    ##
+    authorizeUrl: ""
+    ## @param auth.oidc.tokenUrl Token endpoint, only if `auth.oidc.metadataUrl` is empty
+    ##
+    tokenUrl: ""
+    ## @param auth.oidc.logoutUrl Logout endpoint, if the metadata does not contain it
+    ##
+    logoutUrl: ""
+    ## @param auth.oidc.usernameClaim Claim with the name of the user
+    ##
+    usernameClaim: preferred_username
+    ## @param auth.oidc.emailClaim Claim with the mail address
+    ##
+    emailClaim: email
+    ## @param auth.oidc.firstNameClaim Claim with the first name
+    ##
+    firstNameClaim: given_name
+    ## @param auth.oidc.lastNameClaim Claim with the last name
+    ##
+    lastNameClaim: family_name
+    ## @param auth.oidc.accountNameClaim Claim with the name of the account (group of users) to assign
+    ##
+    accountNameClaim: ""
+    ## @param auth.oidc.accountDescriptionClaim Claim with the description of that account
+    ##
+    accountDescriptionClaim: ""
+  ## Google. Register the redirect URI https://<hostname>/google/authorized
+  ##
+  google:
+    ## @param auth.google.enabled Enable the login with Google
+    ##
+    enabled: false
+    ## @param auth.google.clientId Client ID
+    ##
+    clientId: ""
+    ## @param auth.google.clientSecret Client secret
+    ##
+    clientSecret: ""
+    ## @param auth.google.existingSecret Name of an existing secret with the client secret. `auth.google.clientSecret` is ignored if set
+    ##
+    existingSecret: ""
+    ## @param auth.google.existingSecretKey Key of the existing secret that contains the client secret
+    ##
+    existingSecretKey: client-secret
+    ## @param auth.google.scope Scope
+    ##
+    scope: openid email profile
+  ## GitHub. Register the redirect URI https://<hostname>/github/authorized
+  ##
+  github:
+    ## @param auth.github.enabled Enable the login with GitHub
+    ##
+    enabled: false
+    ## @param auth.github.clientId Client ID
+    ##
+    clientId: ""
+    ## @param auth.github.clientSecret Client secret
+    ##
+    clientSecret: ""
+    ## @param auth.github.existingSecret Name of an existing secret with the client secret. `auth.github.clientSecret` is ignored if set
+    ##
+    existingSecret: ""
+    ## @param auth.github.existingSecretKey Key of the existing secret that contains the client secret
+    ##
+    existingSecretKey: client-secret
+    ## @param auth.github.scope Scope
+    ##
+    scope: email
+  ## Microsoft Entra ID (Azure AD). Register the redirect URI https://<hostname>/azure/authorized
+  ##
+  azure:
+    ## @param auth.azure.enabled Enable the login with Microsoft Entra ID
+    ##
+    enabled: false
+    ## @param auth.azure.tenantId Tenant ID
+    ##
+    tenantId: ""
+    ## @param auth.azure.clientId Client ID
+    ##
+    clientId: ""
+    ## @param auth.azure.clientSecret Client secret
+    ##
+    clientSecret: ""
+    ## @param auth.azure.existingSecret Name of an existing secret with the client secret. `auth.azure.clientSecret` is ignored if set
+    ##
+    existingSecret: ""
+    ## @param auth.azure.existingSecretKey Key of the existing secret that contains the client secret
+    ##
+    existingSecretKey: client-secret
+    ## @param auth.azure.scope Scope
+    ##
+    scope: User.Read openid email profile
+  ## SAML 2.0. The metadata for the identity provider is at https://<hostname>/saml/metadata
+  ##
+  saml:
+    ## @param auth.saml.enabled Enable SAML
+    ##
+    enabled: false
+    ## @param auth.saml.debug Enable debug messages
+    ##
+    debug: false
+    ## @param auth.saml.metadataUrl URL of the metadata of the identity provider. It must be reachable when the application starts
+    ##
+    metadataUrl: ""
+    ## @param auth.saml.metadataCacheLifetime Time in minutes after which the metadata is loaded again
+    ##
+    metadataCacheLifetime: 15
+    ## @param auth.saml.idpEntityId Entity ID of the identity provider, if the metadata contains more than one
+    ##
+    idpEntityId: ""
+    ## @param auth.saml.idpSsoBinding Binding for the login
+    ##
+    idpSsoBinding: urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect
+    ## @param auth.saml.nameidFormat Format of the NameID
+    ##
+    nameidFormat: ""
+    ## @param auth.saml.spEntityId Entity ID of this application
+    ##
+    spEntityId: ""
+    ## @param auth.saml.spContactName Name of the contact person. Required for SAML
+    ##
+    spContactName: ""
+    ## @param auth.saml.spContactMail Mail address of the contact person. Required for SAML
+    ##
+    spContactMail: ""
+    ## @param auth.saml.spRequestedAttributes [array] Attributes to request in the metadata
+    ## e.g:
+    ## spRequestedAttributes:
+    ##   - name: urn:oid:0.9.2342.19200300.100.1.3
+    ##     nameFormat: urn:oasis:names:tc:SAML:2.0:attrname-format:uri
+    ##     isRequired: true
+    ##     friendlyName: email
+    ##
+    spRequestedAttributes: []
+    ## @param auth.saml.cert Certificate of this application, in PEM format
+    ##
+    cert: ""
+    ## @param auth.saml.key Private key of that certificate, in PEM format
+    ##
+    key: ""
+    ## @param auth.saml.existingSecret Name of an existing secret with the keys `tls.crt` and `tls.key`. `auth.saml.cert` and `auth.saml.key` are ignored if set
+    ##
+    existingSecret: ""
+    ## @param auth.saml.signRequest Sign the requests
+    ##
+    signRequest: false
+    ## @param auth.saml.wantMessageSigned Require signed messages
+    ##
+    wantMessageSigned: true
+    ## @param auth.saml.wantAttributeStatement Require an attribute statement. Set to false for Okta without attributes
+    ##
+    wantAttributeStatement: true
+    ## @param auth.saml.assertionEncrypted Require encrypted assertions
+    ##
+    assertionEncrypted: true
+    ## @param auth.saml.logout Log out at the identity provider too
+    ##
+    logout: true
+    ## @param auth.saml.logoutUrl Page to show after the logout
+    ##
+    logoutUrl: ""
+    ## @param auth.saml.attributes.email Attribute with the mail address
+    ## @param auth.saml.attributes.givenname Attribute with the first name
+    ## @param auth.saml.attributes.surname Attribute with the last name
+    ## @param auth.saml.attributes.name Attribute with the full name, instead of the first and the last name
+    ## @param auth.saml.attributes.username Attribute with the name of the user. The NameID is used if empty
+    ## @param auth.saml.attributes.admin Attribute that makes the user an administrator if its value is `true`
+    ## @param auth.saml.attributes.account Attribute with the accounts of the user
+    ## @param auth.saml.attributes.group Attribute with the groups of the user
+    ##
+    attributes:
+      email: email
+      givenname: givenname
+      surname: surname
+      name: ""
+      username: ""
+      admin: ""
+      account: ""
+      group: ""
+    ## @param auth.saml.adminGroup Group for the role Administrator
+    ##
+    adminGroup: ""
+    ## @param auth.saml.operatorGroup Group for the role Operator
+    ##
+    operatorGroup: ""
+    ## @param auth.saml.groupToAccountMapping Accounts to assign by group, e.g. `group1=account1,group2=account2`
+    ##
+    groupToAccountMapping: ""
 
-## @section CAPTCHA Configuration
+## @section Database parameters
 
-## CAPTCHA settings
-## @param captcha.enabled Enable CAPTCHA on login
-## @param captcha.length CAPTCHA character length
-## @param captcha.width CAPTCHA image width
-## @param captcha.height CAPTCHA image height
-## @param captcha.sessionKey CAPTCHA session key name
+database:
+  ## @param database.type Type of the database: postgresql, mysql (also for MariaDB) or sqlite. SQLite is for tests, with one replica only
+  ##
+  type: postgresql
+## PostgreSQL, MySQL or MariaDB server
 ##
-captcha:
-  enabled: true
-  length: 6
-  width: 160
-  height: 60
-  sessionKey: "captcha_image"
-
-## @section Mail Configuration
-
-## SMTP settings for email notifications
-## @param mail.enabled Enable mail notifications
-## @param mail.server SMTP server address
-## @param mail.port SMTP port
-## @param mail.useTls Use TLS
-## @param mail.useSsl Use SSL
-## @param mail.username SMTP username
-## @param mail.password SMTP password
-## @param mail.defaultSender Default sender (tuple format: '("Name", "email@example.com")')
-## @param mail.debug Enable mail debug mode
-## @param mail.existingSecret Name of existing secret containing password (key: smtp-password)
-##
-mail:
-  enabled: false
-  server: "localhost"
-  port: 25
-  useTls: false
-  useSsl: false
-  username: ""
+externalDatabase:
+  ## @param externalDatabase.host Database host
+  ##
+  host: ""
+  ## @param externalDatabase.port Database port. Empty means 5432 for PostgreSQL and 3306 for MySQL
+  ##
+  port: ""
+  ## @param externalDatabase.user Database user
+  ##
+  user: powerdns_admin
+  ## @param externalDatabase.database Database name
+  ##
+  database: powerdns_admin
+  ## @param externalDatabase.password Database password
+  ##
   password: ""
-  defaultSender: '("PowerDNS-Admin", "noreply@example.com")'
-  debug: false
+  ## @param externalDatabase.existingSecret Name of an existing secret with the database password. `externalDatabase.password` is ignored if set
+  ##
   existingSecret: ""
+  ## @param externalDatabase.existingSecretPasswordKey Key of the existing secret that contains the database password
+  ##
+  existingSecretPasswordKey: password
+  ## @param externalDatabase.extraParams Extra parameters of the connection, e.g. `sslmode=require` for PostgreSQL
+  ##
+  extraParams: ""
+## Images with the database clients, for `dbInit` and `backup`. The version must not be older than the server
+## @param databaseClient.postgresql.image.registry [default: docker.io] PostgreSQL client image registry
+## @param databaseClient.postgresql.image.repository [default: postgres] PostgreSQL client image repository
+## @skip databaseClient.postgresql.image.tag PostgreSQL client image tag (immutable tags are recommended)
+## @param databaseClient.postgresql.image.digest PostgreSQL client image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param databaseClient.postgresql.image.pullPolicy PostgreSQL client image pull policy
+## @param databaseClient.postgresql.image.pullSecrets PostgreSQL client image pull secrets
+## @param databaseClient.mysql.image.registry [default: docker.io] MySQL client image registry
+## @param databaseClient.mysql.image.repository [default: mysql] MySQL client image repository
+## @skip databaseClient.mysql.image.tag MySQL client image tag (immutable tags are recommended)
+## @param databaseClient.mysql.image.digest MySQL client image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+## @param databaseClient.mysql.image.pullPolicy MySQL client image pull policy
+## @param databaseClient.mysql.image.pullSecrets MySQL client image pull secrets
+##
+databaseClient:
+  postgresql:
+    image:
+      registry: docker.io
+      repository: postgres
+      tag: 18-alpine
+      digest: ""
+      pullPolicy: IfNotPresent
+      pullSecrets: []
+  mysql:
+    image:
+      registry: docker.io
+      repository: mysql
+      tag: "8.4"
+      digest: ""
+      pullPolicy: IfNotPresent
+      pullSecrets: []
+## Job that creates the user and the database, and sets the password of the user. It runs with each installation and upgrade
+##
+dbInit:
+  ## @param dbInit.enabled Create the user and the database
+  ##
+  enabled: false
+  ## @param dbInit.adminUser Administrator of the database server. Empty means postgres for PostgreSQL and root for MySQL
+  ##
+  adminUser: ""
+  ## @param dbInit.adminPassword Password of the administrator
+  ##
+  adminPassword: ""
+  ## @param dbInit.existingSecret Name of an existing secret with the credentials of the administrator. `dbInit.adminPassword` is ignored if set
+  ##
+  existingSecret: ""
+  ## @param dbInit.existingSecretUserKey Key of the existing secret that contains the name of the administrator. `dbInit.adminUser` is used if empty
+  ##
+  existingSecretUserKey: ""
+  ## @param dbInit.existingSecretPasswordKey Key of the existing secret that contains the password of the administrator
+  ##
+  existingSecretPasswordKey: password
+  ## @param dbInit.timeout Time in seconds to wait for the database server
+  ##
+  timeout: 120
+  ## @param dbInit.backoffLimit Number of retries of the job
+  ##
+  backoffLimit: 6
+  ## @param dbInit.nodeSelector Node labels for the pod of the job
+  ##
+  nodeSelector: {}
+  ## @param dbInit.tolerations Tolerations for the pod of the job
+  ##
+  tolerations: []
+  ## Configure Pods Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+  ## @param dbInit.podSecurityContext.enabled Enable the security context of the pods
+  ## @param dbInit.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+  ## @param dbInit.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+  ## @param dbInit.podSecurityContext.supplementalGroups Set filesystem extra groups
+  ## @param dbInit.podSecurityContext.fsGroup Set fsGroup of the pods
+  ##
+  podSecurityContext:
+    enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
+    fsGroup: 1001
+  ## Configure Container Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param dbInit.containerSecurityContext.enabled Enable the security context of the containers
+  ## @param dbInit.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+  ## @param dbInit.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
+  ## @param dbInit.containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup
+  ## @param dbInit.containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
+  ## @param dbInit.containerSecurityContext.privileged Set container's Security Context privileged
+  ## @param dbInit.containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
+  ## @param dbInit.containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
+  ## @param dbInit.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param dbInit.containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 1001
+    runAsGroup: 1001
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## Resource requests and limits
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param dbInit.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if dbInit.resources is set (dbInit.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "nano"
+  ## @param dbInit.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ## Example:
+  ## resources:
+  ##   requests:
+  ##     cpu: 250m
+  ##     memory: 512Mi
+  ##   limits:
+  ##     cpu: "1"
+  ##     memory: 1Gi
+  ##
+  resources: {}
 
-## @section Deployment parameters
+## @section PowerDNS-Admin deployment parameters
 
-## @param replicaCount Number of PowerDNS-Admin replicas to deploy
+## @param replicaCount Number of replicas to deploy
 ##
 replicaCount: 1
-
-## @param updateStrategy.type Deployment strategy type
-## @param updateStrategy.rollingUpdate.maxSurge Maximum number of pods that can be created above the desired amount
-## @param updateStrategy.rollingUpdate.maxUnavailable Maximum number of pods that can be unavailable during update
-## ref: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy
+## @param containerPorts.http Port on which the application listens
 ##
-updateStrategy:
-  type: RollingUpdate
-  rollingUpdate:
-    maxSurge: 1
-    maxUnavailable: 0
-
-## @param revisionHistoryLimit The number of old ReplicaSets to retain
+containerPorts:
+  http: 8000
+## Configure extra options for the containers' liveness and readiness probes
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
+## The liveness probe requests /ping. The readiness and the startup probe request /healthcheck, which also needs the database since version 2026.11.0
+## @param livenessProbe.enabled Enable livenessProbe
+## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+## @param livenessProbe.periodSeconds Period seconds for livenessProbe
+## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+## @param livenessProbe.failureThreshold Failure threshold for livenessProbe
+## @param livenessProbe.successThreshold Success threshold for livenessProbe
 ##
-revisionHistoryLimit: 10
-
-## @param podLabels Extra labels for PowerDNS-Admin pods
-## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+livenessProbe:
+  enabled: true
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 6
+  successThreshold: 1
+## @param readinessProbe.enabled Enable readinessProbe
+## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+## @param readinessProbe.periodSeconds Period seconds for readinessProbe
+## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+## @param readinessProbe.failureThreshold Failure threshold for readinessProbe
+## @param readinessProbe.successThreshold Success threshold for readinessProbe
 ##
-podLabels: {}
-
-## @param podAnnotations Annotations for PowerDNS-Admin pods
-## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+## @param startupProbe.enabled Enable startupProbe
+## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+## @param startupProbe.periodSeconds Period seconds for startupProbe
+## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
+## @param startupProbe.failureThreshold Failure threshold for startupProbe
+## @param startupProbe.successThreshold Success threshold for startupProbe
 ##
-podAnnotations: {}
-
-## @param hostNetwork Specify if host network should be enabled for PowerDNS-Admin pod
+startupProbe:
+  enabled: false
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 5
+  failureThreshold: 60
+  successThreshold: 1
+## @param customLivenessProbe Custom livenessProbe that overrides the default one
 ##
-hostNetwork: false
-
-## @param hostIPC Specify if host IPC should be enabled for PowerDNS-Admin pod
+customLivenessProbe: {}
+## @param customReadinessProbe Custom readinessProbe that overrides the default one
 ##
-hostIPC: false
-
-## @param dnsPolicy DNS Policy for pod
-## ref: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+customReadinessProbe: {}
+## @param customStartupProbe Custom startupProbe that overrides the default one
 ##
-dnsPolicy: ""
-
-## @param dnsConfig DNS Configuration for pod
-## ref: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+customStartupProbe: {}
+## Resource requests and limits
+## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).
+## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
 ##
-dnsConfig: {}
-
-## @param hostAliases Add host aliases
+resourcesPreset: "small"
+## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+## Example:
+## resources:
+##   requests:
+##     cpu: 250m
+##     memory: 512Mi
+##   limits:
+##     cpu: "1"
+##     memory: 1Gi
+##
+resources: {}
+## Configure Pods Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+## @param podSecurityContext.enabled Enable the security context of the pods
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
+## @param podSecurityContext.fsGroup Set fsGroup of the pods
+##
+podSecurityContext:
+  enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
+  fsGroup: 1001
+## Configure Container Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+## @param containerSecurityContext.enabled Enable the security context of the containers
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+## @param containerSecurityContext.runAsUser Set containers' Security Context runAsUser
+## @param containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup
+## @param containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
+## @param containerSecurityContext.privileged Set container's Security Context privileged
+## @param containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
+## @param containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
+## @param containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+##
+containerSecurityContext:
+  enabled: true
+  seLinuxOptions: {}
+  runAsUser: 1001
+  runAsGroup: 1001
+  runAsNonRoot: true
+  privileged: false
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: "RuntimeDefault"
+## Init container that waits for the database and updates its tables, one replica at a time. Not used with SQLite
+##
+defaultInitContainers:
+  databaseMigration:
+    ## @param defaultInitContainers.databaseMigration.enabled Enable the init container. The application updates the tables itself if disabled, which can fail if several replicas start at the same time
+    ##
+    enabled: true
+    ## @param defaultInitContainers.databaseMigration.timeout Time in seconds to wait for the database
+    ##
+    timeout: 300
+    ## Resource requests and limits
+    ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+    ## @param defaultInitContainers.databaseMigration.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if defaultInitContainers.databaseMigration.resources is set (defaultInitContainers.databaseMigration.resources is recommended for production).
+    ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+    ##
+    resourcesPreset: "small"
+    ## @param defaultInitContainers.databaseMigration.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+    ## Example:
+    ## resources:
+    ##   requests:
+    ##     cpu: 250m
+    ##     memory: 512Mi
+    ##   limits:
+    ##     cpu: "1"
+    ##     memory: 1Gi
+    ##
+    resources: {}
+## @param automountServiceAccountToken Mount Service Account token in pod
+##
+automountServiceAccountToken: false
+## @param hostAliases Deployment pod host aliases
 ## https://kubernetes.io/docs/concepts/services-networking/add-entries-to-pod-etc-hosts-with-host-aliases/
 ##
 hostAliases: []
-
-## @param runtimeClassName Name of the runtime class to be used
-## ref: https://kubernetes.io/docs/concepts/containers/runtime-class/
+## @param podLabels Extra labels for the pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
 ##
-runtimeClassName: ""
-
+podLabels: {}
+## @param podAnnotations Annotations for the pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+##
+podAnnotations: {}
 ## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
 ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity
 ##
 podAffinityPreset: ""
-
 ## @param podAntiAffinityPreset Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
 ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity
 ##
 podAntiAffinityPreset: soft
-
 ## Node affinity preset
 ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity
 ##
@@ -655,457 +871,94 @@ nodeAffinityPreset:
   ##   - e2e-az2
   ##
   values: []
-
 ## @param affinity Affinity for pod assignment
 ## ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
+## NOTE: `podAffinityPreset`, `podAntiAffinityPreset`, and `nodeAffinityPreset` will be ignored when it's set
 ##
 affinity: {}
-
 ## @param nodeSelector Node labels for pod assignment
-## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+## ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/
 ##
 nodeSelector: {}
-
 ## @param tolerations Tolerations for pod assignment
 ## ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
 ##
 tolerations: []
-
-## @param topologySpreadConstraints Topology Spread Constraints for pod assignment
-## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+## @param topologySpreadConstraints Topology Spread Constraints for pod assignment spread across your cluster among failure domains
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-topology-spread-constraints/#spread-constraints-for-pods
 ##
 topologySpreadConstraints: []
-
-## @param priorityClassName Priority class name for pod scheduling
+## @param updateStrategy.type Deployment strategy type. Recreate is always used with SQLite
+## ref: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy
+##
+updateStrategy:
+  type: RollingUpdate
+## @param revisionHistoryLimit Number of old ReplicaSets to keep
+##
+revisionHistoryLimit: 10
+## @param priorityClassName Pod priority class name
 ##
 priorityClassName: ""
-
-## @param schedulerName Name of the scheduler to use
+## @param runtimeClassName Name of the runtime class to be used by the pods
+##
+runtimeClassName: ""
+## @param schedulerName Name of the k8s scheduler (other than default) for the pods
+## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
 ##
 schedulerName: ""
-
-## @param terminationGracePeriodSeconds Termination grace period in seconds
+## @param terminationGracePeriodSeconds Seconds the pods need to terminate gracefully
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod/#termination-of-pods
 ##
 terminationGracePeriodSeconds: ""
-
-## Pod security context
-## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
-## @param podSecurityContext.enabled Enable pods' Security Context
-## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
-## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
-## @param podSecurityContext.supplementalGroups Set filesystem extra groups
-## @param podSecurityContext.fsGroup Set PowerDNS-Admin pod's Security Context fsGroup
+## @param dnsPolicy DNS policy of the pods
 ##
-podSecurityContext:
-  enabled: false
-  fsGroupChangePolicy: Always
-  sysctls: []
-  supplementalGroups: []
-  fsGroup: 1001
-
-## Container security context
-## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
-## @param containerSecurityContext.enabled Enable containers' Security Context
-## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
-## @param containerSecurityContext.runAsUser Set containers' Security Context runAsUser
-## @param containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup
-## @param containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
-## @param containerSecurityContext.privileged Set container's Security Context privileged
-## @param containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
-## @param containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
-## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
-## @param containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+dnsPolicy: ""
+## @param dnsConfig DNS configuration of the pods
 ##
-containerSecurityContext:
-  enabled: false
-
-## @param command Override default container command (useful when using custom images)
-##
-command: []
-
-## @param args Override default container args (useful when using custom images)
-##
-args: []
-
-## @param lifecycleHooks for the container to automate configuration before or after startup
+dnsConfig: {}
+## @param lifecycleHooks for the container to automate configuration before or after startup. By default, the container waits 5 seconds before it stops
 ##
 lifecycleHooks: {}
-
-## @param extraEnvVars Array with extra environment variables to add to the container
-## e.g:
-## extraEnvVars:
-##   - name: FOO
-##     value: "bar"
-##
-extraEnvVars: []
-
-## @param extraEnvVarsCM Name of existing ConfigMap containing extra env vars
-##
-extraEnvVarsCM: ""
-
-## @param extraEnvVarsSecret Name of existing Secret containing extra env vars
-##
-extraEnvVarsSecret: ""
-
-## @param extraVolumes Optionally specify extra list of additional volumes for the pod
+## @param extraVolumes Optionally specify extra list of additional volumes for the pods
 ##
 extraVolumes: []
-
 ## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the container
 ##
 extraVolumeMounts: []
-
-## @param sidecars Add additional sidecar containers to the pod
+## @param sidecars Add additional sidecar containers to the pods
+## e.g:
+## sidecars:
+##   - name: your-image-name
+##     image: your-image
+##     imagePullPolicy: Always
+##     ports:
+##       - name: portname
+##         containerPort: 1234
 ##
 sidecars: []
-
-## @param initContainers Add additional init containers to the pod
+## @param initContainers Add additional init containers to the pods. They run before the one that updates the database
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
 ##
 initContainers: []
-
-## @section Default Init Containers parameters
-
-## Default init containers configuration
+## Pod Disruption Budget configuration
+## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb
+## @param pdb.create Enable/disable a Pod Disruption Budget creation
+## @param pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
+## @param pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty
 ##
-defaultInitContainers:
-  ## Wait for database init container
-  ## @param defaultInitContainers.waitForDatabase.enabled Enable wait-for-database init container
-  ## @param defaultInitContainers.waitForDatabase.image.registry Image registry
-  ## @param defaultInitContainers.waitForDatabase.image.repository Image repository
-  ## @param defaultInitContainers.waitForDatabase.image.tag Image tag
-  ## @param defaultInitContainers.waitForDatabase.image.pullPolicy Image pull policy
-  ## @param defaultInitContainers.waitForDatabase.timeout Timeout in seconds
-  ## @param defaultInitContainers.waitForDatabase.resources Container resource requests and limits
-  ## @param defaultInitContainers.waitForDatabase.resources.limits.cpu CPU limit
-  ## @param defaultInitContainers.waitForDatabase.resources.limits.memory Memory limit
-  ## @param defaultInitContainers.waitForDatabase.resources.requests.cpu CPU request
-  ## @param defaultInitContainers.waitForDatabase.resources.requests.memory Memory request
-  ##
-  waitForDatabase:
-    enabled: true
-    image:
-      registry: docker.io
-      repository: busybox
-      tag: "1.36"
-      pullPolicy: IfNotPresent
-    timeout: 300
-    resources:
-      limits:
-        cpu: 100m
-        memory: 64Mi
-      requests:
-        cpu: 50m
-        memory: 32Mi
-
-## @section Container resource parameters
-
-## Resource requests and limits
-## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
-## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set.
-## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
-##
-resourcesPreset: "small"
-
-## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
-## Example:
-## resources:
-##   requests:
-##     cpu: 2
-##     memory: 512Mi
-##   limits:
-##     cpu: 3
-##     memory: 1024Mi
-##
-resources: {}
-
-## @section Container ports
-
-## @param containerPorts.http HTTP container port
-##
-containerPorts:
-  http: 8000
-
-## @section Liveness probe parameters
-
-## Configure extra options for liveness probe
-## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
-## @param livenessProbe.enabled Enable livenessProbe
-## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
-## @param livenessProbe.periodSeconds Period seconds for livenessProbe
-## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
-## @param livenessProbe.failureThreshold Failure threshold for livenessProbe
-## @param livenessProbe.successThreshold Success threshold for livenessProbe
-## @param livenessProbe.path HTTP path for livenessProbe
-##
-livenessProbe:
-  enabled: true
-  initialDelaySeconds: 30
-  periodSeconds: 10
-  timeoutSeconds: 5
-  failureThreshold: 6
-  successThreshold: 1
-  path: /
-
-## @section Readiness probe parameters
-
-## Configure extra options for readiness probe
-## @param readinessProbe.enabled Enable readinessProbe
-## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
-## @param readinessProbe.periodSeconds Period seconds for readinessProbe
-## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
-## @param readinessProbe.failureThreshold Failure threshold for readinessProbe
-## @param readinessProbe.successThreshold Success threshold for readinessProbe
-## @param readinessProbe.path HTTP path for readinessProbe
-##
-readinessProbe:
-  enabled: true
-  initialDelaySeconds: 10
-  periodSeconds: 10
-  timeoutSeconds: 5
-  failureThreshold: 3
-  successThreshold: 1
-  path: /
-
-## @section Startup probe parameters
-
-## Configure extra options for startup probe
-## @param startupProbe.enabled Enable startupProbe
-## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
-## @param startupProbe.periodSeconds Period seconds for startupProbe
-## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
-## @param startupProbe.failureThreshold Failure threshold for startupProbe
-## @param startupProbe.successThreshold Success threshold for startupProbe
-## @param startupProbe.path HTTP path for startupProbe
-##
-startupProbe:
-  enabled: true
-  initialDelaySeconds: 5
-  periodSeconds: 5
-  timeoutSeconds: 3
-  failureThreshold: 30
-  successThreshold: 1
-  path: /
-
-## @param customLivenessProbe Custom livenessProbe that overrides the default one
-##
-customLivenessProbe: {}
-
-## @param customReadinessProbe Custom readinessProbe that overrides the default one
-##
-customReadinessProbe: {}
-
-## @param customStartupProbe Custom startupProbe that overrides the default one
-##
-customStartupProbe: {}
-
-## @section Traffic exposure parameters
-
-## Service parameters
-##
-service:
-  ## @param service.type Service type
-  ##
-  type: ClusterIP
-  ## @param service.labels Additional labels for the service
-  ##
-  labels: {}
-  ## @param service.ports.http HTTP service port
-  ##
-  ports:
-    http: 80
-  ## @param service.nodePorts.http Node port for HTTP
-  ## NOTE: choose port between <30000-32767>
-  ##
-  nodePorts:
-    http: ""
-  ## @param service.clusterIP Service Cluster IP
-  ##
-  clusterIP: ""
-  ## @param service.loadBalancerIP Service Load Balancer IP
-  ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#type-loadbalancer
-  ##
-  loadBalancerIP: ""
-  ## @param service.loadBalancerSourceRanges Service Load Balancer sources
-  ## ref: https://kubernetes.io/docs/tasks/access-application-cluster/configure-cloud-provider-firewall/#restrict-access-for-loadbalancer-service
-  ##
-  loadBalancerSourceRanges: []
-  ## @param service.externalTrafficPolicy Service external traffic policy
-  ## ref: https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip
-  ##
-  externalTrafficPolicy: Cluster
-  ## @param service.annotations Additional custom annotations for service
-  ##
-  annotations: {}
-  ## @param service.extraPorts Extra ports to expose in the service
-  ##
-  extraPorts: []
-  ## @param service.sessionAffinity Session affinity for the service
-  ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#virtual-ips-and-service-proxies
-  ##
-  sessionAffinity: None
-  ## @param service.sessionAffinityConfig Additional settings for the sessionAffinity
-  ##
-  sessionAffinityConfig: {}
-
-## Ingress parameters
-##
-ingress:
-  ## @param ingress.enabled Enable ingress record generation
-  ##
-  enabled: false
-  ## @param ingress.pathType Ingress path type
-  ##
-  pathType: ImplementationSpecific
-  ## @param ingress.apiVersion Force Ingress API version (automatically detected if not set)
-  ##
-  apiVersion: ""
-  ## @param ingress.hostname Default host for the ingress record
-  ##
-  hostname: powerdns-admin.local
-  ## @param ingress.className IngressClass that will be used to implement the Ingress
-  ##
-  className: ""
-  ## @param ingress.path Default path for the ingress record
-  ##
-  path: /
-  ## @param ingress.annotations Additional annotations for the Ingress resource
-  ##
-  annotations: {}
-  ## @param ingress.tls Enable TLS configuration for the hostname
-  ##
-  tls: false
-  ## @param ingress.selfSigned Create a TLS secret using self-signed certificates
-  ##
-  selfSigned: false
-  ## @param ingress.extraHosts An array with additional hostname(s) to be covered with the ingress record
-  ##
-  extraHosts: []
-  ## @param ingress.extraPaths An array with additional arbitrary paths
-  ##
-  extraPaths: []
-  ## @param ingress.extraTls TLS configuration for additional hostname(s)
-  ##
-  extraTls: []
-  ## @param ingress.secrets Custom TLS certificates as secrets
-  ##
-  secrets: []
-  ## @param ingress.extraRules Additional rules to be covered with this ingress record
-  ##
-  extraRules: []
-
-## @section Persistence parameters
-
-## Persistence parameters
-## ref: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
-##
-persistence:
-  ## @param persistence.enabled Enable persistence using Persistent Volume Claims
-  ##
-  enabled: false
-  ## @param persistence.storageClass Storage class for the PV claim
-  ##
-  storageClass: ""
-  ## @param persistence.accessModes PVC Access Mode
-  ##
-  accessModes:
-    - ReadWriteOnce
-  ## @param persistence.size PVC Storage Request
-  ##
-  size: 1Gi
-  ## @param persistence.existingClaim Name of an existing PVC to use
-  ##
-  existingClaim: ""
-  ## @param persistence.annotations Persistent Volume Claim annotations
-  ##
-  annotations: {}
-  ## @param persistence.labels Persistent Volume Claim labels
-  ##
-  labels: {}
-  ## @param persistence.selector Selector to match an existing Persistent Volume
-  ##
-  selector: {}
-  ## @param persistence.dataSource Custom PVC data source
-  ##
-  dataSource: {}
-
-## @section RBAC parameters
-
-## ServiceAccount configuration
-##
-serviceAccount:
-  ## @param serviceAccount.create Specifies whether a ServiceAccount should be created
-  ##
+pdb:
   create: true
-  ## @param serviceAccount.name Name of the ServiceAccount to use
-  ##
-  name: ""
-  ## @param serviceAccount.annotations Additional Service Account annotations
-  ##
-  annotations: {}
-  ## @param serviceAccount.automountServiceAccountToken Automount service account token for the pod
-  ##
-  automountServiceAccountToken: false
-
-## RBAC configuration
-##
-rbac:
-  ## @param rbac.create Specifies whether RBAC resources should be created
-  ##
-  create: false
-  ## @param rbac.rules Custom RBAC rules to set
-  ##
-  rules: []
-
-## @section Autoscaling parameters
-
+  minAvailable: ""
+  maxUnavailable: ""
 ## Autoscaling configuration
+## ref: https://kubernetes.io/docs/concepts/workloads/autoscaling/
 ##
 autoscaling:
-  ## Horizontal Pod Autoscaler
-  ## @param autoscaling.hpa.enabled Enable HPA
-  ## @param autoscaling.hpa.minReplicas Minimum number of replicas
-  ## @param autoscaling.hpa.maxReplicas Maximum number of replicas
-  ## @param autoscaling.hpa.targetCPU Target CPU utilization percentage
-  ## @param autoscaling.hpa.targetMemory Target Memory utilization percentage
-  ##
-  hpa:
-    enabled: false
-    minReplicas: 1
-    maxReplicas: 10
-    targetCPU: 80
-    targetMemory: ""
-    ## @param autoscaling.hpa.behavior HPA behavior configuration
-    ## @param autoscaling.hpa.behavior.scaleDown.stabilizationWindowSeconds Scale down stabilization window (seconds)
-    ## @param autoscaling.hpa.behavior.scaleDown.policies Scale down policies
-    ## @param autoscaling.hpa.behavior.scaleUp.stabilizationWindowSeconds Scale up stabilization window (seconds)
-    ## @param autoscaling.hpa.behavior.scaleUp.selectPolicy Scale up policy selection (Max, Min, Disabled)
-    ## @param autoscaling.hpa.behavior.scaleUp.policies Scale up policies
-    ##
-    behavior:
-      scaleDown:
-        stabilizationWindowSeconds: 300
-        policies:
-          - type: Percent
-            value: 10
-            periodSeconds: 60
-      scaleUp:
-        stabilizationWindowSeconds: 0
-        selectPolicy: Max
-        policies:
-          - type: Percent
-            value: 100
-            periodSeconds: 15
-          - type: Pods
-            value: 4
-            periodSeconds: 15
-
-  ## Vertical Pod Autoscaler
   ## @param autoscaling.vpa.enabled Enable VPA
-  ## @param autoscaling.vpa.annotations VPA annotations
-  ## @param autoscaling.vpa.controlledResources VPA controlled resources (cpu, memory)
-  ## @param autoscaling.vpa.maxAllowed VPA max allowed resources
-  ## @param autoscaling.vpa.minAllowed VPA min allowed resources
-  ## @param autoscaling.vpa.updatePolicy.updateMode VPA update mode (Auto, Recreate, Initial, Off)
+  ## @param autoscaling.vpa.annotations Annotations for VPA resource
+  ## @param autoscaling.vpa.controlledResources VPA List of resources that the vertical pod autoscaler can control. Defaults to cpu and memory
+  ## @param autoscaling.vpa.maxAllowed VPA Max allowed resources for the pod
+  ## @param autoscaling.vpa.minAllowed VPA Min allowed resources for the pod
   ##
   vpa:
     enabled: false
@@ -1113,231 +966,391 @@ autoscaling:
     controlledResources: []
     maxAllowed: {}
     minAllowed: {}
+    ## @param autoscaling.vpa.updatePolicy.updateMode Autoscaling update policy
+    ## Allowed Values are "Auto", "Recreate", "Initial", "Off".
+    ##
     updatePolicy:
       updateMode: Auto
+  ## @param autoscaling.hpa.enabled Enable HPA
+  ## @param autoscaling.hpa.minReplicas Minimum number of replicas
+  ## @param autoscaling.hpa.maxReplicas Maximum number of replicas
+  ## @param autoscaling.hpa.targetCPU Target CPU utilization percentage
+  ## @param autoscaling.hpa.targetMemory Target Memory utilization percentage
+  ## @param autoscaling.hpa.behavior Scaling behavior
+  ##
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPU: 75
+    targetMemory: ""
+    behavior: {}
 
-## @section Pod Disruption Budget parameters
+## @section Traffic Exposure parameters
 
-## Pod Disruption Budget configuration
-## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
-## @param pdb.create Enable/disable a Pod Disruption Budget creation
-## @param pdb.minAvailable Minimum number/percentage of pods that should remain scheduled
-## @param pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable
+## PowerDNS-Admin Service properties
 ##
-pdb:
-  create: true
-  minAvailable: ""
-  maxUnavailable: 1
+service:
+  ## @param service.type Service type
+  ##
+  type: ClusterIP
+  ## @param service.ports.http Service HTTP port
+  ##
+  ports:
+    http: 80
+  ## @param service.nodePorts [object] Specify the nodePort(s) value(s) for the LoadBalancer and NodePort service types.
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
+  ##
+  nodePorts:
+    http: ""
+  ## @param service.clusterIP PowerDNS-Admin service Cluster IP
+  ## e.g.:
+  ## clusterIP: None
+  ##
+  clusterIP: ""
+  ## @param service.loadBalancerIP LoadBalancer service IP address
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#internal-load-balancer
+  ##
+  loadBalancerIP: ""
+  ## @param service.loadBalancerSourceRanges PowerDNS-Admin service Load Balancer sources
+  ## ref: https://kubernetes.io/docs/tasks/access-application-cluster/configure-cloud-provider-firewall/#restrict-access-for-loadbalancer-service
+  ## e.g:
+  ## loadBalancerSourceRanges:
+  ##   - 10.10.10.0/24
+  ##
+  loadBalancerSourceRanges: []
+  ## @param service.loadBalancerClass service Load Balancer class if service type is `LoadBalancer` (optional, cloud specific)
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#type-loadbalancer
+  ##
+  loadBalancerClass: ""
+  ## @param service.extraPorts Extra ports to expose (normally used with the `sidecar` value)
+  ##
+  extraPorts: []
+  ## @param service.sessionAffinity Session Affinity for Kubernetes service, can be "None" or "ClientIP"
+  ## If "ClientIP", consecutive client requests will be directed to the same Pod
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#virtual-ips-and-service-proxies
+  ##
+  sessionAffinity: None
+  ## @param service.sessionAffinityConfig Additional settings for the sessionAffinity
+  ## sessionAffinityConfig:
+  ##   clientIP:
+  ##     timeoutSeconds: 300
+  ##
+  sessionAffinityConfig: {}
+  ## @param service.annotations Service annotations
+  ## This can be used to set the LoadBalancer service type to internal only.
+  ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#internal-load-balancer
+  ##
+  annotations: {}
+  ## @param service.externalTrafficPolicy Enable client source IP preservation
+  ## ref https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip
+  ##
+  externalTrafficPolicy: Cluster
 
-## @section Network Policy parameters
-
-## Network Policy configuration
-## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+## Network Policies
+## Ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 ##
 networkPolicy:
-  ## @param networkPolicy.enabled Enable network policy
+  ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created
   ##
-  enabled: false
-  ## @param networkPolicy.allowExternal Don't require server label for connections
+  enabled: true
+  ## @param networkPolicy.allowExternal Don't require the label `<fullname>-client: "true"` for connections
+  ## The Policy model to apply. When set to false, only pods with the correct
+  ## client label will have network access to the ports server is listening
+  ## on. When true, server will accept connections from any source
+  ## (with the correct destination port).
   ##
   allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations
+  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations. Otherwise only DNS, the database, and the servers for the PowerDNS API, mail and authentication that are configured
   ##
   allowExternalEgress: true
-  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+  ## @param networkPolicy.extraIngress [array] Add extra ingress rules to the NetworkPolicy
+  ## e.g:
+  ## extraIngress:
+  ##   - ports:
+  ##       - port: 1234
+  ##     from:
+  ##       - podSelector:
+  ##           - matchLabels:
+  ##               - role: frontend
+  ##       - podSelector:
+  ##           - matchExpressions:
+  ##               - key: role
+  ##                 operator: In
+  ##                 values:
+  ##                   - frontend
   ##
   extraIngress: []
-  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy
+  ## @param networkPolicy.extraEgress [array] Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)
+  ## e.g:
+  ## extraEgress:
+  ##   - ports:
+  ##       - port: 1234
+  ##     to:
+  ##       - podSelector:
+  ##           - matchLabels:
+  ##               - role: frontend
+  ##       - podSelector:
+  ##           - matchExpressions:
+  ##               - key: role
+  ##                 operator: In
+  ##                 values:
+  ##                   - frontend
   ##
   extraEgress: []
-  ## @param networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
+  ## @param networkPolicy.ingressNSMatchLabels [object] Labels to match to allow traffic from other namespaces
+  ## @param networkPolicy.ingressNSPodMatchLabels [object] Pod labels to match to allow traffic from other namespaces
   ##
   ingressNSMatchLabels: {}
-  ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
-  ##
   ingressNSPodMatchLabels: {}
 
-## @section Metrics parameters
-
-## Prometheus metrics configuration
+## Configure the ingress resource that allows you to access the
+## PowerDNS-Admin installation. Set up the URL
+## ref: https://kubernetes.io/docs/concepts/services-networking/ingress/
 ##
-metrics:
-  ## @param metrics.enabled Enable Prometheus metrics endpoint
+ingress:
+  ## @param ingress.enabled Set to true to enable ingress record generation
   ##
   enabled: false
-  ## @param metrics.path Metrics endpoint path
+  ## @param ingress.selfSigned Create a TLS secret for this ingress record using self-signed certificates generated by Helm
   ##
-  path: /metrics
-  ## @param metrics.port Metrics endpoint port (if different from container port)
+  selfSigned: false
+  ## @param ingress.pathType Ingress path type
   ##
-  port: ""
+  pathType: ImplementationSpecific
+  ## @param ingress.hostname Default host for the ingress resource
+  ##
+  hostname: powerdns-admin.local
+  ## @param ingress.path The Path to PowerDNS-Admin. You may need to set this to '/*' in order to use this
+  ## with ALB ingress controllers.
+  ##
+  path: /
+  ## @param ingress.annotations Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.
+  ## For a full list of possible ingress annotations, please see
+  ## ref: https://github.com/kubernetes/ingress-nginx/blob/main/docs/user-guide/nginx-configuration/annotations.md
+  ## Use this parameter to set the required annotations for cert-manager, see
+  ## ref: https://cert-manager.io/docs/usage/ingress/#supported-annotations
+  ## e.g:
+  ## annotations:
+  ##   kubernetes.io/ingress.class: nginx
+  ##   cert-manager.io/cluster-issuer: cluster-issuer-name
+  ##
+  annotations: {}
+  ## @param ingress.ingressClassName Set the ingressClassName on the ingress record for k8s 1.18+
+  ## This is supported in Kubernetes 1.18+ and required if you have more than one IngressClass marked as the default for your cluster .
+  ## ref: https://kubernetes.io/blog/2020/04/02/improvements-to-the-ingress-api-in-kubernetes-1.18/
+  ##
+  ingressClassName: ""
+  ## @param ingress.tls Enable TLS for `ingress.hostname`, with the certificate of the secret `<hostname>-tls`
+  ## TLS certificates will be retrieved from a TLS secret with name: {{- printf "%s-tls" .Values.ingress.hostname }}
+  ## Create this TLS secret with ingress.secrets, ingress.selfSigned or cert-manager, or yourself
+  ##
+  tls: false
+  ## @param ingress.extraHosts The list of additional hostnames to be covered with this ingress record.
+  ## Most likely the hostname above will be enough, but in the event more hosts are needed, this is an array
+  ## extraHosts:
+  ## - name: powerdns-admin.local
+  ##   path: /
+  ##
+  extraHosts: []
+  ## @param ingress.extraPaths Any additional arbitrary paths that may need to be added to the ingress under the main host.
+  ## For example: The ALB ingress controller requires a special rule for handling SSL redirection.
+  ## extraPaths:
+  ## - path: /*
+  ##   backend:
+  ##     serviceName: ssl-redirect
+  ##     servicePort: use-annotation
+  ##
+  extraPaths: []
+  ## @param ingress.extraTls The tls configuration for additional hostnames to be covered with this ingress record.
+  ## see: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+  ## extraTls:
+  ## - hosts:
+  ##     - powerdns-admin.local
+  ##   secretName: powerdns-admin.local-tls
+  ##
+  extraTls: []
+  ## @param ingress.secrets If you're providing your own certificates, please use this to add the certificates as secrets
+  ## key and certificate should start with -----BEGIN CERTIFICATE----- or
+  ## -----BEGIN RSA PRIVATE KEY-----
+  ## name should line up with a tlsSecret set further up
+  ## If you're using cert-manager, this is unneeded, as it will create the secret for you if it is not set
+  ## It is also possible to create and manage the certificates outside of this helm chart
+  ## Please see README.md for more information
+  ## e.g:
+  ## - name: powerdns-admin.local-tls
+  ##   key:
+  ##   certificate:
+  ##
+  secrets: []
+  ## @param ingress.extraRules The list of additional rules to be added to this ingress record. Evaluated as a template
+  ## Useful when looking for additional customization, such as using different backend
+  ##
+  extraRules: []
 
-  ## Prometheus Service Monitor
-  ## ref: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.ServiceMonitor
-  ##
-  serviceMonitor:
-    ## @param metrics.serviceMonitor.enabled Create ServiceMonitor resource
-    ##
-    enabled: false
-    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor
-    ##
-    namespace: ""
-    ## @param metrics.serviceMonitor.interval Scrape interval
-    ##
-    interval: "30s"
-    ## @param metrics.serviceMonitor.scrapeTimeout Scrape timeout
-    ##
-    scrapeTimeout: "10s"
-    ## @param metrics.serviceMonitor.labels Additional labels for the ServiceMonitor
-    ##
-    labels: {}
-    ## @param metrics.serviceMonitor.selector Additional selector for the ServiceMonitor
-    ##
-    selector: {}
-    ## @param metrics.serviceMonitor.relabelings Metric relabelings
-    ##
-    relabelings: []
-    ## @param metrics.serviceMonitor.metricRelabelings Metric relabelings
-    ##
-    metricRelabelings: []
-    ## @param metrics.serviceMonitor.honorLabels Honor labels from the target
-    ##
-    honorLabels: false
-    ## @param metrics.serviceMonitor.jobLabel The name of the label on the target service to use as the job name
-    ##
-    jobLabel: ""
+## @section Persistence parameters
 
-  ## Prometheus Rules
-  ## ref: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.PrometheusRule
+## Volume for the SQLite database. Not used with other databases
+##
+persistence:
+  ## @param persistence.enabled Enable persistence using Persistent Volume Claims, for SQLite only
   ##
-  prometheusRule:
-    ## @param metrics.prometheusRule.enabled Create PrometheusRule resource
-    ##
-    enabled: false
-    ## @param metrics.prometheusRule.namespace Namespace for the PrometheusRule
-    ##
-    namespace: ""
-    ## @param metrics.prometheusRule.labels Additional labels for the PrometheusRule
-    ##
-    labels: {}
-    ## @param metrics.prometheusRule.rules PrometheusRule definitions
-    ##
-    rules: []
-
-  ## Grafana Dashboard
-  ## @param metrics.grafana.enabled Create Grafana dashboard ConfigMap
-  ## @param metrics.grafana.namespace Namespace for the ConfigMap
-  ## @param metrics.grafana.labels Additional labels for the ConfigMap
-  ## @param metrics.grafana.labels.grafana_dashboard Grafana dashboard discovery label
-  ## @param metrics.grafana.annotations Additional annotations for the ConfigMap
+  enabled: true
+  ## @param persistence.storageClass Storage class of the volume
+  ## If defined, storageClassName: <storageClass>
+  ## If set to "-", storageClassName: "", which disables dynamic provisioning
+  ## If undefined (the default) or set to null, no storageClassName spec is set, choosing the default provisioner
   ##
-  grafana:
-    enabled: false
-    namespace: ""
-    labels:
-      grafana_dashboard: "1"
-    annotations: {}
+  storageClass: ""
+  ## @param persistence.accessModes Access modes of the volume
+  ##
+  accessModes:
+    - ReadWriteOnce
+  ## @param persistence.size Size of the volume
+  ##
+  size: 1Gi
+  ## @param persistence.existingClaim Name of an existing PVC to use
+  ##
+  existingClaim: ""
+  ## @param persistence.annotations Annotations for the PVC
+  ##
+  annotations: {}
+  ## @param persistence.selector Selector to match an existing Persistent Volume
+  ##
+  selector: {}
+  ## @param persistence.dataSource Custom PVC data source
+  ##
+  dataSource: {}
+  ## @param persistence.resourcePolicy Set it to "keep" to avoid removing the PVC during a helm uninstall. Empty leaves it to be deleted
+  ##
+  resourcePolicy: "keep"
 
 ## @section Backup parameters
 
-## Backup configuration for database
+## CronJob that writes the database to a volume. Not available with SQLite
 ##
 backup:
-  ## @param backup.enabled Enable backup CronJob
+  ## @param backup.enabled Enable the backup
   ##
   enabled: false
-  ## @param backup.schedule Cron schedule for backup
+  ## @param backup.schedule Schedule in cron syntax
   ##
   schedule: "0 2 * * *"
-  ## @param backup.retention Number of backups to retain
+  ## @param backup.timeZone Time zone of the schedule, e.g. `Etc/UTC`
+  ##
+  timeZone: ""
+  ## @param backup.retention Number of backups to keep
   ##
   retention: 7
-  ## @param backup.image.registry Backup image registry
-  ## @param backup.image.repository Backup image repository
-  ## @param backup.image.tag Backup image tag
-  ## @param backup.image.pullPolicy Backup image pull policy
+  ## @param backup.nodeSelector Node labels for the pods of the backup
   ##
-  image:
-    registry: docker.io
-    repository: postgres
-    tag: "16-alpine"
-    pullPolicy: IfNotPresent
-  ## @param backup.resources Backup container resources
-  ## @param backup.resources.limits.cpu CPU limit for backup container
-  ## @param backup.resources.limits.memory Memory limit for backup container
-  ## @param backup.resources.requests.cpu CPU request for backup container
-  ## @param backup.resources.requests.memory Memory request for backup container
+  nodeSelector: {}
+  ## @param backup.tolerations Tolerations for the pods of the backup
   ##
-  resources:
-    limits:
-      cpu: 500m
-      memory: 256Mi
-    requests:
-      cpu: 100m
-      memory: 128Mi
-  ## Backup storage configuration
+  tolerations: []
+  ## Configure Pods Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+  ## @param backup.podSecurityContext.enabled Enable the security context of the pods
+  ## @param backup.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+  ## @param backup.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+  ## @param backup.podSecurityContext.supplementalGroups Set filesystem extra groups
+  ## @param backup.podSecurityContext.fsGroup Set fsGroup of the pods
   ##
-  storage:
-    ## @param backup.storage.type Storage type (pvc or s3)
+  podSecurityContext:
+    enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
+    fsGroup: 1001
+  ## Configure Container Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param backup.containerSecurityContext.enabled Enable the security context of the containers
+  ## @param backup.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+  ## @param backup.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
+  ## @param backup.containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup
+  ## @param backup.containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
+  ## @param backup.containerSecurityContext.privileged Set container's Security Context privileged
+  ## @param backup.containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
+  ## @param backup.containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
+  ## @param backup.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param backup.containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 1001
+    runAsGroup: 1001
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## Resource requests and limits
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param backup.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if backup.resources is set (backup.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "nano"
+  ## @param backup.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ## Example:
+  ## resources:
+  ##   requests:
+  ##     cpu: 250m
+  ##     memory: 512Mi
+  ##   limits:
+  ##     cpu: "1"
+  ##     memory: 1Gi
+  ##
+  resources: {}
+  persistence:
+    ## @param backup.persistence.storageClass Storage class of the volume
+    ## If defined, storageClassName: <storageClass>
+    ## If set to "-", storageClassName: "", which disables dynamic provisioning
+    ## If undefined (the default) or set to null, no storageClassName spec is set, choosing the default provisioner
     ##
-    type: pvc
-    ## PVC storage options
-    ## @param backup.storage.pvc.existingClaim Use existing PVC
-    ## @param backup.storage.pvc.size PVC size
-    ## @param backup.storage.pvc.storageClass PVC storage class
+    storageClass: ""
+    ## @param backup.persistence.accessModes Access modes of the volume
     ##
-    pvc:
-      existingClaim: ""
-      size: 5Gi
-      storageClass: ""
-    ## S3 storage options
-    ## @param backup.storage.s3.bucket S3 bucket name
-    ## @param backup.storage.s3.endpoint S3 endpoint URL
-    ## @param backup.storage.s3.existingSecret Existing secret with S3 credentials (keys: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)
+    accessModes:
+      - ReadWriteOnce
+    ## @param backup.persistence.size Size of the volume
     ##
-    s3:
-      bucket: ""
-      endpoint: ""
-      existingSecret: ""
+    size: 5Gi
+    ## @param backup.persistence.existingClaim Name of an existing PVC to use
+    ##
+    existingClaim: ""
+    ## @param backup.persistence.annotations Annotations for the PVC
+    ##
+    annotations: {}
+    ## @param backup.persistence.selector Selector to match an existing Persistent Volume
+    ##
+    selector: {}
+    ## @param backup.persistence.dataSource Custom PVC data source
+    ##
+    dataSource: {}
+    ## @param backup.persistence.resourcePolicy Set it to "keep" to avoid removing the PVC during a helm uninstall. Empty leaves it to be deleted
+    ##
+    resourcePolicy: "keep"
 
-## @section OpenTelemetry parameters
+## @section Other parameters
 
-## OpenTelemetry tracing configuration
+## Service account for the pods to use.
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
 ##
-opentelemetry:
-  ## @param opentelemetry.enabled Enable OpenTelemetry tracing
+serviceAccount:
+  ## @param serviceAccount.create Enable creation of ServiceAccount
   ##
-  enabled: false
-  ## @param opentelemetry.endpoint OTLP exporter endpoint
+  create: true
+  ## @param serviceAccount.name The name of the ServiceAccount to use.
+  ## If not set and create is true, a name is generated using the common.names.fullname template
   ##
-  endpoint: ""
-  ## @param opentelemetry.serviceName Service name for traces
+  name: ""
+  ## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
   ##
-  serviceName: "powerdns-admin"
-  ## Sampler configuration
-  ## @param opentelemetry.sampler.type Sampler type (e.g., parentbased_traceidratio)
-  ## @param opentelemetry.sampler.ratio Sampling ratio (0.0 to 1.0)
+  annotations: {}
+  ## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
   ##
-  sampler:
-    type: "parentbased_traceidratio"
-    ratio: "0.1"
-  ## @param opentelemetry.propagators Trace context propagators
-  ##
-  propagators:
-    - tracecontext
-    - baggage
-
-## @section Multi-tenancy parameters
-
-## Multi-tenancy configuration
-##
-multiTenancy:
-  ## @param multiTenancy.enabled Enable multi-tenancy features
-  ##
-  enabled: false
-  ## @param multiTenancy.isolationMode Isolation mode (namespace or label)
-  ##
-  isolationMode: namespace
-  ## @param multiTenancy.defaultTenant Default tenant name
-  ##
-  defaultTenant: "default"
+  automountServiceAccountToken: false

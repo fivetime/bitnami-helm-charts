@@ -1,40 +1,37 @@
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
 annotations:
-  category: Infrastructure
   images: |
+    - name: mysql
+      image: docker.io/mysql:8.4
+    - name: postgres
+      image: docker.io/postgres:18-alpine
     - name: powerdns-admin
-      image: docker.io/powerdnsadmin/pda-legacy:v0.4.2
-    - name: postgresql
-      image: docker.io/bitnami/postgresql:16
-    - name: mariadb
-      image: docker.io/bitnami/mariadb:11.2
-  licenses: MIT
+      image: docker.io/powerdnsadmin/pda-legacy:v2026.08.1
+  licenses: Apache-2.0
 apiVersion: v2
-appVersion: 0.4.2
+appVersion: 2026.08.1
 dependencies:
 - name: common
   repository: file://../common
   tags:
   - bitnami-common
   version: 2.x.x
-description: PowerDNS-Admin is a PowerDNS web interface with advanced features including
-  user management, zone templating, LDAP/OAuth/SAML authentication, two-factor authentication,
-  and API access.
+description: PowerDNS-Admin is a web interface for the PowerDNS Authoritative Server, with
+  user management, templates for zones, an API, and logins with LDAP, SAML and OpenID Connect.
 home: https://github.com/PowerDNS-Admin/PowerDNS-Admin
 icon: https://raw.githubusercontent.com/PowerDNS-Admin/PowerDNS-Admin/master/powerdnsadmin/static/img/favicon.png
 keywords:
-- dns
 - powerdns
-- admin
+- powerdns-admin
+- dns
 - web-interface
-- management
-- ldap
-- oauth
-- saml
 maintainers:
-- name: Simon Li
-  url: https://github.com/simonli/powerdns-helm
+- name: Broadcom, Inc. All Rights Reserved.
+  url: https://github.com/bitnami/charts
 name: powerdns-admin
 sources:
+- https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/powerdns-admin
 - https://github.com/PowerDNS-Admin/PowerDNS-Admin
-- https://github.com/PowerDNS-Admin/PowerDNS-Admin/wiki
-version: 0.1.2
+version: 1.0.0

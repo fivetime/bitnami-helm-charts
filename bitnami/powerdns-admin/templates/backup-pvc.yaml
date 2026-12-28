@@ -1,0 +1,39 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.backup.enabled (ne .Values.database.type "sqlite") (not .Values.backup.persistence.existingClaim) }}
+kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: {{ include "powerdns-admin.backup.claimName" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: backup
+  {{- if or .Values.backup.persistence.annotations .Values.commonAnnotations .Values.backup.persistence.resourcePolicy }}
+  annotations:
+    {{- if or .Values.backup.persistence.annotations .Values.commonAnnotations }}
+    {{- $annotations := include "common.tplvalues.merge" ( dict "values" ( list .Values.backup.persistence.annotations .Values.commonAnnotations ) "context" . ) }}
+    {{- include "common.tplvalues.render" ( dict "value" $annotations "context" $ ) | nindent 4 }}
+    {{- end }}
+    {{- if .Values.backup.persistence.resourcePolicy }}
+    helm.sh/resource-policy: {{ .Values.backup.persistence.resourcePolicy | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  accessModes:
+  {{- range .Values.backup.persistence.accessModes }}
+    - {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.persistence.size | quote }}
+  {{- include "common.storage.class" (dict "persistence" .Values.backup.persistence "global" .Values.global) | nindent 2 }}
+  {{- if .Values.backup.persistence.selector }}
+  selector: {{- include "common.tplvalues.render" ( dict "value" .Values.backup.persistence.selector "context" $ ) | nindent 4 }}
+  {{- end }}
+  {{- if .Values.backup.persistence.dataSource }}
+  dataSource: {{- include "common.tplvalues.render" ( dict "value" .Values.backup.persistence.dataSource "context" $ ) | nindent 4 }}
+  {{- end }}
+{{- end }}

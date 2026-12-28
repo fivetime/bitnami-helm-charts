@@ -1,0 +1,83 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if and .Values.backup.enabled (ne .Values.database.type "sqlite") }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-backup" (include "common.names.fullname" . | trunc 45 | trimSuffix "-") }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: backup
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  {{- if .Values.backup.timeZone }}
+  timeZone: {{ .Values.backup.timeZone | quote }}
+  {{- end }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 12 }}
+            app.kubernetes.io/component: backup
+          {{- if .Values.commonAnnotations }}
+          annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 12 }}
+          {{- end }}
+        spec:
+          {{- include "powerdns-admin.imagePullSecrets" . | nindent 10 }}
+          serviceAccountName: {{ include "powerdns-admin.serviceAccountName" . }}
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          {{- if .Values.backup.nodeSelector }}
+          nodeSelector: {{- include "common.tplvalues.render" ( dict "value" .Values.backup.nodeSelector "context" $ ) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backup.tolerations }}
+          tolerations: {{- include "common.tplvalues.render" ( dict "value" .Values.backup.tolerations "context" $ ) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backup.podSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.backup.podSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: backup
+              image: {{ include "powerdns-admin.databaseClient.image" . }}
+              imagePullPolicy: {{ (get .Values.databaseClient .Values.database.type).image.pullPolicy }}
+              {{- if .Values.backup.containerSecurityContext.enabled }}
+              securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.backup.containerSecurityContext "context" $) | nindent 16 }}
+              {{- end }}
+              command:
+                - bash
+                - /scripts/backup.sh
+              env:
+                {{- include "powerdns-admin.databaseEnv" . | nindent 16 }}
+                - name: BACKUP_RETENTION
+                  value: {{ .Values.backup.retention | quote }}
+              {{- if .Values.backup.resources }}
+              resources: {{- toYaml .Values.backup.resources | nindent 16 }}
+              {{- else if ne .Values.backup.resourcesPreset "none" }}
+              resources: {{- include "common.resources.preset" (dict "type" .Values.backup.resourcesPreset) | nindent 16 }}
+              {{- end }}
+              volumeMounts:
+                - name: empty-dir
+                  mountPath: /tmp
+                  subPath: tmp-dir
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: empty-dir
+              emptyDir: {}
+            - name: scripts
+              configMap:
+                name: {{ printf "%s-scripts" (include "common.names.fullname" .) }}
+            - name: backup
+              persistentVolumeClaim:
+                claimName: {{ include "powerdns-admin.backup.claimName" . }}
+{{- end }}

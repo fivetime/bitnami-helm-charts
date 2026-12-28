@@ -7403,6 +7403,45 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 0.40.0
+    created: "2026-12-28T16:01:52.027088107Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: OVS CNI is a CNI plugin that connects pods to the Open vSwitch bridges
+      of the node. The chart installs the plugin on every node and reports the bridges
+      to the Kubernetes scheduler.
+    digest: c0d2fa124396f2a5e38e347328e65426fa597606292928730981f528ddb03d3a
+    home: https://github.com/k8snetworkplumbingwg/ovs-cni
+    icon: https://upload.wikimedia.org/wikipedia/commons/3/35/Kubernetes_logo.svg
+    keywords:
+    - ovs-cni
+    - ovs
+    - openvswitch
+    - cni
+    - kubernetes
+    - networking
+    - kubevirt
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ovs-cni
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ovs-cni
+    - https://github.com/k8snetworkplumbingwg/ovs-cni
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ovs-cni-2.0.0/ovs-cni-2.0.0.tgz
+    version: 2.0.0
+  - annotations:
+      images: |
+        - name: ovs-cni-plugin
+          image: ghcr.io/k8snetworkplumbingwg/ovs-cni-plugin:latest
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 0.40.0
     created: "2026-12-17T12:37:28.419231423Z"
     dependencies:
     - name: common
@@ -10516,4 +10555,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-28T13:41:02.256290516Z"
+generated: "2026-12-28T16:01:52.02730623Z"

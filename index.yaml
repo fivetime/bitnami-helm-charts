@@ -7316,6 +7316,49 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 3.3.9
+    created: "2026-12-30T14:30:53.200269477Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Runs a group of OVSDB relays in front of an EXISTING OVN Northbound
+      or Southbound database cluster. Clients connect to the relay Service instead
+      of the raft members, so the cost of their initial full download lands on the
+      relays and not on the cluster leader. One release serves one database; install
+      the chart twice for Northbound and Southbound, or once per rack group.
+    digest: 2d37c24d00033268c3f417cab5ed7d28f302cbb9852b6d11cc0c4cc2bcbc3904
+    home: https://docs.ovn.org/en/latest/tutorials/ovn-ovsdb-relay.html
+    icon: https://www.ovn.org/images/ovn-logo.png
+    keywords:
+    - ovn
+    - ovsdb
+    - relay
+    - openvswitch
+    - openstack
+    - neutron
+    - networking
+    - sdn
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ovn-ovsdb-relay
+    sources:
+    - https://github.com/openvswitch/ovs
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ovn-ovsdb-relay
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ovn-ovsdb-relay-1.0.0/ovn-ovsdb-relay-1.0.0.tgz
+    version: 1.0.0
+  - annotations:
+      images: |
+        - name: ovn
+          image: quay.io/airshipit/ovn:ubuntu_noble
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 3.3.9
     created: "2026-12-24T18:07:44.774387106Z"
     dependencies:
     - name: common
@@ -10555,4 +10598,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-28T16:01:52.02730623Z"
+generated: "2026-12-30T14:30:53.200447202Z"

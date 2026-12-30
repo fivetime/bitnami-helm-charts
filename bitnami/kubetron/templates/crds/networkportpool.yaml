@@ -99,6 +99,8 @@ spec:
                 description: |-
                   CredentialSecretRef names the Secret (same namespace) with the OpenStack
                   application credential owning the slot ports (same keys as claims).
+                  Required outside kubezoo tenant namespaces; ignored inside them (the
+                  platform profile is the only credential source there).
                 type: string
               dnsNameservers:
                 description: DNSNameservers is copied to slot claims (full pods run
@@ -176,6 +178,16 @@ spec:
                 - Retain
                 - Delete
                 type: string
+              singleUse:
+                description: |-
+                  SingleUse deletes a slot and its port as soon as its holder is gone
+                  instead of returning it to the free list, so free slots are always
+                  never-used ports. Required where NetworkPolicy is enforced (kubezoo
+                  namespaces): a reused port carries its last holder's security groups, and
+                  its address is still in other policies' peer sets, so the next holder
+                  would inherit the old identity's allowances
+                  (docs/DESIGN-networkpolicy.md §4.2).
+                type: boolean
               size:
                 description: |-
                   Size is the desired number of slot ports (Deployment-replicas style: the
@@ -183,6 +195,11 @@ spec:
                 format: int32
                 minimum: 0
                 type: integer
+              sourceRouting:
+                description: |-
+                  SourceRouting is copied to slot claims: see NetworkPortClaimSpec. For
+                  pools feeding dual-attached pods that are reached from outside the subnet.
+                type: boolean
               subnet:
                 description: |-
                   Subnet optionally pins every slot port to ONE subnet (name or ID) of
@@ -192,7 +209,6 @@ spec:
                   Horizon/CLI when the pool outgrows it.
                 type: string
             required:
-            - credentialSecretRef
             - network
             - size
             type: object

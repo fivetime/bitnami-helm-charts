@@ -17,7 +17,7 @@ helm repo update
 
 | Chart | 说明 |
 | --- | --- |
-| [kubetron](bitnami/kubetron) | 对接 OpenStack Neutron/Octavia，让普通 Kubernetes 工作负载在 OVN 租户网络上拥有固定的网络身份 |
+| [kubetron](bitnami/kubetron) | 对接 OpenStack Neutron，让 Pod 和 KubeVirt 虚拟机在 OVN 租户网络上拥有固定的 MAC 和 IP |
 | [ovn-chassis](bitnami/ovn-chassis) | 把 Kubernetes 节点变成 OVN chassis，加入已有的外部 OVN 控制面 |
 | [ovn-ovsdb-relay](bitnami/ovn-ovsdb-relay) | 在已有的 OVN 北向或南向数据库前部署 OVSDB relay，分担集群 leader 的压力 |
 | [ovs-cni](bitnami/ovs-cni) | 把 Pod 或虚拟机的网卡接到节点的 Open vSwitch 网桥 |

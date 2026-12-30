@@ -4,138 +4,162 @@ SPDX-License-Identifier: APACHE-2.0
 */}}
 
 {{- if and .Values.sharedResources.create .Values.rbac.create }}
+{{- $fullname := include "common.names.fullname" . }}
+{{- $clusterName := include "common.names.fullname.namespace" . }}
+{{- $ns := include "common.names.namespace" . }}
+{{- $labels := include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) }}
+{{- $annotations := "" }}
+{{- if .Values.commonAnnotations }}
+{{- $annotations = include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) }}
+{{- end }}
 apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
 kind: ClusterRole
 metadata:
-  name: {{ include "common.names.fullname.namespace" . }}
-  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+  name: {{ $clusterName }}
+  labels: {{- $labels | nindent 4 }}
     app.kubernetes.io/component: manager
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- if $annotations }}
+  annotations: {{- $annotations | nindent 4 }}
   {{- end }}
 rules:
-  # Pods: read for reconciliation; status/patch for the readiness-gate writeback.
-  # `patch` on the pod ITSELF (not just status) completes a pending identity: a Pod
-  # admitted before its claim is Bound carries the reserved `kubetron-identity-pending`
-  # attachment, and the binding controller swaps in the real one by patching the pod's
-  # annotations once host_id is written. Without it such a Pod stays in
-  # ContainerCreating forever and the only symptom is a controller-log RBAC error.
   - apiGroups: [""]
     resources: [pods]
+    # patch: a pod can be created before its port exists, and gets the address later
     verbs: [get, list, watch, patch]
   - apiGroups: [""]
     resources: [pods/status]
     verbs: [patch]
-  # Service -> Octavia LB: finalizer + lb-id/vip annotations; type=LoadBalancer VIP writeback.
   - apiGroups: [""]
-    resources: [services]
-    verbs: [get, list, watch, update, patch]
-  - apiGroups: [""]
-    resources: [services/status]
-    verbs: [update, patch]
-  # LB members = ready pods' OVN IPs.
-  - apiGroups: [discovery.k8s.io]
-    resources: [endpointslices]
+    resources: [namespaces, nodes, services]
     verbs: [get, list, watch]
-  # StatefulSet transparency: auto-mint per-ordinal claims.
-  - apiGroups: [apps]
-    resources: [statefulsets]
-    verbs: [get, list, watch]
-  # Namespace config (read) + tenant DNS zone (write).
   - apiGroups: [""]
     resources: [configmaps]
-    verbs: [get, list, watch, create, update, patch]
-  # DNS zone reconciler iterates namespaces.
-  - apiGroups: [""]
-    resources: [namespaces]
-    verbs: [get, list, watch]
-  # Tenant OpenStack application credentials.
+    # Read: the defaults of a namespace. Write: its DNS zone
+    verbs: [get, list, watch{{ if .Values.controller.dnsZone }}, create, update, patch{{ end }}]
+  {{- if not .Values.kubezoo.profileSecretsOnly }}
   - apiGroups: [""]
     resources: [secrets]
+    # The OpenStack credentials of the claims, in any namespace
     verbs: [get, list, watch]
+  {{- end }}
   - apiGroups: [""]
     resources: [events]
     verbs: [create, patch]
-  # Multus attachment definitions (full-mode per-subnet NADs).
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    verbs: [get, list, watch]
+  {{- if .Values.kubezoo.networkPolicy.enabled }}
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+  {{- end }}
   - apiGroups: [k8s.cni.cncf.io]
     resources: [network-attachment-definitions]
-    verbs: [get, list, watch, create, update, patch]
-  # KubeVirt VM identity.
+    verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [kubevirt.io]
     resources: [virtualmachineinstances]
     verbs: [get, list, watch]
-  # The claims the controller owns (delete: warm-pool scale-down removes free slots).
+  - apiGroups: [parallax.fivetime.io]
+    resources: [dnsviews]
+    verbs: [list]
   - apiGroups: [kubetron.network.kubevirt.io]
     resources: [networkportclaims]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [kubetron.network.kubevirt.io]
-    resources: [networkportclaims/status]
-    verbs: [get, update, patch]
-  # Warm-pool placement reads nodes to pick pre-position targets.
-  - apiGroups: [""]
-    resources: [nodes]
-    verbs: [get, list, watch]
-  # Warm pools (DESIGN-warm-pool): slot claim factory + free-list recycle.
-  - apiGroups: [kubetron.network.kubevirt.io]
     resources: [networkportpools]
-    verbs: [get, list, watch]
+    verbs: [get, list, watch{{ if .Values.kubezoo.podWebhook.enabled }}, create, update{{ end }}]
   - apiGroups: [kubetron.network.kubevirt.io]
-    resources: [networkportpools/status]
+    resources: [networkportclaims/status, networkportpools/status]
     verbs: [get, update, patch]
 ---
 apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "common.names.fullname.namespace" . }}
-  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+  name: {{ $clusterName }}
+  labels: {{- $labels | nindent 4 }}
     app.kubernetes.io/component: manager
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- if $annotations }}
+  annotations: {{- $annotations | nindent 4 }}
   {{- end }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "common.names.fullname.namespace" . }}
+  name: {{ $clusterName }}
 subjects:
   - kind: ServiceAccount
     name: {{ include "kubetron.serviceAccountName" . }}
-    namespace: {{ include "common.names.namespace" . | quote }}
+    namespace: {{ $ns | quote }}
 ---
-# Leader election needs Lease access in the release namespace only.
 apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
 kind: Role
 metadata:
-  name: {{ printf "%s-leader-election" (include "common.names.fullname" .) }}
-  namespace: {{ include "common.names.namespace" . | quote }}
-  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+  name: {{ printf "%s-leader-election" ($fullname | trunc 47 | trimSuffix "-") }}
+  namespace: {{ $ns | quote }}
+  labels: {{- $labels | nindent 4 }}
     app.kubernetes.io/component: manager
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- if $annotations }}
+  annotations: {{- $annotations | nindent 4 }}
   {{- end }}
 rules:
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
     verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [""]
-    resources: [events]
-    verbs: [create, patch]
 ---
 apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
 kind: RoleBinding
 metadata:
-  name: {{ printf "%s-leader-election" (include "common.names.fullname" .) }}
-  namespace: {{ include "common.names.namespace" . | quote }}
-  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+  name: {{ printf "%s-leader-election" ($fullname | trunc 47 | trimSuffix "-") }}
+  namespace: {{ $ns | quote }}
+  labels: {{- $labels | nindent 4 }}
     app.kubernetes.io/component: manager
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- if $annotations }}
+  annotations: {{- $annotations | nindent 4 }}
   {{- end }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ printf "%s-leader-election" (include "common.names.fullname" .) }}
+  name: {{ printf "%s-leader-election" ($fullname | trunc 47 | trimSuffix "-") }}
 subjects:
   - kind: ServiceAccount
     name: {{ include "kubetron.serviceAccountName" . }}
-    namespace: {{ include "common.names.namespace" . | quote }}
+    namespace: {{ $ns | quote }}
+{{- if .Values.kubezoo.profileSecretsOnly }}
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: Role
+metadata:
+  name: {{ printf "%s-profiles" ($clusterName | trunc 54 | trimSuffix "-") }}
+  namespace: {{ .Values.kubezoo.profileNamespace | quote }}
+  labels: {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: manager
+  {{- if $annotations }}
+  annotations: {{- $annotations | nindent 4 }}
+  {{- end }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, watch]
+---
+apiVersion: {{ include "common.capabilities.rbac.apiVersion" . }}
+kind: RoleBinding
+metadata:
+  name: {{ printf "%s-profiles" ($clusterName | trunc 54 | trimSuffix "-") }}
+  namespace: {{ .Values.kubezoo.profileNamespace | quote }}
+  labels: {{- $labels | nindent 4 }}
+    app.kubernetes.io/component: manager
+  {{- if $annotations }}
+  annotations: {{- $annotations | nindent 4 }}
+  {{- end }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ printf "%s-profiles" ($clusterName | trunc 54 | trimSuffix "-") }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "kubetron.serviceAccountName" . }}
+    namespace: {{ $ns | quote }}
+{{- end }}
 {{- end }}

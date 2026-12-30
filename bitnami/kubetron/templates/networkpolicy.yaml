@@ -22,50 +22,56 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+  {{- if .Values.networkPolicy.allowExternalEgress }}
   egress:
-    {{- if .Values.networkPolicy.allowExternalEgress }}
     - {}
-    {{- else }}
-    # Allow DNS resolution
+  {{- else }}
+  egress:
+    # Allow dns resolution
     - ports:
         - port: 53
           protocol: UDP
         - port: 53
           protocol: TCP
-    # Allow access to the Kubernetes API server (watch/patch + webhook TokenReviews)
+    # Allow connections to the API server
     - ports:
-        {{- range $port := .Values.networkPolicy.kubeAPIServerPorts }}
-        - port: {{ $port }}
+        {{- range .Values.networkPolicy.kubeAPIServerPorts }}
+        - port: {{ . }}
         {{- end }}
+    # Allow connections to Keystone and Neutron
+    {{- if .Values.networkPolicy.openstackPorts }}
+    - ports:
+        {{- range .Values.networkPolicy.openstackPorts }}
+        - port: {{ . }}
+        {{- end }}
+    {{- end }}
     {{- if .Values.networkPolicy.extraEgress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraEgress "context" $ ) | nindent 4 }}
     {{- end }}
-    {{- end }}
+  {{- end }}
   ingress:
-    # The kube-apiserver reaches the admission webhook and the aggregated apiserver;
-    # its source IP is not labelable, so allow the serving ports from any source.
+    # The API server calls the webhooks from an address that a policy cannot select
     - ports:
         - port: {{ .Values.containerPorts.webhook }}
-        {{- if .Values.metrics.enabled }}
+    {{- if .Values.metrics.enabled }}
+    # Allow the metrics to be read
+    - ports:
         - port: {{ .Values.containerPorts.metrics }}
-        {{- end }}
       {{- if not .Values.networkPolicy.allowExternal }}
       from:
         - podSelector:
-            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 14 }}
-        - podSelector:
             matchLabels:
-              {{- if .Values.networkPolicy.ingressNSPodMatchLabels }}
-              {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSPodMatchLabels "context" $) | nindent 14 }}
-              {{- end }}
-          namespaceSelector:
-            matchLabels:
-              {{- if .Values.networkPolicy.ingressNSMatchLabels }}
-              {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSMatchLabels "context" $) | nindent 14 }}
-              {{- else }}
-              {}
-              {{- end }}
+              {{ include "common.names.fullname" . }}-client: "true"
+        {{- if .Values.networkPolicy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSMatchLabels "context" $) | nindent 14 }}
+          {{- if .Values.networkPolicy.ingressNSPodMatchLabels }}
+          podSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.networkPolicy.ingressNSPodMatchLabels "context" $) | nindent 14 }}
+          {{- end }}
+        {{- end }}
       {{- end }}
+    {{- end }}
     {{- if .Values.networkPolicy.extraIngress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraIngress "context" $ ) | nindent 4 }}
     {{- end }}

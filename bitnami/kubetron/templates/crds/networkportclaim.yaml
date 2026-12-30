@@ -91,6 +91,9 @@ spec:
                   OpenStack application credential; kubetron uses it to create the port, so
                   the port lands in the credential's project and Neutron RBAC governs access.
                   Keys: authURL, applicationCredentialID, applicationCredentialSecret.
+                  Required outside kubezoo tenant namespaces. In a namespace labelled
+                  kubezoo.io/tenant it is IGNORED: the credential comes only from the
+                  platform's tenant profile (kubezoo data-plane contract).
                 type: string
               dnsNameservers:
                 description: |-
@@ -142,6 +145,21 @@ spec:
                   - gw
                   type: object
                 type: array
+              sourceRouting:
+                description: |-
+                  SourceRouting is for a dual-attached pod (attach: secondary) that is
+                  reached on its OVN address from outside the port's own subnet: through a
+                  router, a floating IP, or a load balancer that keeps the client address.
+                  Such a pod's default route is on its cluster-network interface, so its
+                  answers would leave there and never arrive. Set, what the pod sends FROM
+                  its OVN address is routed through the OVN subnet's gateway instead.
+
+                  The price: the routes of the OVN interface move to a table consulted only
+                  for that source address, so a connection the pod OPENS towards the OVN
+                  side must bind to the OVN address, or it leaves by the cluster network.
+                  Leave it unset for pods that dial out on the OVN side (Knative activator).
+                  Has no effect on full pods and VMs. Needs the sbr CNI plugin on the nodes.
+                type: boolean
               subnet:
                 description: |-
                   Subnet optionally pins the port to ONE subnet (name or ID) of Network;
@@ -149,8 +167,6 @@ spec:
                   ignored when adopting via PortID. IP capacity is managed by the tenant
                   on the OpenStack side (enlarge the CIDR); kubetron never touches subnets.
                 type: string
-            required:
-            - credentialSecretRef
             type: object
             x-kubernetes-validations:
             - message: either network (create a port) or portID (adopt an existing
@@ -282,8 +298,9 @@ spec:
               projectID:
                 type: string
               subnet:
-                description: SubnetStatus carries the read-back subnet detail for
-                  routing/DNS.
+                description: |-
+                  Subnet is the port's primary subnet (its first fixed IP), the one its
+                  NetworkAttachmentDefinition is named after.
                 properties:
                   cidr:
                     type: string
@@ -292,6 +309,24 @@ spec:
                   id:
                     type: string
                 type: object
+              subnets:
+                description: |-
+                  Subnets is every subnet the port has a fixed IP on, one per address family
+                  for a dual-stack port. The per-subnet NAD emits one default route per entry
+                  that has a gateway (0.0.0.0/0 for IPv4, ::/0 for IPv6), so a v6-only or
+                  dual-stack full pod gets a default route in each family.
+                items:
+                  description: SubnetStatus carries the read-back subnet detail for
+                    routing/DNS.
+                  properties:
+                    cidr:
+                      type: string
+                    gatewayIP:
+                      type: string
+                    id:
+                      type: string
+                  type: object
+                type: array
             type: object
             x-kubernetes-validations:
             - message: a claim may be held by one pod (two only during live migration)

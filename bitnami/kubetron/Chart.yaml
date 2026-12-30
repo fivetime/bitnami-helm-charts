@@ -4,30 +4,26 @@
 annotations:
   images: |
     - name: kubetron
-      image: ghcr.io/fivetime/kubetron:0.11.9
-    - name: etcd
-      image: quay.io/coreos/etcd:v3.5.36
+      image: ghcr.io/fivetime/kubetron:sha-604c67e
   licenses: Apache-2.0
   tanzuCategory: clusterUtility
 apiVersion: v2
-appVersion: 0.11.9
+appVersion: 604c67e
 dependencies:
 - name: common
-  repository: oci://registry-1.docker.io/bitnamicharts
+  repository: file://../common
   tags:
   - bitnami-common
   version: 2.x.x
-description: kubetron is a thin K8s-to-Neutron/Octavia orchestration layer that gives
-  standard, unmodified Kubernetes/Helm workloads a VM-like persistent network identity
-  on OpenStack OVN tenant networks. It reconciles NetworkPortClaims into Neutron ports,
-  injects Multus attachments via an admission webhook, and (optionally) serves claims
-  from its own aggregated apiserver.
+description: kubetron gives the pods and virtual machines of Kubernetes a lasting
+  network identity in an OpenStack tenant network. A NetworkPortClaim becomes a Neutron
+  port, and a webhook connects the pod to it, so its MAC and IP addresses stay the
+  same when the pod is deleted or moves to another node.
 home: https://github.com/fivetime/kubetron
 icon: https://upload.wikimedia.org/wikipedia/commons/3/35/Kubernetes_logo.svg
 keywords:
 - kubetron
 - neutron
-- octavia
 - openstack
 - ovn
 - cni
@@ -41,5 +37,6 @@ maintainers:
 name: kubetron
 sources:
 - https://github.com/fivetime/kubetron
-- https://github.com/bitnami/charts/tree/main/bitnami/kubetron
-version: 1.0.1
+- https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/kubetron
+type: application
+version: 2.0.0

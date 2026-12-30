@@ -4,13 +4,11 @@
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
-## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
 ##
 
 ## @param global.imageRegistry Global Docker image registry
 ## @param global.imagePullSecrets Global Docker registry secret names as an array
-## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
-## @param global.storageClass DEPRECATED: use global.defaultStorageClass instead
 ##
 global:
   imageRegistry: ""
@@ -19,8 +17,12 @@ global:
   ##   - myRegistryKeySecretName
   ##
   imagePullSecrets: []
-  defaultStorageClass: ""
-  storageClass: ""
+  ## Security parameters
+  ##
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    ##
+    allowInsecureImages: false
   ## Compatibility adaptations for Kubernetes platforms
   ##
   compatibility:
@@ -30,50 +32,34 @@ global:
       ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
       ##
       adaptSecurityContext: auto
+
 ## @section Common parameters
 ##
 
-## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
+## @param kubeVersion Override Kubernetes version
 ##
 kubeVersion: ""
-## @param nameOverride String to partially override kubetron.fullname template (will maintain the release name)
+## @param nameOverride String to partially override common.names.fullname
 ##
 nameOverride: ""
-## @param fullnameOverride String to fully override kubetron.fullname template
+## @param fullnameOverride String to fully override common.names.fullname
 ##
 fullnameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
 ##
 namespaceOverride: ""
-## @param controlPlaneName Name of the SHARED control plane to attach to (cross-release wiring). When running one release per Neutron/OVN cluster, the release that owns the shared resources (`sharedResources.create=true`) provides this name (default: its own fullname), and every `sharedResources.create=false` release must set this to that same name so its manager mounts the shared serving certificate, uses the shared ServiceAccount, and is selected by the shared webhook Service. Empty => this release's own fullname (single-release deployments).
-##
-controlPlaneName: ""
-## @param commonAnnotations Common annotations to add to all kubetron resources (sub-charts are not considered). Evaluated as a template
-##
-commonAnnotations: {}
-## @param commonLabels Common labels to add to all kubetron resources (sub-charts are not considered). Evaluated as a template
+## @param commonLabels Labels to add to all deployed objects
 ##
 commonLabels: {}
-## @param extraDeploy Array of extra objects to deploy with the release (evaluated as a template).
+## @param commonAnnotations Annotations to add to all deployed objects
+##
+commonAnnotations: {}
+## @param clusterDomain Kubernetes cluster domain name
+##
+clusterDomain: cluster.local
+## @param extraDeploy Array of extra objects to deploy with the release
 ##
 extraDeploy: []
-## @section Deployment topology (single vs. one-release-per-Neutron/OVN-cluster)
-##
-## A kubetron shard == one Neutron/OVN cluster (DESIGN §10.3: "分片边界 = 一个 Neutron/OVN 集群"),
-## each with its OWN Neutron endpoint and admin credentials. Deploy ONE Helm release per
-## Neutron/OVN cluster: every release runs its own manager (its own `controller.shard` and
-## `openstack.*`). The cluster-singleton resources — the CRD, the admission webhook (+ its
-## serving certificate and Service), the aggregated apiserver, and the cluster-scoped
-## RBAC/ServiceAccount — must be created by exactly ONE of those releases.
-##
-## Single Neutron/OVN cluster (the default): keep everything in one release.
-## Multiple clusters: leave `sharedResources.create=true` on ONE owner release, set it to
-## false on every other release, and point them all at the owner via `controlPlaneName`.
-##
-sharedResources:
-  ## @param sharedResources.create Create the cluster-singleton resources (CRD, webhook + serving cert + Service, aggregated apiserver, cluster RBAC, shared ServiceAccount, leader-election Role). Set to false on every release except the one that owns the shared control plane.
-  ##
-  create: true
 ## Enable diagnostic mode in the deployment
 ##
 diagnosticMode:
@@ -88,245 +74,283 @@ diagnosticMode:
   ##
   args:
     - infinity
-## @section kubetron image parameters
+
+## @section Control plane sharing parameters
+## A shard is one Neutron with its OVN. A Kubernetes cluster that uses one of them needs one release and none of
+## these parameters. For more than one, install one release per Neutron in the SAME namespace: exactly one of them
+## owns the objects that can exist only once, and the others name it.
 ##
 
-## kubetron image (bundles both the `manager` and `apiserver` binaries)
+## Objects that exist once per Kubernetes cluster
+##
+sharedResources:
+  ## @param sharedResources.create Create the objects that exist once per Kubernetes cluster: the CRDs, the webhook with its certificate and Service, the RBAC and the ServiceAccount. Set it to `false` on every release but one
+  ##
+  create: true
+## @param controlPlaneName Fullname of the release that has `sharedResources.create=true`. Required on all the others; leave it empty on the owner
+##
+controlPlaneName: ""
+
+## @section kubetron parameters
+##
+
+## kubetron image
 ## ref: https://github.com/fivetime/kubetron/pkgs/container/kubetron
-## @param image.registry [default: REGISTRY_NAME] kubetron image registry
-## @param image.repository [default: REPOSITORY_NAME/kubetron] kubetron image repository
-## @skip image.tag kubetron image tag (immutable tags are recommended). CI also publishes `latest` and `sha-<short>` tags.
+## @param image.registry [default: ghcr.io] kubetron image registry
+## @param image.repository [default: fivetime/kubetron] kubetron image repository
+## @skip image.tag kubetron image tag (immutable tags are recommended)
 ## @param image.digest kubetron image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
 ## @param image.pullPolicy kubetron image pull policy
-## @param image.pullSecrets Specify docker-registry secret names as an array
+## @param image.pullSecrets kubetron image pull secrets
 ##
 image:
   registry: ghcr.io
   repository: fivetime/kubetron
-  tag: 0.11.9
+  tag: sha-604c67e
   digest: ""
-  ## Specify a imagePullPolicy
   ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
   ##
   pullPolicy: IfNotPresent
-  ## Optionally specify an array of imagePullSecrets.
-  ## Secrets must be manually created in the namespace.
-  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
   ## e.g:
   ## pullSecrets:
   ##   - myRegistryKeySecretName
   ##
   pullSecrets: []
-  ## Set to true if you would like to see extra information on logs
-  ##
-## @section OpenStack connection parameters
-##
-
-## kubetron talks to Neutron/Octavia with an admin application credential and to each
-## tenant's project with the credential referenced by a NetworkPortClaim. The admin
-## credential is supplied as a pre-existing Secret whose keys follow gophercloud's
-## OS_* convention (as published by OpenStack-Helm's `neutron-keystone-admin`).
+## OpenStack connection of the manager
 ##
 openstack:
-  ## @param openstack.existingSecret Name of a pre-existing Secret with the admin OpenStack credentials, mounted into the manager via envFrom. Keys are OS_* variables (OS_AUTH_URL, OS_USERNAME, OS_PASSWORD, OS_PROJECT_NAME, OS_PROJECT_DOMAIN_NAME, OS_REGION_NAME, ...). Required unless the credentials are provided via extraEnvVars.
+  ## @param openstack.existingSecret Name of an existing Secret with the `OS_*` variables of an OpenStack administrator, in the namespace of the release. When it is empty and no other variable brings `OS_AUTH_URL`, the manager only serves the webhooks and creates no port
   ##
-  existingSecret: "neutron-keystone-admin"
-  ## @param openstack.domainNameSecretKey Key in `openstack.existingSecret` to project into OS_DOMAIN_NAME. gophercloud's AuthOptionsFromEnv needs OS_DOMAIN_NAME when scoping by OS_PROJECT_NAME, but OpenStack-Helm secrets only carry OS_PROJECT_DOMAIN_NAME. Set to "" to skip.
+  existingSecret: neutron-keystone-admin
+  ## @param openstack.domainNameSecretKey Key of the Secret to pass as `OS_DOMAIN_NAME`, which kubetron needs and the Secrets of OpenStack-Helm do not have. Set it to an empty string when the Secret has `OS_DOMAIN_NAME` itself
   ##
-  domainNameSecretKey: "OS_PROJECT_DOMAIN_NAME"
-  ## @param openstack.networkEndpointOverride Pin the Neutron endpoint to the real Service instead of the Keystone catalog `neutron.<ns>.svc` alias (which an OpenStack redeploy may drop, breaking every claim). Sets OS_NETWORK_ENDPOINT_OVERRIDE. Set to "" to use the catalog.
+  domainNameSecretKey: OS_PROJECT_DOMAIN_NAME
+  ## @param openstack.networkEndpointOverride URL of the Neutron API. Empty means the one in the Keystone catalog
+  ## e.g:
+  ## networkEndpointOverride: http://neutron-server.openstack.svc.cluster.local:9696/
   ##
-  networkEndpointOverride: "http://neutron-server.openstack.svc.cluster.local:9696/"
-  ## @param openstack.loadbalancerEndpointOverride Pin the Octavia endpoint instead of resolving it from the Keystone catalog. Sets OS_LOADBALANCER_ENDPOINT_OVERRIDE. Required when kubetron does NOT run beside OpenStack — notably several Kubernetes clusters sharing one Neutron/Octavia, where the catalog publishes the owning cluster's ClusterIP names that no other cluster can resolve. Leaving it empty there does not fail loudly: ports keep working and only Service/LoadBalancer support dies, with one line in the manager log. Set to "" to use the catalog.
-  ##
-  loadbalancerEndpointOverride: ""
-## @section kubetron manager (controller + webhook) parameters
-##
-
-## @param replicaCount Number of kubetron manager replicas for this release/shard. Leader election makes only one active at a time; extra replicas are hot standbys for HA.
+  networkEndpointOverride: ""
+## @param replicaCount Number of manager replicas. Only the leader reconciles, every replica serves the webhooks
 ##
 replicaCount: 2
-## Controller behaviour flags (rendered into the manager args)
+## Behaviour of the manager
 ##
 controller:
-  ## @param controller.shard This release's shard == the Neutron/OVN cluster it manages (DESIGN §10.3). Each shard has its OWN Neutron endpoint + credentials, so deploy one release per Neutron/OVN cluster. Reconcilers are server-side filtered to this shard label; leader election is per-shard; the shared webhook serves all shards.
+  ## @param controller.shard Name of the shard this release serves. Every release of a Kubernetes cluster needs its own
   ##
   shard: default
-  ## @param controller.clusterID Identity of THIS Kubernetes cluster. Leave empty unless several kubetron installations share ONE Neutron/Octavia (e.g. two clusters whose nodes join the same OVN). It scopes Neutron port ownership to `device_owner=kubetron:<id>` and Octavia LB names to `kubetron_<id>_<ns>_<svc>`, which is what lets each installation tell "not mine" from "orphaned": the orphan GCs query Neutron/Octavia cluster-wide but can only see their OWN cluster's claims and Services, so without this every GC reaps the other cluster's live ports and load balancers. MUST be identical across all kubetron releases in the same Kubernetes cluster (unlike `controller.shard`, which differs per release), and DIFFERENT between clusters. Reuse the Cilium ClusterMesh cluster name when one exists. Existing ports are retagged automatically on the next claim reconcile.
+  ## @param controller.clusterID Identity of this Kubernetes cluster, a DNS label. Required when several Kubernetes clusters use the same Neutron: different in every cluster, the same in all the releases of one cluster. Without it, each cluster deletes the ports of the others as orphans
   ##
   clusterID: ""
-  ## @param controller.enforceShardPlacement Inject a `kubetron.network.kubevirt.io/shard` nodeSelector into every full Pod (and exclude foreign-shard nodes from warm-pool pre-positioning), so the scheduler cannot land a Pod on a node whose OVN belongs to another shard — that yields a Neutron `binding_failed` port and a Pod that is Running with a silently dead dataplane. Requires the nodes to carry that label first.
+  ## @param controller.region OpenStack region. Empty means the `OS_REGION_NAME` of the Secret
   ##
-  enforceShardPlacement: false
-  ## @param controller.leaderElect Enable leader election (required when replicaCount > 1)
+  region: ""
+  ## @param controller.keyPrefix Prefix of the labels and annotations that kubetron reads and writes: a DNS subdomain followed by one slash. All the releases of a cluster must use the same. Existing claims and pods keep the old keys and are no longer managed after a change
   ##
-  leaderElect: true
-  ## @param controller.gcInterval Interval for the orphan Neutron port garbage collector (Go duration)
+  keyPrefix: kubetron.network.kubevirt.io/
+  ## @param controller.privilegedRole Role of the OpenStack account in the Secret. Allowed values: `admin` or `service`. With `service`, this account only binds ports to nodes, and orphaned ports are only looked for in the projects of the kubezoo tenants, with their own credentials
   ##
-  gcInterval: 5m
-  ## @param controller.claimConcurrency MaxConcurrentReconciles for the claim controller. Port create/delete is Neutron-RTT-bound; raise for large warm pools (scale-tested at 64), keep low to be gentle on Neutron.
-  ##
-  claimConcurrency: 8
-  ## @param controller.bindingConcurrency MaxConcurrentReconciles for the pod binding controller (host_id handover + readiness gate). Raise under sustained pod influx.
-  ##
-  bindingConcurrency: 4
-  ## @param controller.poolConcurrency MaxConcurrentReconciles for the warm-pool controller (one worker per pool sweep). Raise with pool count.
-  ##
-  poolConcurrency: 2
-  ## @param controller.cacheSyncTimeout Startup informer cache-sync time limit. Raise on shards holding many claims (a ~300k-claim shard exceeds the 2m default and the manager never goes ready after a restart).
-  ##
-  cacheSyncTimeout: 2m
-  ## @param controller.nodeChassisSuffix Suffix appended to the K8s node name to form the OVN chassis hostname (e.g. ".cloud.local" when ovn-controller registers chassis with node FQDNs). Empty => node name is used verbatim.
+  privilegedRole: admin
+  ## @param controller.nodeChassisSuffix Suffix that turns the name of a node into the host name of its OVN chassis, e.g. `.example.com`. Empty means that both are the same
   ##
   nodeChassisSuffix: ""
-  ## @param controller.defaultDNSNameservers [array] Placeholder resolver(s) for full Pods' dnsPolicy:None dnsConfig when neither the claim nor the Neutron subnet supplies DNS. Authority is the Neutron subnet's dns_nameservers; this only satisfies the K8s "DNSNone requires >=1 nameserver" rule.
+  ## @param controller.enforceShardPlacement Keep pods on the nodes of their shard, by the node label `<keyPrefix>shard`. The nodes need that label first
+  ##
+  enforceShardPlacement: false
+  ## @param controller.dnsZone Write the names of the Services of each namespace to a ConfigMap, for a DNS server in the tenant network. When it is `false`, the manager may not write ConfigMaps
+  ##
+  dnsZone: true
+  ## @param controller.defaultDNSNameservers [array] Name servers for the pods whose claim and Neutron subnet have none. Kubernetes requires at least one
   ##
   defaultDNSNameservers: []
-  ## @param controller.probeHelper.enabled Inject the static probe-helper binary (from this manager image) and rewrite httpGet/tcpSocket probes to exec it — required for distroless images (e.g. Knative queue-proxy) and preserves probe HTTP headers. Disabled => legacy sh-c curl/wget rewriting.
+  ## @param controller.probeHelperImage Full reference of the image with the probe helper, which is copied into the pods of the users. It must have the same version as the manager. Empty means the image of the manager
   ##
-  probeHelper:
-    enabled: true
-  ## @param controller.logDevel Use zap development log encoding (human-friendly, verbose). Production => false (JSON).
+  probeHelperImage: ""
+  ## @param controller.leaderElect Enable leader election. Required for more than one replica
   ##
-  logDevel: false
-  ## @param controller.extraArgs Additional raw args appended to the manager container
+  leaderElect: true
+  ## @param controller.gcInterval How often to look for ports whose claim is gone
+  ##
+  gcInterval: 5m
+  ## @param controller.claimConcurrency Number of claims to reconcile at the same time. More creates ports faster and puts more load on Neutron
+  ## @param controller.bindingConcurrency Number of pods to bind to their node at the same time
+  ## @param controller.poolConcurrency Number of port pools to reconcile at the same time
+  ##
+  claimConcurrency: 8
+  bindingConcurrency: 4
+  poolConcurrency: 2
+  ## @param controller.cacheSyncTimeout Time limit for the first download of the objects. Raise it for hundreds of thousands of claims
+  ##
+  cacheSyncTimeout: 2m
+  ## @param controller.logLevel Log verbosity. Allowed values: `debug`, `info`, `error`
+  ##
+  logLevel: info
+  ## @param controller.extraArgs [array] Extra arguments for the manager
   ##
   extraArgs: []
-## @param containerPorts.webhook Manager webhook (admission) container port
-## @param containerPorts.metrics Manager Prometheus metrics container port
-## @param containerPorts.health Manager health probe (healthz/readyz) container port
+## Tenants of kubezoo. In a namespace with the label `kubezoo.io/tenant`, only the platform decides which network and
+## credential a pod gets: they come from a Secret of the platform, the profile of the tenant.
+##
+kubezoo:
+  ## @param kubezoo.profileNamespace Namespace with the profiles of the tenants
+  ##
+  profileNamespace: kubezoo-tenants
+  ## @param kubezoo.profileSecretsOnly Let the manager read Secrets in `kubezoo.profileNamespace` only. Claims outside of the tenant namespaces then fail, as their credential cannot be read. The namespace must exist
+  ##
+  profileSecretsOnly: false
+  ## Webhook that attaches every pod of the tenants
+  ##
+  podWebhook:
+    ## @param kubezoo.podWebhook.enabled Attach every pod in the tenant namespaces to the network of the tenant. Enable it only when all of these namespaces have the label `kubezoo.io/compute-tier`: one without it is treated as `node`
+    ##
+    enabled: false
+  ## Pool of ports in each tenant namespace, for the pods that are not of a StatefulSet
+  ## @param kubezoo.pool.size Number of ports to keep in each pool
+  ## @param kubezoo.pool.minAvailable Number of free ports to keep in each pool
+  ##
+  pool:
+    size: 0
+    minAvailable: 1
+  ## NetworkPolicies of the tenants
+  ##
+  networkPolicy:
+    ## @param kubezoo.networkPolicy.enabled Enforce the NetworkPolicies of the tenants with Neutron security groups
+    ##
+    enabled: false
+## @param command Override the container command
+## @param args Override the container args
+##
+command: []
+args: []
+## @param extraEnvVars Extra environment variables for the manager container
+##
+extraEnvVars: []
+## @param extraEnvVarsCM Name of an existing ConfigMap with extra environment variables
+## @param extraEnvVarsSecret Name of an existing Secret with extra environment variables
+##
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+
+## @section Deployment parameters
+##
+
+## @param containerPorts.webhook Port the webhook server listens on
+## @param containerPorts.health Port the health probes are served on
+## @param containerPorts.metrics Port the metrics are served on
 ##
 containerPorts:
   webhook: 9443
-  metrics: 8080
   health: 8081
-## @param command Override default manager container command (useful when using custom images)
-##
-command: []
-## @param args Override default manager container args (useful when using custom images)
-##
-args: []
-## @param extraEnvVars Extra environment variables to add to the manager container (evaluated as a template)
-##
-extraEnvVars: []
-## @param extraEnvVarsCM ConfigMap with extra environment variables
-##
-extraEnvVarsCM: ""
-## @param extraEnvVarsSecret Secret with extra environment variables
-##
-extraEnvVarsSecret: ""
-## @param extraVolumes Optionally specify extra list of additional volumes for the manager pod(s)
-##
-extraVolumes: []
-## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for the manager container(s)
-##
-extraVolumeMounts: []
-## @param initContainers Add additional init containers to the manager pod(s) (evaluated as a template)
-##
-initContainers: []
-## @param sidecars Add additional sidecar containers to the manager pod(s) (evaluated as a template)
-##
-sidecars: []
-## @param updateStrategy.type kubetron manager deployment strategy type
-## ref: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy
+  metrics: 8080
+
+## @param updateStrategy.type Deployment strategy type
+## @param updateStrategy.rollingUpdate Deployment rolling update configuration parameters
 ##
 updateStrategy:
   type: RollingUpdate
-## @param priorityClassName kubetron manager pods' priorityClassName
+  rollingUpdate: {}
+## @param revisionHistoryLimit Number of old ReplicaSets to retain
 ##
-priorityClassName: ""
-## @param runtimeClassName Name of the runtime class to be used by manager pod(s)
-##
-runtimeClassName: ""
-## @param schedulerName Name of the k8s scheduler (other than default)
-##
-schedulerName: ""
-## @param topologySpreadConstraints Topology Spread Constraints for pod assignment (evaluated as a template)
-##
-topologySpreadConstraints: []
-## @param automountServiceAccountToken Mount Service Account token in manager pod(s)
-##
-automountServiceAccountToken: true
-## @param hostAliases Manager pods host aliases
-##
-hostAliases: []
-## @param podLabels Extra labels for manager pods (evaluated as a template)
+revisionHistoryLimit: 10
+## @param podLabels Extra labels for manager pods
+## @param podAnnotations Annotations for manager pods
 ##
 podLabels: {}
-## @param podAnnotations Annotations for manager pods (evaluated as a template)
-##
 podAnnotations: {}
-## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+## @param automountServiceAccountToken Mount the ServiceAccount token in the pod. The manager needs it
 ##
-podAffinityPreset: ""
+automountServiceAccountToken: true
+## @param hostAliases Deployment pod host aliases
+##
+hostAliases: []
+## @param priorityClassName Priority class for the manager pods. No pod with a port can be created without them, so they should not be the first to be evicted
+##
+priorityClassName: ""
+## @param schedulerName Name of the Kubernetes scheduler to use
+##
+schedulerName: ""
+## @param topologySpreadConstraints Topology spread constraints for the manager pods
+##
+topologySpreadConstraints: []
+## @param podAffinityPreset Pod affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
 ## @param podAntiAffinityPreset Pod anti-affinity preset. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
 ##
+podAffinityPreset: ""
 podAntiAffinityPreset: soft
 ## Node affinity preset
 ## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
-## @param nodeAffinityPreset.key Node label key to match. Ignored if `affinity` is set.
-## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set.
+## @param nodeAffinityPreset.key Node label key to match. Ignored if `affinity` is set
+## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set
 ##
 nodeAffinityPreset:
   type: ""
   key: ""
   values: []
-## @param affinity Affinity for manager pod assignment (evaluated as a template). Overrides podAffinityPreset/podAntiAffinityPreset/nodeAffinityPreset.
+## @param affinity Affinity for pod assignment. Evaluated as a template
 ##
 affinity: {}
-## @param nodeSelector Node labels for manager pod assignment (evaluated as a template)
+## @param nodeSelector Node labels for pod assignment. Evaluated as a template
 ##
-nodeSelector:
-  kubernetes.io/os: linux
-## @param tolerations Tolerations for manager pod assignment
+nodeSelector: {}
+## @param tolerations Tolerations for pod assignment. Evaluated as a template
 ##
 tolerations: []
-## Manager pods' Security Context
-## @param podSecurityContext.enabled Enable manager pods' Security Context
+## @param runtimeClassName Name of the runtime class of the manager pods
+##
+runtimeClassName: ""
+## @param dnsPolicy DNS policy of the manager pods
+## @param dnsConfig DNS configuration of the manager pods
+##
+dnsPolicy: ""
+dnsConfig: {}
+## @param terminationGracePeriodSeconds Seconds the manager pod is given to stop
+##
+terminationGracePeriodSeconds: 30
+## Pod-level security context
+## @param podSecurityContext.enabled Enable pod security context
 ## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
 ## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
 ## @param podSecurityContext.supplementalGroups Set filesystem extra groups
-## @param podSecurityContext.fsGroup Manager pods' group ID
+## @param podSecurityContext.fsGroup Group ID for the pod's volumes
 ##
 podSecurityContext:
   enabled: true
   fsGroupChangePolicy: Always
   sysctls: []
   supplementalGroups: []
-  fsGroup: 1001
-## Manager container's Security Context
-## @param containerSecurityContext.enabled Enable manager container's Security Context
+  fsGroup: 65534
+## Container security context. The image runs as user 65534; nothing here needs to be relaxed.
+## @param containerSecurityContext.enabled Enable container security context
 ## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
-## @param containerSecurityContext.runAsUser Manager container's Security Context runAsUser
-## @param containerSecurityContext.runAsGroup Manager container's Security Context runAsGroup
-## @param containerSecurityContext.runAsNonRoot Set manager container's Security Context runAsNonRoot
-## @param containerSecurityContext.privileged Set manager container's Security Context privileged
-## @param containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
-## @param containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
-## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped
-## @param containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+## @param containerSecurityContext.runAsUser User ID for the container
+## @param containerSecurityContext.runAsGroup Group ID for the container
+## @param containerSecurityContext.runAsNonRoot Run container as non-root
+## @param containerSecurityContext.privileged Run container as privileged
+## @param containerSecurityContext.readOnlyRootFilesystem Mount the container root filesystem read-only
+## @param containerSecurityContext.allowPrivilegeEscalation Allow privilege escalation
+## @param containerSecurityContext.capabilities.drop Linux capabilities to drop
+## @param containerSecurityContext.seccompProfile.type Seccomp profile type
 ##
 containerSecurityContext:
   enabled: true
   seLinuxOptions: {}
-  runAsUser: 1001
-  runAsGroup: 1001
+  runAsUser: 65534
+  runAsGroup: 65534
   runAsNonRoot: true
   privileged: false
-  allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
   capabilities:
     drop: ["ALL"]
   seccompProfile:
-    type: "RuntimeDefault"
-## kubetron manager resource requests and limits
-## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). Ignored if `resources` is set (resources is recommended for production).
+    type: RuntimeDefault
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).
 ## @param resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
 ##
 resourcesPreset: "micro"
 resources: {}
-## Manager liveness probe (controller-runtime /healthz)
-## @param livenessProbe.enabled Enable livenessProbe on the manager container
+## Probes use controller-runtime's /healthz and /readyz.
+## @param livenessProbe.enabled Enable livenessProbe
 ## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
 ## @param livenessProbe.periodSeconds Period seconds for livenessProbe
 ## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
@@ -335,13 +359,12 @@ resources: {}
 ##
 livenessProbe:
   enabled: true
-  initialDelaySeconds: 15
+  initialDelaySeconds: 10
   periodSeconds: 20
   timeoutSeconds: 5
-  failureThreshold: 6
+  failureThreshold: 3
   successThreshold: 1
-## Manager readiness probe (controller-runtime /readyz)
-## @param readinessProbe.enabled Enable readinessProbe on the manager container
+## @param readinessProbe.enabled Enable readinessProbe
 ## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
 ## @param readinessProbe.periodSeconds Period seconds for readinessProbe
 ## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
@@ -353,9 +376,11 @@ readinessProbe:
   initialDelaySeconds: 5
   periodSeconds: 10
   timeoutSeconds: 5
-  failureThreshold: 6
+  failureThreshold: 3
   successThreshold: 1
-## @param startupProbe.enabled Enable startupProbe on the manager container
+## The probe endpoint opens only when Keystone and Neutron have answered. The manager retries them for some minutes and
+## then exits: 90 x 5 seconds leave it that time, and are still below the progress deadline of the Deployment.
+## @param startupProbe.enabled Enable startupProbe
 ## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
 ## @param startupProbe.periodSeconds Period seconds for startupProbe
 ## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
@@ -363,397 +388,237 @@ readinessProbe:
 ## @param startupProbe.successThreshold Success threshold for startupProbe
 ##
 startupProbe:
-  enabled: false
-  initialDelaySeconds: 10
-  periodSeconds: 10
+  enabled: true
+  initialDelaySeconds: 0
+  periodSeconds: 5
   timeoutSeconds: 5
-  failureThreshold: 30
+  failureThreshold: 90
   successThreshold: 1
 ## @param customLivenessProbe Custom livenessProbe that overrides the default one
-##
-customLivenessProbe: {}
 ## @param customReadinessProbe Custom readinessProbe that overrides the default one
-##
-customReadinessProbe: {}
 ## @param customStartupProbe Custom startupProbe that overrides the default one
 ##
+customLivenessProbe: {}
+customReadinessProbe: {}
 customStartupProbe: {}
-## @param lifecycleHooks LifecycleHooks for the manager container to automate configuration before or after startup
+## @param lifecycleHooks Lifecycle hooks for the manager container
 ##
 lifecycleHooks: {}
-## kubetron manager Pod Disruption Budget
-## ref: https://kubernetes.io/docs/concepts/workloads/pods/disruptions/
+## @param extraVolumes Extra volumes for the manager pod
+## @param extraVolumeMounts Extra volume mounts for the manager container
+##
+extraVolumes: []
+extraVolumeMounts: []
+## @param sidecars Extra sidecar containers for the manager pod
+## @param initContainers Extra init containers for the manager pod
+##
+sidecars: []
+initContainers: []
+## Pod Disruption Budget
+## @param pdb.create Create a PodDisruptionBudget
+## @param pdb.minAvailable Minimum number/percentage of pods that must remain available
+## @param pdb.maxUnavailable Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both this and `pdb.minAvailable` are empty
 ##
 pdb:
-  ## @param pdb.create Enable/disable a Pod Disruption Budget creation for the manager
-  ##
   create: true
-  ## @param pdb.minAvailable Minimum number/percentage of manager pods that should remain scheduled
-  ##
-  minAvailable: 1
-  ## @param pdb.maxUnavailable Maximum number/percentage of manager pods that may be made unavailable. Defaults to `1` if both `pdb.minAvailable` and `pdb.maxUnavailable` are empty.
-  ##
+  minAvailable: ""
   maxUnavailable: ""
-## kubetron manager autoscaling (HPA). Note: leader election means only one replica is
-## ever active, so scaling mainly increases standby capacity / webhook throughput.
+## Autoscaling. Only the leader reconciles: more replicas help the webhooks only
+## @param autoscaling.enabled Enable a HorizontalPodAutoscaler
+## @param autoscaling.minReplicas Minimum number of replicas
+## @param autoscaling.maxReplicas Maximum number of replicas
+## @param autoscaling.targetCPU Target CPU utilization percentage
+## @param autoscaling.targetMemory Target memory utilization percentage
 ##
 autoscaling:
-  ## @param autoscaling.enabled Enable Horizontal POD autoscaling for the manager
-  ##
   enabled: false
-  ## @param autoscaling.minReplicas Minimum number of manager replicas
-  ##
   minReplicas: 2
-  ## @param autoscaling.maxReplicas Maximum number of manager replicas
-  ##
   maxReplicas: 5
-  ## @param autoscaling.targetCPU Target CPU utilization percentage
-  ##
   targetCPU: 80
-  ## @param autoscaling.targetMemory Target Memory utilization percentage
-  ##
   targetMemory: ""
-## @section Manager service and webhook parameters
+
+## @section Webhook parameters
+## All of them are created by the release with `sharedResources.create=true`.
+##
+webhook:
+  ## @param webhook.timeoutSeconds Admission timeout the API server allows each webhook
+  ##
+  timeoutSeconds: 10
+  ## How the serving certificate is issued. Exactly one of these is used, in this order:
+  ## certificate.existingSecret, certificate.certManager.enabled, certificate.autoGenerated.
+  ##
+  certificate:
+    ## @param webhook.certificate.existingSecret Name of an existing TLS Secret with `tls.crt` and `tls.key`. The API server is told to trust its `ca.crt`, unless `webhook.certificate.caBundle` is set
+    ## @param webhook.certificate.caBundle CA, in PEM format, that issued the certificate of the existing Secret. Needed when the Secret has no `ca.crt`, or when the tool that renders the chart cannot read it from the cluster
+    ##
+    existingSecret: ""
+    caBundle: ""
+    ## cert-manager issues and rotates the certificate, and injects the CA into the webhook
+    ## configurations. This is the right choice on any cluster that has cert-manager.
+    ##
+    certManager:
+      ## @param webhook.certificate.certManager.enabled Issue the certificate with cert-manager
+      ##
+      enabled: false
+      ## @param webhook.certificate.certManager.issuerRef Reference to an existing Issuer or ClusterIssuer. Empty means that the chart creates a CA for this release
+      ## e.g:
+      ## issuerRef:
+      ##   name: my-issuer
+      ##   kind: ClusterIssuer
+      ##   group: cert-manager.io
+      ##
+      issuerRef: {}
+      ## @param webhook.certificate.certManager.duration Validity of the issued certificate
+      ## @param webhook.certificate.certManager.renewBefore How long before expiry cert-manager renews it
+      ##
+      duration: 2160h
+      renewBefore: 360h
+    ## Helm generates a CA and a certificate at install time and keeps them across upgrades.
+    ## Nothing rotates them, which is why the validity is long: a webhook whose certificate
+    ## expired refuses every pod that asks for kubetron.
+    ##
+    autoGenerated:
+      ## @param webhook.certificate.autoGenerated.validityDays Validity, in days, of the generated CA and certificate
+      ##
+      validityDays: 3650
+  ## @param webhook.failurePolicy What the API server does when the webhook cannot be reached. `Fail` refuses the pods that ask for kubetron; `Ignore` admits them without their network
+  ##
+  failurePolicy: Fail
+  ## @param webhook.pods.enabled Serve pods with the label `<keyPrefix>enabled: "true"`
+  ##
+  pods:
+    enabled: true
+  ## @param webhook.claims.enabled Label every new claim with the shard of its namespace. Needed for more than one shard
+  ##
+  claims:
+    enabled: true
+  ## @param webhook.vms.enabled Serve the virtual machines of KubeVirt with the label `<keyPrefix>vm-enabled: "true"`
+  ##
+  vms:
+    enabled: true
+
+## @section Service parameters
 ##
 
-## kubetron manager Service (fronts the admission webhook and the metrics endpoint)
+## Service in front of the webhooks and the metrics of all the releases that share the control plane
 ##
 service:
-  ## @param service.type kubetron manager service type
+  ## @param service.type Service type
   ##
   type: ClusterIP
-  ## @param service.ports.webhook kubetron manager webhook service port
-  ## @param service.ports.metrics kubetron manager metrics service port
+  ## @param service.ports.webhook Service port of the webhooks
+  ## @param service.ports.metrics Service port of the metrics
   ##
   ports:
     webhook: 443
     metrics: 8080
-  ## @param service.clusterIP kubetron manager service Cluster IP
+  ## @param service.clusterIP Service cluster IP
   ##
   clusterIP: ""
-  ## @param service.annotations Additional custom annotations for kubetron manager service
+  ## @param service.annotations Annotations for the Service
   ##
   annotations: {}
-  ## @param service.extraPorts Extra ports to expose in the kubetron manager service (normally used with the `sidecars` value)
+  ## @param service.extraPorts Extra ports to expose in the Service (normally used with the `sidecars` value)
   ##
   extraPorts: []
-## Admission webhook configuration
-##
-webhook:
-  ## @param webhook.failurePolicy How unrecognized errors and timeouts are handled. `Fail` is safe because only labeled objects reach the webhook. Allowed values: Ignore, Fail.
-  ##
-  failurePolicy: Fail
-  ## @param webhook.timeoutSeconds Webhook admission timeout (seconds)
-  ##
-  timeoutSeconds: 10
-  ## @param webhook.pods.enabled Register the Pod mutating webhook (injects Multus attachments into labeled Pods)
-  ##
-  pods:
-    enabled: true
-  ## @param webhook.claims.enabled Register the NetworkPortClaim mutating webhook (stamps the per-namespace shard label on every claim)
-  ##
-  claims:
-    enabled: true
-  ## KubeVirt VirtualMachineInstance webhook. Only relevant when KubeVirt is installed;
-  ## harmless otherwise (no VMIs exist to admit).
-  ##
-  vm:
-    ## @param webhook.vm.enabled Register the VirtualMachineInstance mutating webhook (KubeVirt VM support)
-    ##
-    enabled: true
-  ## TLS for the webhook (and, if enabled, the aggregated apiserver) serving certificate.
-  ## kubetron's design assumes cert-manager is present (it is a hard prerequisite for the
-  ## tenant ClusterIssuer), so cert-manager is the default. Disable it to have the chart
-  ## generate a self-signed CA + certificate with Helm instead (no external dependency).
-  ##
-  certManager:
-    ## @param webhook.certManager.enabled Use cert-manager to issue and rotate the serving certificate(s). When false, the chart generates a self-signed certificate with Helm.
-    ##
-    enabled: true
-    ## @param webhook.certManager.issuerRef.kind cert-manager issuer kind (Issuer or ClusterIssuer)
-    ## @param webhook.certManager.issuerRef.name cert-manager issuer name
-    ##
-    issuerRef:
-      kind: ClusterIssuer
-      name: cluster-internal-ca-issuer
-    ## @param webhook.certManager.duration Requested certificate validity duration (e.g. 8760h)
-    ##
-    duration: ""
-    ## @param webhook.certManager.renewBefore How long before expiry cert-manager should renew (e.g. 720h)
-    ##
-    renewBefore: ""
-## @section Manager RBAC and ServiceAccount parameters
+
+## @section RBAC and ServiceAccount parameters
 ##
 
-## RBAC configuration
+## @param rbac.create Create the ClusterRole, Role and bindings the manager needs
 ##
 rbac:
-  ## @param rbac.create Create the ClusterRole/ClusterRoleBinding and leader-election Role/RoleBinding for the manager
-  ##
   create: true
 ## ServiceAccount configuration
+## @param serviceAccount.create Specifies whether a ServiceAccount should be created
+## @param serviceAccount.name The name of the ServiceAccount to use. If not set and create is true, a name is generated using the common.names.fullname template
+## @param serviceAccount.annotations Additional Service Account annotations (evaluated as a template)
+## @param serviceAccount.automountServiceAccountToken Automount service account token on the ServiceAccount
 ##
 serviceAccount:
-  ## @param serviceAccount.create Enable creation of a ServiceAccount for the manager pods
-  ##
   create: true
-  ## @param serviceAccount.name The name of the ServiceAccount to use. If not set and create is true, a name is generated using the common.names.fullname template.
-  ##
   name: ""
-  ## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
-  ##
-  automountServiceAccountToken: true
-  ## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
-  ##
   annotations: {}
-## @section Network Policy parameters
-##
+  automountServiceAccountToken: true
 
-## Network Policies for the manager
-## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
-##
-networkPolicy:
-  ## @param networkPolicy.enabled Specifies whether a NetworkPolicy should be created for the manager
-  ##
-  enabled: true
-  ## @param networkPolicy.allowExternal Don't require server label for connections (ingress to the webhook port). The kube-apiserver source is hard to label, so this defaults to true.
-  ##
-  allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow the manager pods to access any range of ports and destinations (Neutron/Octavia/Keystone endpoints are cluster-external).
-  ##
-  allowExternalEgress: true
-  ## @param networkPolicy.kubeAPIServerPorts [array] List of possible endpoints to kube-apiserver (limit to your cluster settings to increase security)
-  ##
-  kubeAPIServerPorts: [443, 6443, 8443]
-  ## @param networkPolicy.extraIngress [array] Add extra ingress rules to the NetworkPolicy
-  ##
-  extraIngress: []
-  ## @param networkPolicy.extraEgress [array] Add extra egress rules to the NetworkPolicy
-  ##
-  extraEgress: []
-  ## @param networkPolicy.ingressNSMatchLabels [object] Labels to match to allow traffic from other namespaces
-  ## @param networkPolicy.ingressNSPodMatchLabels [object] Pod labels to match to allow traffic from other namespaces
-  ##
-  ingressNSMatchLabels: {}
-  ingressNSPodMatchLabels: {}
 ## @section Metrics parameters
 ##
-
 metrics:
-  ## @param metrics.enabled Expose the manager Prometheus metrics
+  ## @param metrics.enabled Serve Prometheus metrics: those of controller-runtime plus `kubetron_*`
   ##
   enabled: true
   ## Prometheus Operator ServiceMonitor configuration
   ##
   serviceMonitor:
-    ## @param metrics.serviceMonitor.enabled Create a ServiceMonitor resource for scraping metrics using Prometheus Operator
+    ## @param metrics.serviceMonitor.enabled Create a ServiceMonitor for the managers of all the releases that share the control plane (requires the Prometheus Operator CRDs)
+    ## @param metrics.serviceMonitor.namespace Namespace for the ServiceMonitor. Defaults to the release namespace
+    ## @param metrics.serviceMonitor.interval Scrape interval
+    ## @param metrics.serviceMonitor.scrapeTimeout Scrape timeout
+    ## @param metrics.serviceMonitor.labels Additional labels, e.g. for the Prometheus instance's serviceMonitorSelector
+    ## @param metrics.serviceMonitor.annotations Additional annotations for the ServiceMonitor
+    ## @param metrics.serviceMonitor.selector Additional labels to select the Service with
+    ## @param metrics.serviceMonitor.relabelings RelabelConfigs to apply to samples before scraping
+    ## @param metrics.serviceMonitor.metricRelabelings MetricRelabelConfigs to apply to samples before ingestion
+    ## @param metrics.serviceMonitor.honorLabels Honor metrics labels
+    ## @param metrics.serviceMonitor.jobLabel The name of the label on the target service to use as the job name in Prometheus
     ##
     enabled: false
-    ## @param metrics.serviceMonitor.namespace Namespace in which the ServiceMonitor is created (defaults to the release namespace)
-    ##
     namespace: ""
-    ## @param metrics.serviceMonitor.labels Additional labels for the ServiceMonitor
-    ##
-    labels: {}
-    ## @param metrics.serviceMonitor.annotations Additional annotations for the ServiceMonitor
-    ##
-    annotations: {}
-    ## @param metrics.serviceMonitor.interval Scrape interval. If not set, the Prometheus default is used.
-    ##
     interval: ""
-    ## @param metrics.serviceMonitor.scrapeTimeout Scrape timeout. If not set, the Prometheus default is used.
-    ##
     scrapeTimeout: ""
-    ## @param metrics.serviceMonitor.honorLabels honorLabels chooses the metric's labels on collisions with target labels
-    ##
-    honorLabels: false
-    ## @param metrics.serviceMonitor.relabelings RelabelConfigs to apply to samples before scraping
-    ##
-    relabelings: []
-    ## @param metrics.serviceMonitor.metricRelabelings MetricRelabelConfigs to apply to samples before ingestion
-    ##
-    metricRelabelings: []
-    ## @param metrics.serviceMonitor.selector Prometheus instance selector labels
-    ##
+    labels: {}
+    annotations: {}
     selector: {}
+    relabelings: []
+    metricRelabelings: []
+    honorLabels: false
+    jobLabel: ""
+
+## @section Network policy parameters
+##
+
+## Network Policy configuration
+## ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+##
+networkPolicy:
+  ## @param networkPolicy.enabled Enable creation of NetworkPolicy resources
+  ##
+  enabled: true
+  ## @param networkPolicy.allowExternal Allow any source to read the metrics
+  ## When set to false, only pods with the label `<fullname>-client: "true"` can read them. The webhook port is always open:
+  ## the API server calls it from an address that a policy cannot select.
+  ##
+  allowExternal: true
+  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
+  ##
+  allowExternalEgress: true
+  ## @param networkPolicy.kubeAPIServerPorts [array] Ports of the API server, allowed when `networkPolicy.allowExternalEgress=false`
+  ##
+  kubeAPIServerPorts: [443, 6443, 8443]
+  ## @param networkPolicy.openstackPorts [array] Ports of Keystone and Neutron, allowed when `networkPolicy.allowExternalEgress=false`
+  ##
+  openstackPorts: [80, 443, 5000, 9696]
+  ## @param networkPolicy.extraIngress Add extra ingress rules to the NetworkPolicy
+  ##
+  extraIngress: []
+  ## @param networkPolicy.extraEgress Add extra egress rules to the NetworkPolicy
+  ##
+  extraEgress: []
+  ## @param networkPolicy.ingressNSMatchLabels Labels to match to allow the metrics to be read from other namespaces
+  ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow the metrics to be read from other namespaces
+  ##
+  ingressNSMatchLabels: {}
+  ingressNSPodMatchLabels: {}
+
 ## @section CRD parameters
 ##
 
-## Both switches below cover BOTH CustomResourceDefinitions — NetworkPortClaim and
-## NetworkPortPool (warm pools) — they are rendered under the same condition.
-## WARNING: the aggregated apiserver only serves NetworkPortClaim; it has no storage for
-## NetworkPortPool (DESIGN-warm-pool §9 P3 "与 aggregated apiserver 集成" is not done).
-## `apiserver.enabled=true` therefore requires `crds.install=false`, which also removes the
-## NetworkPortPool API with nothing replacing it, while the manager still registers the pool
-## controller and its RBAC. Do not combine the aggregated apiserver with warm pools.
+## CustomResourceDefinitions of NetworkPortClaim and NetworkPortPool
 ##
 crds:
-  ## @param crds.install Install the NetworkPortClaim and NetworkPortPool CustomResourceDefinitions. Must be disabled when running the aggregated apiserver (`apiserver.enabled=true`), which serves NetworkPortClaim only — warm pools lose their API.
+  ## @param crds.install Install the CRDs with the release, and update them on upgrades
   ##
   install: true
-  ## @param crds.keep Keep both CRDs on `helm uninstall` (adds the helm.sh/resource-policy: keep annotation) to protect existing NetworkPortClaims and NetworkPortPools
+  ## @param crds.keep Keep the CRDs when the release is uninstalled. Deleting them deletes all the claims and pools in the cluster
   ##
   keep: true
-## @section Aggregated apiserver parameters (advanced, opt-in)
-##
-
-## The aggregated apiserver serves NetworkPortClaims from kubetron's OWN etcd instead of
-## a CRD in the main cluster's etcd — an opt-in for very large deployments where claim
-## storage and watch fan-out should leave the core apiserver (see DESIGN §10.5). It serves
-## NetworkPortClaim ONLY — NetworkPortPool is not registered, so enabling it is incompatible
-## with warm pools (see the CRD section above). Switching a live cluster from the CRD to the
-## apiserver is a deliberate data migration; do not flip `crds.install`/`apiserver.enabled`
-## on an in-use cluster without following that procedure.
-##
-apiserver:
-  ## @param apiserver.enabled Deploy the aggregated apiserver (and its etcd) instead of relying on the CRD
-  ##
-  enabled: false
-  ## @param apiserver.replicaCount Number of aggregated apiserver replicas
-  ##
-  replicaCount: 2
-  ## @param apiserver.groupPriorityMinimum APIService group priority minimum
-  ## @param apiserver.versionPriority APIService version priority
-  ##
-  groupPriorityMinimum: 1000
-  versionPriority: 15
-  ## @param apiserver.containerPort Aggregated apiserver HTTPS container port
-  ##
-  containerPort: 8443
-  ## @param apiserver.extraArgs Additional raw args appended to the apiserver container
-  ##
-  extraArgs: []
-  ## @param apiserver.command Override default apiserver container command
-  ##
-  command: []
-  ## @param apiserver.args Override default apiserver container args
-  ##
-  args: []
-  ## @param apiserver.resourcesPreset Set apiserver container resources according to one common preset. Ignored if `apiserver.resources` is set.
-  ## @param apiserver.resources Set apiserver container requests and limits
-  ##
-  resourcesPreset: "small"
-  resources: {}
-  ## Aggregated apiserver probes (kube-apiserver /livez and /readyz)
-  ## @param apiserver.livenessProbe.enabled Enable livenessProbe on the apiserver container
-  ## @param apiserver.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
-  ## @param apiserver.livenessProbe.periodSeconds Period seconds for livenessProbe
-  ## @param apiserver.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
-  ## @param apiserver.livenessProbe.failureThreshold Failure threshold for livenessProbe
-  ## @param apiserver.livenessProbe.successThreshold Success threshold for livenessProbe
-  ##
-  livenessProbe:
-    enabled: true
-    initialDelaySeconds: 15
-    periodSeconds: 20
-    timeoutSeconds: 5
-    failureThreshold: 6
-    successThreshold: 1
-  ## @param apiserver.readinessProbe.enabled Enable readinessProbe on the apiserver container
-  ## @param apiserver.readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
-  ## @param apiserver.readinessProbe.periodSeconds Period seconds for readinessProbe
-  ## @param apiserver.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
-  ## @param apiserver.readinessProbe.failureThreshold Failure threshold for readinessProbe
-  ## @param apiserver.readinessProbe.successThreshold Success threshold for readinessProbe
-  ##
-  readinessProbe:
-    enabled: true
-    initialDelaySeconds: 5
-    periodSeconds: 10
-    timeoutSeconds: 5
-    failureThreshold: 6
-    successThreshold: 1
-  ## @param apiserver.podAntiAffinityPreset Pod anti-affinity preset for the apiserver. Ignored if `apiserver.affinity` is set.
-  ##
-  podAntiAffinityPreset: soft
-  ## @param apiserver.nodeSelector Node labels for apiserver pod assignment
-  ##
-  nodeSelector:
-    kubernetes.io/os: linux
-  ## @param apiserver.tolerations Tolerations for apiserver pod assignment
-  ##
-  tolerations: []
-  ## @param apiserver.affinity Affinity for apiserver pod assignment (overrides the preset)
-  ##
-  affinity: {}
-  ## @param apiserver.podAnnotations Annotations for apiserver pods
-  ##
-  podAnnotations: {}
-  ## @param apiserver.extraEnvVars Extra environment variables for the apiserver container
-  ##
-  extraEnvVars: []
-  ## Aggregated apiserver Pod Disruption Budget
-  ##
-  pdb:
-    ## @param apiserver.pdb.create Enable a Pod Disruption Budget for the apiserver
-    ##
-    create: true
-    ## @param apiserver.pdb.minAvailable Minimum number/percentage of apiserver pods that should remain scheduled
-    ##
-    minAvailable: 1
-    ## @param apiserver.pdb.maxUnavailable Maximum number/percentage of apiserver pods that may be made unavailable
-    ##
-    maxUnavailable: ""
-  ## Aggregated apiserver ServiceAccount
-  ##
-  serviceAccount:
-    ## @param apiserver.serviceAccount.create Create a dedicated ServiceAccount for the apiserver
-    ##
-    create: true
-    ## @param apiserver.serviceAccount.name Name of the apiserver ServiceAccount (generated if empty)
-    ##
-    name: ""
-    ## @param apiserver.serviceAccount.automountServiceAccountToken Automount the apiserver ServiceAccount token
-    ##
-    automountServiceAccountToken: true
-  ## Bundled etcd backing store for the aggregated apiserver. This etcd is owned by
-  ## kubetron and isolated to the release namespace. For a single-node control plane keep
-  ## replicaCount at 1; set 3 (or 5) for a highly available quorum.
-  ##
-  etcd:
-    ## @param apiserver.etcd.replicaCount Number of etcd replicas (use an odd number: 1, 3 or 5)
-    ##
-    replicaCount: 1
-    ## @param apiserver.etcd.image.registry [default: REGISTRY_NAME] etcd image registry
-    ## @param apiserver.etcd.image.repository [default: REPOSITORY_NAME/etcd] etcd image repository
-    ## @param apiserver.etcd.image.tag etcd image tag
-    ## @param apiserver.etcd.image.digest etcd image digest in the way sha256:aa.... Overrides the tag if set.
-    ## @param apiserver.etcd.image.pullPolicy etcd image pull policy
-    ##
-    image:
-      registry: quay.io
-      repository: coreos/etcd
-      tag: v3.5.36
-      digest: ""
-      pullPolicy: IfNotPresent
-    ## @param apiserver.etcd.resourcesPreset Set etcd container resources according to one common preset. Ignored if `apiserver.etcd.resources` is set.
-    ## @param apiserver.etcd.resources Set etcd container requests and limits
-    ##
-    resourcesPreset: "small"
-    resources: {}
-    ## etcd persistence
-    ##
-    persistence:
-      ## @param apiserver.etcd.persistence.enabled Enable persistence for etcd using a PersistentVolumeClaim. Disable to use an emptyDir (NOT recommended: claims are lost on pod restart).
-      ##
-      enabled: true
-      ## @param apiserver.etcd.persistence.storageClass Storage class for the etcd PVC. Set to "-" to disable dynamic provisioning.
-      ##
-      storageClass: ""
-      ## @param apiserver.etcd.persistence.size Size of the etcd PVC
-      ##
-      size: 8Gi
-      ## @param apiserver.etcd.persistence.accessModes Access modes for the etcd PVC
-      ##
-      accessModes:
-        - ReadWriteOnce
-      ## @param apiserver.etcd.persistence.annotations Annotations for the etcd PVC
-      ##
-      annotations: {}
-    ## @param apiserver.etcd.nodeSelector Node labels for etcd pod assignment
-    ##
-    nodeSelector:
-      kubernetes.io/os: linux
-    ## @param apiserver.etcd.tolerations Tolerations for etcd pod assignment
-    ##
-    tolerations: []

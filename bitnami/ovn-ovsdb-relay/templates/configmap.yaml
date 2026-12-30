@@ -45,6 +45,12 @@ data:
       {{- end }}
       --config-file="$RUN_DIR/relay.json" \
       "$@"
+  stop.sh: |
+    #!/bin/sh
+    # Keep serving until the Service no longer sends new clients here. Then stop
+    # through the control socket: as PID 1, ovsdb-server crashes on SIGTERM.
+    sleep {{ int .Values.preStopSleepSeconds }}
+    exec ovs-appctl --timeout=10 -t {{ include "ovn-ovsdb-relay.runDir" . }}/relay.ctl exit
   probe.sh: |
     #!/bin/sh
     # probe.sh ready TIMEOUT

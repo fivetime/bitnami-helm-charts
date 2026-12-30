@@ -7222,6 +7222,45 @@ entries:
       licenses: Apache-2.0
       tanzuCategory: clusterUtility
     apiVersion: v2
+    appVersion: 24.03.8
+    created: "2026-12-30T17:22:54.186313648Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: OVN Chassis connects Kubernetes nodes to an existing OVN control
+      plane. It runs ovn-controller and, optionally, Open vSwitch on every node.
+    digest: 98c3f02305753ed74a21e42d422e107d5dfd0e3d892446e00d761acb7b33a421
+    home: https://www.ovn.org
+    icon: https://www.ovn.org/images/ovn-logo.png
+    keywords:
+    - ovn
+    - openvswitch
+    - ovs
+    - chassis
+    - openstack
+    - neutron
+    - networking
+    - sdn
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ovn-chassis
+    sources:
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ovn-chassis
+    - https://github.com/ovn-org/ovn
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ovn-chassis-2.0.0/ovn-chassis-2.0.0.tgz
+    version: 2.0.0
+  - annotations:
+      images: |
+        - name: ovn
+          image: quay.io/airshipit/ovn:ubuntu_noble
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
     appVersion: 24.03.6
     created: "2026-12-25T01:24:37.577880638Z"
     dependencies:
@@ -10641,4 +10680,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-30T16:31:07.553488551Z"
+generated: "2026-12-30T17:22:54.186484784Z"

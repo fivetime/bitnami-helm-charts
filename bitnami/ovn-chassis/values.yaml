@@ -4,8 +4,7 @@
 ## @section Global parameters
 ## Global Docker image parameters
 ## Please, note that this will override the image parameters, including dependencies, configured to use the global value
-## Current available global Docker image parameters: imageRegistry, imagePullSecrets and storageClass
-##
+## Current available global Docker image parameters: imageRegistry and imagePullSecrets
 
 ## @param global.imageRegistry Global Docker image registry
 ## @param global.imagePullSecrets Global Docker registry secret names as an array
@@ -17,6 +16,12 @@ global:
   ##   - myRegistryKeySecretName
   ##
   imagePullSecrets: []
+  ## Security parameters
+  ##
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    ##
+    allowInsecureImages: false
   ## Compatibility adaptations for Kubernetes platforms
   ##
   compatibility:
@@ -26,12 +31,9 @@ global:
       ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
       ##
       adaptSecurityContext: auto
-## @section Common parameters
-##
 
-## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
-##
-kubeVersion: ""
+## @section Common parameters
+
 ## @param nameOverride String to partially override ovn-chassis.fullname template (will maintain the release name)
 ##
 nameOverride: ""
@@ -41,364 +43,253 @@ fullnameOverride: ""
 ## @param namespaceOverride String to fully override common.names.namespace
 ##
 namespaceOverride: ""
-## @param commonAnnotations Common annotations to add to all resources (evaluated as a template)
+## @param kubeVersion Force target Kubernetes version (using Helm capabilities if not set)
 ##
-commonAnnotations: {}
-## @param commonLabels Common labels to add to all resources (evaluated as a template)
-##
-commonLabels: {}
-## @param extraDeploy Array of extra objects to deploy with the release (evaluated as a template)
+kubeVersion: ""
+## @param extraDeploy Extra objects to deploy (value evaluated as a template)
 ##
 extraDeploy: []
-
-## @section OVN control plane connection
-## This is the ONLY section you must fill in. Everything below it has a working default.
+## @param commonLabels Add labels to all the deployed resources
 ##
-ovn:
-  ## Image for ovn-controller, when OVN and Open vSwitch ship as separate images.
-  ##
-  ## @param ovn.image.registry ovn-controller image registry
-  ## @param ovn.image.repository ovn-controller image repository. Empty => use the top-level `image`
-  ## @param ovn.image.tag ovn-controller image tag
-  ## @param ovn.image.digest ovn-controller image digest, takes precedence over tag
-  ##
-  image:
-    registry: ""
-    repository: ""
-    tag: ""
-    digest: ""
-  ## Southbound database. THE required value.
-  ##
-  ## ovn-controller speaks to the Southbound DB and nothing else - it never opens the
-  ## Northbound. So this one address is the whole integration.
-  ##
-  ## Accepts anything ovsdb takes as a `--remote`, which is what makes relays and HA
-  ## a values-only change rather than a chart change:
-  ##   tcp:10.0.0.1:6642                       single DB (DevStack, all-in-one)
-  ##   tcp:10.0.0.1:6642,tcp:10.0.0.2:6642     RAFT cluster, client-side failover
-  ##   tcp:relay.ovn.svc:6642                  ovsdb-relay fan-out (recommended at scale:
-  ##                                           relays absorb the read load that thousands of
-  ##                                           chassis put on the SB leader)
-  ##   ssl:10.0.0.1:6642                       TLS - also set ovn.tls.*
-  ##
-  ## @param ovn.southbound.address OVN Southbound DB remote(s). REQUIRED - the chart refuses to render without it
-  ##
-  southbound:
-    address: ""
-  ## Northbound database. OPTIONAL, and deliberately not required.
-  ##
-  ## Nothing this chart runs needs the NB. It is wired in only so that `ovn-nbctl` works
-  ## when you exec into the pod to debug, and so the address is recorded in one obvious
-  ## place. Leaving it empty costs you nothing but that convenience.
-  ##
-  ## @param ovn.northbound.address OVN Northbound DB remote(s). Optional; only used by CLI tools inside the pod
-  ##
-  northbound:
-    address: ""
-  ## One certificate for all nodes, or one per node.
-  ##
-  ## A Southbound listener with `role=ovn-controller` compares the certificate's common
-  ## name with the chassis name, so a certificate shared by several nodes lets at most one
-  ## of them register. Give every node its own then: the common name must equal the
-  ## chassis name, which is the node name unless ovn.systemID is set.
-  ##
-  ## The per-node certificates all sit in one Secret that is mounted on every selected
-  ## node, because a DaemonSet cannot mount a different Secret on each. A compromised node
-  ## can therefore pose as any other node of this release.
-  ##
-  ## @param ovn.tls.enabled Use SSL/TLS for the Southbound connection. Requires `ssl:` addresses and one of the two certificate sources below
-  ## @param ovn.tls.existingSecret Secret holding the client certificate. Keys: tls.crt, tls.key, ca.crt
-  ## @param ovn.tls.nodeCertificates [object] Client certificate per node name, PEM. The chart keeps them in a Secret of its own. Mutually exclusive with existingSecret
-  ## @param ovn.tls.caCertificate CA that signed the Southbound server's certificate, PEM. Required with nodeCertificates
-  ## E.g.
-  ## nodeCertificates:
-  ##   worker1:
-  ##     cert: |
-  ##       -----BEGIN CERTIFICATE-----
-  ##     key: |
-  ##       -----BEGIN PRIVATE KEY-----
-  ##
-  tls:
-    enabled: false
-    existingSecret: ""
-    nodeCertificates: {}
-    caCertificate: ""
-
-  ## @section Chassis identity and tunnelling
-  ##
-
-  ## Chassis name as it appears in `ovn-sbctl show` and in Neutron's agent list.
-  ##
-  ## Empty means "use the Kubernetes node name", which is almost always what you want:
-  ## it is stable across reboots and pod restarts with no state to persist, and the
-  ## chassis is instantly recognisable instead of being a bare UUID.
-  ##
-  ## Hard constraint when several clusters share one OVN: node names must be unique
-  ## across ALL of them. Two chassis with the same system-id are one chassis as far as
-  ## the Southbound is concerned, and they will fight over port bindings.
-  ##
-  ## @param ovn.systemID Chassis system-id. Empty => the Kubernetes node name
-  ##
-  systemID: ""
-  ## The chassis hostname, which Neutron matches against a port's `binding:host_id`.
-  ##
-  ## It is the node name plus this suffix. Set it when the other chassis of this OVN
-  ## register with their FQDN while Kubernetes knows its nodes by their short names.
-  ##
-  ## @param ovn.hostnameSuffix Appended to the node name to form the chassis hostname, e.g. `.example.com`
-  ##
-  hostnameSuffix: ""
-  ## @param ovn.encapType Tunnel encapsulation. `geneve` (Neutron's default) or `vxlan`
-  ##
-  encapType: geneve
-  ## Tunnel endpoint address, resolved in this order:
-  ##   1. ovn.encapAddress if set
-  ##   2. the first IPv4 on ovn.encapInterface if set
-  ##   3. the node IP (Downward API status.hostIP)
-  ##
-  ## (3) is the default because it needs no guessing and no host inspection. Set (2) when
-  ## tunnels must leave by a dedicated NIC rather than the node's primary address - a
-  ## separate underlay for east-west traffic is the usual reason.
-  ##
-  ## @param ovn.encapInterface Interface whose first IPv4 becomes the tunnel endpoint. Empty => use the node IP
-  ## @param ovn.encapAddress Tunnel endpoint address, set literally. Wins over encapInterface
-  ##
-  encapInterface: ""
-  encapAddress: ""
-  ## @param ovn.bridge Integration bridge. ovn-controller creates it; every pod/VM port lands here
-  ##
-  bridge: br-int
-  ## @param ovn.monitorAll Have ovn-controller monitor the whole SB instead of only rows it needs. Costs memory on every chassis; occasionally worth it for debugging
-  ##
-  monitorAll: false
-  ## @param ovn.availabilityZones Value for the `availability-zones=` CMS option (e.g. `nova`). Empty => not advertised
-  ##
-  availabilityZones: ""
-  ## @param ovn.extraCMSOptions Extra `ovn-cms-options` entries, comma-separated, appended to whatever the gateway and AZ settings produce
-  ##
-  extraCMSOptions: ""
-  ## @param ovn.extraExternalIDs Extra `Open_vSwitch.external_ids` to set, as a map. Empty values delete the key rather than writing `key=`
-  ## E.g.
-  ## extraExternalIDs:
-  ##   ovn-openflow-probe-interval: "60"
-  ##
-  extraExternalIDs: {}
-  ## @param ovn.logLevel ovn-controller console log level: emer, err, warn, info, dbg
-  ##
-  logLevel: info
-
-  ## @section Distributed chassis gateway
-  ##
-
-  ## Advertises `enable-chassis-as-gw`, which makes Neutron eligible to schedule tenant
-  ## routers' external gateway ports onto these nodes.
-  ##
-  ## Off by default, and that default is load-bearing rather than merely conservative.
-  ## A chassis that claims to be a gateway but has no working provider bridge becomes a
-  ## black hole: Neutron schedules the gateway there, north-south traffic follows, and
-  ## nothing comes back. The failure is silent - the port binds, the router looks healthy.
-  ## So enabling this is an assertion that ovn.provider below actually reaches the
-  ## provider network on every node this release targets.
-  ##
-  ## For a mixed cluster (only some nodes are gateways), install the chart twice with
-  ## different nodeSelectors rather than trying to express it in one release.
-  ##
-  ## @param ovn.gateway.enabled Advertise this chassis as eligible to host distributed gateway ports
-  ##
-  gateway:
-    enabled: false
-
-  ## @section Provider network
-  ##
-
-  provider:
-    ## @param ovn.provider.bridge Provider bridge name
-    ##
-    bridge: br-ex
-    ## @param ovn.provider.physicalNetwork Neutron physical network name mapped to that bridge. Must match a physnet Neutron knows, or provider ports will not bind
-    ##
-    physicalNetwork: external
-    ## @param ovn.provider.createBridge Create the bridge if missing. Leave false when the bridge is prepared out of band (netplan, ifupdown, another chart)
-    ##
-    createBridge: false
-    ## @param ovn.provider.protocols OpenFlow versions of a bridge this chart creates. Empty => leave the Open vSwitch default
-    ##
-    protocols: OpenFlow13
-    ## Physical interface to enslave to the bridge. Only used when createBridge is true.
-    ##
-    ## This chart deliberately does NOT migrate the interface's IP onto the bridge. Doing
-    ## that from a container means flushing an address off a live NIC and hoping the
-    ## re-add succeeds; if the pod is killed in between, the node is off the network and
-    ## nothing in the cluster can reach it to fix it. Use an interface with no address,
-    ## or prepare the bridge out of band.
-    ##
-    ## @param ovn.provider.interface Physical interface to add to the provider bridge. Must have no IP - see the comment above
-    ##
-    interface: ""
-    ## @param ovn.provider.bridgeMappings Full `ovn-bridge-mappings` string, overriding the physicalNetwork:bridge pair above. For multiple physnets
-    ##
-    bridgeMappings: ""
-
-## @section Open vSwitch (optional component)
+commonLabels: {}
+## @param commonAnnotations Add annotations to all the deployed resources
 ##
-## Enabled by default: on a stock node there is no OVS, and ovn-controller without OVS
-## is inert. Turn it off when something else already owns Open vSwitch on these nodes -
-## distro packages under systemd, another chart, or a pre-existing OVS that ovs-cni is
-## already using - and this chart will attach to that instead.
+commonAnnotations: {}
+## Enable diagnostic mode in the DaemonSet
 ##
-## Sharing note when disabled: only one process may own /run/openvswitch/db.sock. If a
-## host ovsdb-server and a pod one both start, the last to bind wins and the loser's
-## clients silently lose br-int. Mask the host units (`systemctl mask ovsdb-server
-## ovs-vswitchd`) before enabling this, or leave this off and use the host's.
-##
-openvswitch:
-  ## Image for ovsdb-server, ovs-vswitchd and the kernel module init container.
+diagnosticMode:
+  ## @param diagnosticMode.enabled Enable diagnostic mode (all probes will be disabled and the command will be overridden)
   ##
-  ## @param openvswitch.image.registry Open vSwitch image registry
-  ## @param openvswitch.image.repository Open vSwitch image repository. Empty => use the top-level `image`
-  ## @param openvswitch.image.tag Open vSwitch image tag
-  ## @param openvswitch.image.digest Open vSwitch image digest, takes precedence over tag
+  enabled: false
+  ## @param diagnosticMode.command Command to override all containers in the DaemonSet
   ##
-  image:
-    registry: ""
-    repository: ""
-    tag: ""
-    digest: ""
-  ## @param openvswitch.enabled Run Open vSwitch in this DaemonSet. Disable to attach to an OVS already running on the node
+  command:
+    - sleep
+  ## @param diagnosticMode.args Args to override all containers in the DaemonSet
   ##
-  enabled: true
-  ## Where conf.db lives on the host.
-  ##
-  ## Deliberately NOT under /run: that is a tmpfs, so the database - and with it the
-  ## chassis identity and every bridge/port you configured - is destroyed on reboot.
-  ##
-  ## @param openvswitch.dbPath Host directory holding conf.db. Must survive reboots
-  ##
-  dbPath: /var/lib/openvswitch
-  ## @param openvswitch.runPath Host directory for sockets and pidfiles. This is what ovs-cni and out-of-band `ovs-vsctl` look for
-  ##
-  runPath: /run/openvswitch
-  ## @param openvswitch.ptcpPort Also listen for ovsdb on this TCP port (host network). 0 disables. Any port here is unauthenticated - bind it only on a trusted underlay
-  ##
-  ptcpPort: 0
-  ## @param openvswitch.loadKernelModule Run an init container that modprobes `openvswitch`. Disable on nodes where the module is built in or already loaded
-  ##
-  loadKernelModule: true
-  ## @param openvswitch.extraOtherConfig Extra `Open_vSwitch.other_config` entries, as a map
-  ## E.g.
-  ## extraOtherConfig:
-  ##   n-handler-threads: "4"
-  ##
-  extraOtherConfig: {}
-  ## @param openvswitch.resources Resource requests/limits for the OVS containers
-  ## @param openvswitch.resourcesPreset Preset for resources when `openvswitch.resources` is empty: nano, micro, small, medium, large, xlarge, 2xlarge
-  ##
-  resources: {}
-  resourcesPreset: "micro"
+  args:
+    - infinity
 
-## @section ovn-chassis image
-##
+## @section OVN parameters
 
-## Bitnami does not publish an OVN image, so this defaults to the OpenStack-Helm one.
-## It is the same image the OSH `ovn` chart uses, and it carries ovsdb-server,
-## ovs-vswitchd, ovn-controller and the ovs/ovn CLI tools in one layer. When your OVN
-## image has no ovs-vswitchd, set openvswitch.image and ovn.image instead.
-##
-## Version rule: ovn-controller must not be NEWER than the Southbound it connects to.
-## OVN supports central-first upgrades, so an older chassis against a newer SB is a
-## supported state; the reverse is not.
-##
-## @param image.registry OVN image registry
-## @param image.repository OVN image repository
-## @param image.tag OVN image tag
-## @param image.digest OVN image digest, takes precedence over tag
+## Image of ovn-controller. Use the version of the OVN control plane, and never a newer one
+## The default image also contains Open vSwitch, see `openvswitch.image`
+## @param image.registry [default: quay.io] OVN image registry
+## @param image.repository [default: airshipit/ovn] OVN image repository
+## @skip image.tag OVN image tag (immutable tags are recommended)
+## @param image.digest OVN image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
 ## @param image.pullPolicy OVN image pull policy
 ## @param image.pullSecrets OVN image pull secrets
-## @param image.debug Enable image debug mode
 ##
 image:
   registry: quay.io
   repository: airshipit/ovn
   tag: ubuntu_noble
   digest: ""
+  ## Specify a imagePullPolicy
+  ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
+  ##
   pullPolicy: IfNotPresent
+  ## Optionally specify an array of imagePullSecrets.
+  ## Secrets must be manually created in the namespace.
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
+  ## e.g:
+  ## pullSecrets:
+  ##   - myRegistryKeySecretName
+  ##
   pullSecrets: []
-  debug: false
+ovn:
+  southbound:
+    ## @param ovn.southbound.address Addresses of the southbound database or of its relays, separated by commas. Required
+    ## e.g:
+    ## address: ssl:192.0.2.1:6642,ssl:192.0.2.2:6642
+    ##
+    address: ""
+  northbound:
+    ## @param ovn.northbound.address Addresses of the northbound database. Only `ovn-nbctl` in the container uses them
+    ##
+    address: ""
+  ## TLS for the connection to the southbound database
+  ##
+  tls:
+    ## @param ovn.tls.enabled Use TLS. All addresses must then start with `ssl:`
+    ##
+    enabled: false
+    ## @param ovn.tls.existingSecret Name of an existing secret with the keys `tls.crt`, `tls.key` and `ca.crt`, which all nodes use
+    ##
+    existingSecret: ""
+    ## @param ovn.tls.nodeCertificates [object] Certificate and key of each node by the name of the node, instead of `ovn.tls.existingSecret`. Role-based access control of the southbound database needs them
+    ## e.g:
+    ## nodeCertificates:
+    ##   worker1:
+    ##     cert: |
+    ##       -----BEGIN CERTIFICATE-----
+    ##     key: |
+    ##       -----BEGIN PRIVATE KEY-----
+    ##
+    nodeCertificates: {}
+    ## @param ovn.tls.caCertificate Certificate authority of the southbound database. Required with `ovn.tls.nodeCertificates`
+    ##
+    caCertificate: ""
+  ## @param ovn.hostnameSuffix Text to append to the name of the node, e.g. `.example.com`. The result must be the same as the host in Neutron
+  ##
+  hostnameSuffix: ""
+  ## @param ovn.encapType Type of the tunnels: geneve or vxlan, or both separated by a comma
+  ##
+  encapType: geneve
+  ## @param ovn.encapInterface Interface of the node whose first IPv4 address is used for the tunnels. Empty means the address of the node in Kubernetes
+  ##
+  encapInterface: ""
+  ## @param ovn.bridge Integration bridge. ovn-controller creates it
+  ##
+  bridge: br-int
+  ## @param ovn.monitorAll Read the whole southbound database instead of the parts that the node needs. This uses more memory on the node, and less CPU on the database
+  ##
+  monitorAll: false
+  ## @param ovn.availabilityZones Availability zones of the nodes in Neutron, separated by colons
+  ##
+  availabilityZones: ""
+  ## @param ovn.extraCMSOptions Additional values for `ovn-cms-options`, separated by commas
+  ##
+  extraCMSOptions: ""
+  ## @param ovn.extraExternalIDs Additional `external_ids` of Open vSwitch. An empty value deletes the key
+  ## ref: https://www.ovn.org/support/dist-docs/ovn-controller.8.html
+  ## e.g:
+  ## extraExternalIDs:
+  ##   ovn-remote-probe-interval: "60000"
+  ##
+  extraExternalIDs: {}
+  ## @param ovn.logLevel Log level: emer, err, warn, info or dbg
+  ##
+  logLevel: info
+  ## Gateways for the external networks of the routers
+  ##
+  gateway:
+    ## @param ovn.gateway.enabled Allow Neutron to place the gateways of the routers on these nodes. The provider bridge must be connected to the external network on all of them
+    ##
+    enabled: false
+  ## Bridge to the physical network
+  ##
+  provider:
+    ## @param ovn.provider.bridge Name of the bridge
+    ##
+    bridge: br-ex
+    ## @param ovn.provider.physicalNetwork Name of the physical network in Neutron
+    ##
+    physicalNetwork: external
+    ## @param ovn.provider.bridgeMappings Complete value of `ovn-bridge-mappings`, for more than one physical network. `ovn.provider.physicalNetwork` is ignored if set
+    ## e.g:
+    ## bridgeMappings: external:br-ex,storage:br-storage
+    ##
+    bridgeMappings: ""
+    ## @param ovn.provider.createBridge Create the bridge
+    ##
+    createBridge: false
+    ## @param ovn.provider.interface Interface of the node to add to the created bridge. It must not have an IPv4 address
+    ##
+    interface: ""
+    ## @param ovn.provider.protocols OpenFlow versions of the created bridge, separated by commas. Empty means the default of Open vSwitch
+    ##
+    protocols: OpenFlow13
+## @param command Override the command of the container ovn-controller
+##
+command: []
+## @param args Override the args of the container ovn-controller
+##
+args: []
+## @param extraEnvVars Array with extra environment variables to add to all containers
+## e.g:
+## extraEnvVars:
+##   - name: FOO
+##     value: "bar"
+##
+extraEnvVars: []
+## @param extraEnvVarsCM Name of existing ConfigMap containing extra env vars for all containers
+##
+extraEnvVarsCM: ""
+## @param extraEnvVarsSecret Name of existing Secret containing extra env vars for all containers
+##
+extraEnvVarsSecret: ""
 
-## @section Deployment parameters
-##
+## @section Open vSwitch parameters
 
-## @param hostAliases Deployment pod host aliases
+## Open vSwitch, in the containers ovsdb-server and ovs-vswitchd
 ##
-hostAliases: []
-## @param dnsPolicy Pod DNS policy. Defaults to ClusterFirstWithHostNet, which is required for name resolution to work on host network
-##
-dnsPolicy: ClusterFirstWithHostNet
-## @param updateStrategy.type DaemonSet strategy type
-## @param updateStrategy.rollingUpdate.maxUnavailable Maximum number of nodes updated at once
-##
-updateStrategy:
-  type: RollingUpdate
-  rollingUpdate:
-    maxUnavailable: 1
-## @param priorityClassName Priority class name. `system-node-critical` is a reasonable choice: losing this pod takes the node's dataplane down
-##
-priorityClassName: ""
-## @param podLabels Extra labels for pods
-## @param podAnnotations Extra annotations for pods
-##
-podLabels: {}
-podAnnotations: {}
-## @param nodeSelector Node labels for pod assignment. Empty targets every schedulable node
-##
-nodeSelector: {}
-## @param tolerations Tolerations for pod assignment
-##
-tolerations: []
-## @param affinity Affinity for pod assignment. Overrides nodeSelector when both are set
-##
-affinity: {}
-## @param resources Resource requests/limits for the ovn-controller container
-## @param resourcesPreset Preset for resources when `resources` is empty: nano, micro, small, medium, large, xlarge, 2xlarge
-##
-resources: {}
-resourcesPreset: "micro"
-## Security contexts.
-##
-## Both components need real privilege and there is no useful way around it:
-## ovs-vswitchd programs the kernel datapath and ovn-controller drives netlink and the
-## OVS control socket. The knobs are here so you can tighten them for a specific
-## kernel/CNI combination, not because the defaults are expected to be enough.
-##
-## @param podSecurityContext.enabled Enable pod security context
-## @param podSecurityContext.fsGroup Group ID for the pod's volumes
-##
-podSecurityContext:
+openvswitch:
+  ## @param openvswitch.enabled Run Open vSwitch in the pods. Disable it if Open vSwitch already runs on the nodes
+  ##
   enabled: true
-  fsGroup: 0
-## @param containerSecurityContext.enabled Enable container security context
-## @param containerSecurityContext.runAsUser User ID for the containers
-## @param containerSecurityContext.runAsNonRoot Run containers as non-root
-## @param containerSecurityContext.privileged Run containers as privileged
-## @param containerSecurityContext.readOnlyRootFilesystem Mount the container root filesystem read-only
-## @param containerSecurityContext.allowPrivilegeEscalation Allow privilege escalation
-## @param containerSecurityContext.capabilities.add Linux capabilities to add
-##
-containerSecurityContext:
-  enabled: true
-  runAsUser: 0
-  runAsNonRoot: false
-  privileged: true
-  readOnlyRootFilesystem: false
-  allowPrivilegeEscalation: true
-  capabilities:
-    add: ["NET_ADMIN", "SYS_NICE", "SYS_ADMIN"]
-## @param livenessProbe.enabled Enable liveness probe on ovn-controller
-## @param livenessProbe.initialDelaySeconds Initial delay
-## @param livenessProbe.periodSeconds Period
-## @param livenessProbe.timeoutSeconds Timeout
-## @param livenessProbe.failureThreshold Failure threshold
-## @param livenessProbe.successThreshold Success threshold
+  ## @param openvswitch.image.registry [default: quay.io] Open vSwitch image registry
+  ## @param openvswitch.image.repository [default: airshipit/ovn] Open vSwitch image repository
+  ## @skip openvswitch.image.tag Open vSwitch image tag (immutable tags are recommended)
+  ## @param openvswitch.image.digest Open vSwitch image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param openvswitch.image.pullPolicy Open vSwitch image pull policy
+  ## @param openvswitch.image.pullSecrets Open vSwitch image pull secrets
+  ##
+  image:
+    registry: quay.io
+    repository: airshipit/ovn
+    tag: ubuntu_noble
+    digest: ""
+    pullPolicy: IfNotPresent
+    pullSecrets: []
+  ## @param openvswitch.dbPath Directory of the node for the database. It must survive a reboot
+  ##
+  dbPath: /var/lib/openvswitch
+  ## @param openvswitch.runPath Directory of the node with the sockets. Other programs such as OVS CNI also use it
+  ##
+  runPath: /run/openvswitch
+  ## @param openvswitch.loadKernelModule Load the kernel module of the node in an init container
+  ##
+  loadKernelModule: true
+  ## @param openvswitch.extraOtherConfig Additional `other_config` of Open vSwitch
+  ## ref: https://www.openvswitch.org/support/dist-docs/ovs-vswitchd.conf.db.5.html
+  ## e.g:
+  ## extraOtherConfig:
+  ##   n-handler-threads: "4"
+  ##
+  extraOtherConfig: {}
+  ## Liveness probe of both containers
+  ## @param openvswitch.livenessProbe.enabled Enable livenessProbe
+  ## @param openvswitch.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param openvswitch.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param openvswitch.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param openvswitch.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param openvswitch.livenessProbe.successThreshold Success threshold for livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 30
+    timeoutSeconds: 15
+    failureThreshold: 5
+    successThreshold: 1
+  ## Resource requests and limits of each of the containers
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## A memory limit can stop ovs-vswitchd, which interrupts the network of all pods on the node
+  ## @param openvswitch.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if openvswitch.resources is set
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "none"
+  ## @param openvswitch.resources Set container requests and limits for different resources like CPU or memory
+  ## Example:
+  ## resources:
+  ##   requests:
+  ##     cpu: 250m
+  ##     memory: 256Mi
+  ##
+  resources: {}
+
+## @section DaemonSet parameters
+
+## Configure extra options for the liveness, readiness and startup probes of ovn-controller
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
+## @param livenessProbe.enabled Enable livenessProbe
+## @param livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+## @param livenessProbe.periodSeconds Period seconds for livenessProbe
+## @param livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+## @param livenessProbe.failureThreshold Failure threshold for livenessProbe
+## @param livenessProbe.successThreshold Success threshold for livenessProbe
 ##
 livenessProbe:
   enabled: true
@@ -407,14 +298,12 @@ livenessProbe:
   timeoutSeconds: 10
   failureThreshold: 5
   successThreshold: 1
-## Readiness means "connected to the Southbound", not merely "process alive".
-##
-## @param readinessProbe.enabled Enable readiness probe on ovn-controller
-## @param readinessProbe.initialDelaySeconds Initial delay
-## @param readinessProbe.periodSeconds Period
-## @param readinessProbe.timeoutSeconds Timeout
-## @param readinessProbe.failureThreshold Failure threshold
-## @param readinessProbe.successThreshold Success threshold
+## @param readinessProbe.enabled Enable readinessProbe. The pod is ready when it is connected to the southbound database
+## @param readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+## @param readinessProbe.periodSeconds Period seconds for readinessProbe
+## @param readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+## @param readinessProbe.failureThreshold Failure threshold for readinessProbe
+## @param readinessProbe.successThreshold Success threshold for readinessProbe
 ##
 readinessProbe:
   enabled: true
@@ -423,44 +312,186 @@ readinessProbe:
   timeoutSeconds: 10
   failureThreshold: 4
   successThreshold: 1
+## @param startupProbe.enabled Enable startupProbe
+## @param startupProbe.initialDelaySeconds Initial delay seconds for startupProbe
+## @param startupProbe.periodSeconds Period seconds for startupProbe
+## @param startupProbe.timeoutSeconds Timeout seconds for startupProbe
+## @param startupProbe.failureThreshold Failure threshold for startupProbe
+## @param startupProbe.successThreshold Success threshold for startupProbe
+##
+startupProbe:
+  enabled: false
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 5
+  failureThreshold: 60
+  successThreshold: 1
 ## @param customLivenessProbe Custom livenessProbe that overrides the default one
-## @param customReadinessProbe Custom readinessProbe that overrides the default one
 ##
 customLivenessProbe: {}
+## @param customReadinessProbe Custom readinessProbe that overrides the default one
+##
 customReadinessProbe: {}
-## @param terminationGracePeriodSeconds Grace period. ovn-controller leaving cleanly lets the SB drop the chassis promptly instead of waiting for the probe to expire
+## @param customStartupProbe Custom startupProbe that overrides the default one
 ##
-terminationGracePeriodSeconds: 30
-## @param extraEnvVars Extra environment variables for all containers
-## @param extraEnvVarsCM ConfigMap with extra environment variables
-## @param extraEnvVarsSecret Secret with extra environment variables
+customStartupProbe: {}
+## Resource requests and limits of ovn-controller
+## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+## @param resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set
+## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
 ##
-extraEnvVars: []
-extraEnvVarsCM: ""
-extraEnvVarsSecret: ""
-## @param extraVolumes Extra volumes for the pod
-## @param extraVolumeMounts Extra volume mounts for all containers
+resourcesPreset: "none"
+## @param resources Set container requests and limits for different resources like CPU or memory
+## Example:
+## resources:
+##   requests:
+##     cpu: 250m
+##     memory: 256Mi
+##
+resources: {}
+## Configure Pods Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+## @param podSecurityContext.enabled Enable the security context of the pods
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
+## @param podSecurityContext.supplementalGroups Set filesystem extra groups
+## @param podSecurityContext.fsGroup Set fsGroup of the pods
+##
+podSecurityContext:
+  enabled: true
+  fsGroupChangePolicy: Always
+  sysctls: []
+  supplementalGroups: []
+  fsGroup: 0
+## Configure Container Security Context
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+## The containers change the network of the node, and load its kernel module
+## @param containerSecurityContext.enabled Enable the security context of all containers
+## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the containers
+## @param containerSecurityContext.runAsUser Set runAsUser in the containers' security context
+## @param containerSecurityContext.runAsGroup Set runAsGroup in the containers' security context
+## @param containerSecurityContext.runAsNonRoot Set runAsNonRoot in the containers' security context
+## @param containerSecurityContext.privileged Set privileged in the containers' security context
+## @param containerSecurityContext.allowPrivilegeEscalation Set allowPrivilegeEscalation in the containers' security context
+## @param containerSecurityContext.readOnlyRootFilesystem Set readOnlyRootFilesystem in the containers' security context
+##
+containerSecurityContext:
+  enabled: true
+  seLinuxOptions: {}
+  runAsUser: 0
+  runAsGroup: 0
+  runAsNonRoot: false
+  privileged: true
+  allowPrivilegeEscalation: true
+  readOnlyRootFilesystem: true
+## @param lifecycleHooks for the container ovn-controller to automate configuration before or after startup. By default, it stops without removing the chassis
+##
+lifecycleHooks: {}
+## @param automountServiceAccountToken Mount Service Account token in pod
+##
+automountServiceAccountToken: false
+## @param hostAliases Pods host aliases
+## https://kubernetes.io/docs/concepts/services-networking/add-entries-to-pod-etc-hosts-with-host-aliases/
+##
+hostAliases: []
+## @param dnsPolicy DNS policy of the pods. Empty means ClusterFirstWithHostNet
+##
+dnsPolicy: ""
+## @param dnsConfig DNS configuration of the pods
+##
+dnsConfig: {}
+## @param podLabels Extra labels for the pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+##
+podLabels: {}
+## @param podAnnotations Annotations for the pods
+## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+##
+podAnnotations: {}
+## @param updateStrategy.type DaemonSet strategy type. With OnDelete, a pod is only updated when you delete it, because this interrupts the network of the node
+## ref: https://kubernetes.io/docs/tasks/manage-daemon/update-daemon-set/
+## e.g:
+## updateStrategy:
+##   type: RollingUpdate
+##   rollingUpdate:
+##     maxUnavailable: 1
+##
+updateStrategy:
+  type: OnDelete
+## @param priorityClassName Pod priority class name
+##
+priorityClassName: ""
+## @param runtimeClassName Name of the runtime class to be used by the pods
+##
+runtimeClassName: ""
+## @param schedulerName Name of the k8s scheduler (other than default) for the pods
+## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
+##
+schedulerName: ""
+## @param terminationGracePeriodSeconds Seconds the pods need to terminate gracefully
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod/#termination-of-pods
+##
+terminationGracePeriodSeconds: ""
+## Node affinity preset
+## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity
+##
+nodeAffinityPreset:
+  ## @param nodeAffinityPreset.type Node affinity preset type. Ignored if `affinity` is set. Allowed values: `soft` or `hard`
+  ##
+  type: ""
+  ## @param nodeAffinityPreset.key Node label key to match. Ignored if `affinity` is set
+  ##
+  key: ""
+  ## @param nodeAffinityPreset.values Node label values to match. Ignored if `affinity` is set
+  ## E.g.
+  ## values:
+  ##   - e2e-az1
+  ##   - e2e-az2
+  ##
+  values: []
+## @param affinity Affinity for pod assignment
+## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity
+## NOTE: `nodeAffinityPreset` will be ignored when it's set
+##
+affinity: {}
+## @param nodeSelector Node labels for pod assignment
+## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+##
+nodeSelector: {}
+## @param tolerations Tolerations for pod assignment
+## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+##
+tolerations: []
+## @param extraVolumes Optionally specify extra list of additional volumes for the pods
 ##
 extraVolumes: []
+## @param extraVolumeMounts Optionally specify extra list of additional volumeMounts for all containers
+##
 extraVolumeMounts: []
-## @param initContainers Extra init containers
-## @param sidecars Extra sidecar containers
+## @param initContainers Add additional init containers to the pods
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
 ##
 initContainers: []
+## @param sidecars Add additional sidecar containers to the pods
+##
 sidecars: []
 
-## @section RBAC parameters
-##
-## Nothing this chart runs calls the Kubernetes API. The ServiceAccount exists only so
-## the pod has an identity for admission and audit, and its token is not mounted.
-##
-## @param serviceAccount.create Create a ServiceAccount
-## @param serviceAccount.name Name of the ServiceAccount. Generated if empty
-## @param serviceAccount.annotations Annotations for the ServiceAccount
-## @param serviceAccount.automountServiceAccountToken Mount the SA token. No component needs it
+## @section Other parameters
+
+## Service account for the pods to use.
+## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
 ##
 serviceAccount:
+  ## @param serviceAccount.create Enable creation of ServiceAccount
+  ##
   create: true
+  ## @param serviceAccount.name The name of the ServiceAccount to use.
+  ## If not set and create is true, a name is generated using the common.names.fullname template
+  ##
   name: ""
+  ## @param serviceAccount.annotations Additional custom annotations for the ServiceAccount
+  ##
   annotations: {}
+  ## @param serviceAccount.automountServiceAccountToken Allows auto mount of ServiceAccountToken on the serviceAccount created
+  ##
   automountServiceAccountToken: false

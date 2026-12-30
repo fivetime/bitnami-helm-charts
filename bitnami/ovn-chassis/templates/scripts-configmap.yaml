@@ -1,0 +1,160 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ovn-chassis.scriptsName" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+data:
+  {{- if .Values.openvswitch.enabled }}
+  ovsdb-server.sh: |
+    #!/bin/bash
+    set -eu
+
+    db="${OVS_DBDIR}/conf.db"
+    schema=/usr/share/openvswitch/vswitch.ovsschema
+    if [[ ! -e $db ]]; then
+      echo "Creating the database $db"
+      ovsdb-tool create "$db" "$schema"
+    elif [[ $(ovsdb-tool needs-conversion "$db" "$schema") == yes ]]; then
+      # A new database would lose the bridges and ports of the node
+      echo "Converting the database $db"
+      ovsdb-tool convert "$db" "$schema"
+    fi
+
+    exec ovsdb-server "$db" \
+      --pidfile \
+      --remote="punix:${OVS_RUNDIR}/db.sock" \
+      --remote=db:Open_vSwitch,Open_vSwitch,manager_options \
+      --private-key=db:Open_vSwitch,SSL,private_key \
+      --certificate=db:Open_vSwitch,SSL,certificate \
+      --bootstrap-ca-cert=db:Open_vSwitch,SSL,ca_cert \
+      -vconsole:info -vsyslog:off -vfile:off
+
+  ovs-vswitchd.sh: |
+    #!/bin/bash
+    set -eu
+    . /opt/ovn/lib.sh
+
+    wait_for_ovsdb
+    vsctl init
+    {{- range $key, $value := .Values.openvswitch.extraOtherConfig }}
+    vsctl set Open_vSwitch . {{ include "ovn-chassis.shellQuote" (printf "other_config:%s=%s" $key (toString $value | quote)) }}
+    {{- end }}
+
+    # Without mlockall, the forwarding can stall when the node swaps
+    exec ovs-vswitchd "unix:${OVS_RUNDIR}/db.sock" \
+      --pidfile \
+      --mlockall \
+      -vconsole:info -vsyslog:off -vfile:off
+
+  {{- end }}
+  lib.sh: |
+    # Functions for the other scripts
+
+    # --no-wait, because ovs-vswitchd may not run yet
+    vsctl() {
+      ovs-vsctl --db="unix:${OVS_RUNDIR}/db.sock" --timeout=30 --no-wait "$@"
+    }
+
+    wait_for_ovsdb() {
+      local timeout=300
+      until [[ -S ${OVS_RUNDIR}/db.sock ]] && vsctl show >/dev/null; do
+        if (( SECONDS > timeout )); then
+          echo "Open vSwitch does not answer at ${OVS_RUNDIR}/db.sock after ${timeout} seconds" >&2
+          exit 1
+        fi
+        echo "Waiting for Open vSwitch at ${OVS_RUNDIR}/db.sock"
+        sleep 2
+      done
+    }
+
+    # ovs-vsctl rejects empty values, so delete the key instead
+    set_external_id() {
+      if [[ -n $2 ]]; then
+        vsctl set Open_vSwitch . "external_ids:$1=\"$2\""
+      else
+        vsctl remove Open_vSwitch . external_ids "$1"
+      fi
+    }
+
+  ovn-controller.sh: |
+    #!/bin/bash
+    set -eu
+    . /opt/ovn/lib.sh
+
+    wait_for_ovsdb
+
+    encap_ip=$NODE_IP
+    if [[ -n $OVN_ENCAP_INTERFACE ]]; then
+      encap_ip=$(ip -4 -o addr show dev "$OVN_ENCAP_INTERFACE" | awk '{sub("/.*", "", $4); print $4; exit}')
+      if [[ -z $encap_ip ]]; then
+        echo "The interface $OVN_ENCAP_INTERFACE of ovn.encapInterface has no IPv4 address" >&2
+        exit 1
+      fi
+    fi
+    echo "Chassis $NODE_NAME, tunnels $OVN_ENCAP_TYPE from $encap_ip, southbound database $OVN_SB_DB"
+
+    set_external_id system-id "$NODE_NAME"
+    set_external_id hostname "${NODE_NAME}${OVN_HOSTNAME_SUFFIX}"
+    set_external_id rundir "$OVS_RUNDIR"
+    set_external_id ovn-remote "$OVN_SB_DB"
+    set_external_id ovn-encap-type "$OVN_ENCAP_TYPE"
+    set_external_id ovn-encap-ip "$encap_ip"
+    set_external_id ovn-bridge "$OVN_BRIDGE"
+    set_external_id ovn-bridge-mappings "$OVN_BRIDGE_MAPPINGS"
+    set_external_id ovn-monitor-all "$OVN_MONITOR_ALL"
+    set_external_id ovn-cms-options "$OVN_CMS_OPTIONS"
+    {{- range $key, $value := .Values.ovn.extraExternalIDs }}
+    set_external_id {{ include "ovn-chassis.shellQuote" $key }} {{ include "ovn-chassis.shellQuote" $value }}
+    {{- end }}
+    {{- if .Values.ovn.provider.createBridge }}
+
+    vsctl --may-exist add-br "$OVN_PROVIDER_BRIDGE"
+    {{- if .Values.ovn.provider.protocols }}
+    vsctl set bridge "$OVN_PROVIDER_BRIDGE" {{ include "ovn-chassis.shellQuote" (printf "protocols=%s" .Values.ovn.provider.protocols) }}
+    {{- end }}
+    if [[ -n $OVN_PROVIDER_INTERFACE ]]; then
+      # An address stops working in a bridge, and the node could lose its network
+      if ! addresses=$(ip -4 -o addr show dev "$OVN_PROVIDER_INTERFACE") || [[ -n $addresses ]]; then
+        echo "The interface $OVN_PROVIDER_INTERFACE of ovn.provider.interface does not exist or has an IPv4 address" >&2
+        exit 1
+      fi
+      vsctl --may-exist add-port "$OVN_PROVIDER_BRIDGE" "$OVN_PROVIDER_INTERFACE"
+    fi
+    {{- end }}
+    {{- if .Values.ovn.tls.enabled }}
+
+    {{- if .Values.ovn.tls.nodeCertificates }}
+    certificate="/etc/ovn/tls/${NODE_NAME}"
+    if [[ ! -s ${certificate}.crt ]]; then
+      echo "ovn.tls.nodeCertificates has no certificate for the node $NODE_NAME" >&2
+      exit 1
+    fi
+    {{- else }}
+    certificate=/etc/ovn/tls/tls
+    {{- end }}
+    {{- end }}
+
+    exec ovn-controller "unix:${OVS_RUNDIR}/db.sock" \
+      --pidfile \
+      {{- if .Values.ovn.tls.enabled }}
+      --private-key="${certificate}.key" \
+      --certificate="${certificate}.crt" \
+      --ca-cert=/etc/ovn/tls/ca.crt \
+      {{- end }}
+      -vconsole:"$OVN_LOG_LEVEL" -vsyslog:off -vfile:off
+
+  ovn-controller-readiness.sh: |
+    #!/bin/bash
+    # Without the southbound database, the node gets no new ports
+    status=$(ovn-appctl --target=ovn-controller connection-status) || exit 1
+    echo "Southbound database: $status"
+    [[ $status == connected ]]

@@ -7,48 +7,25 @@ SPDX-License-Identifier: APACHE-2.0
 Return the proper OVN image name
 */}}
 {{- define "ovn-chassis.image" -}}
-{{ include "common.images.image" (dict "imageRoot" .Values.image "global" .Values.global) }}
+{{- include "common.images.image" (dict "imageRoot" .Values.image "global" .Values.global) -}}
 {{- end -}}
 
 {{/*
-Per-component images. Each falls back to .Values.image when its own repository is unset.
+Return the proper Open vSwitch image name
 */}}
-{{- define "ovn-chassis.ovsImage" -}}
-{{- if .Values.openvswitch.image.repository -}}
-{{ include "common.images.image" (dict "imageRoot" .Values.openvswitch.image "global" .Values.global) }}
-{{- else -}}
-{{ include "ovn-chassis.image" . }}
-{{- end -}}
-{{- end -}}
-
-{{- define "ovn-chassis.ovnImage" -}}
-{{- if .Values.ovn.image.repository -}}
-{{ include "common.images.image" (dict "imageRoot" .Values.ovn.image "global" .Values.global) }}
-{{- else -}}
-{{ include "ovn-chassis.image" . }}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Secret with the Southbound client certificate(s)
-*/}}
-{{- define "ovn-chassis.tlsSecretName" -}}
-{{- if .Values.ovn.tls.nodeCertificates -}}
-{{ printf "%s-tls" (include "common.names.fullname" .) }}
-{{- else -}}
-{{ .Values.ovn.tls.existingSecret }}
-{{- end -}}
+{{- define "ovn-chassis.openvswitch.image" -}}
+{{- include "common.images.image" (dict "imageRoot" .Values.openvswitch.image "global" .Values.global) -}}
 {{- end -}}
 
 {{/*
 Return the proper Docker Image Registry Secret Names
 */}}
 {{- define "ovn-chassis.imagePullSecrets" -}}
-{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.image) "context" $) -}}
+{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.image .Values.openvswitch.image) "context" $) -}}
 {{- end -}}
 
 {{/*
-Name of the ServiceAccount
+Create the name of the service account to use
 */}}
 {{- define "ovn-chassis.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
@@ -59,166 +36,209 @@ Name of the ServiceAccount
 {{- end -}}
 
 {{/*
-ovn-bridge-mappings.
+Name of the ConfigMap with the scripts
+*/}}
+{{- define "ovn-chassis.scriptsName" -}}
+{{- printf "%s-scripts" (include "common.names.fullname" .) -}}
+{{- end -}}
 
-Never renders empty. An empty mapping is not merely useless, it is a startup failure:
-`ovs-vsctl set open . external_ids:ovn-bridge-mappings=` (no value after the `=`) is a
-syntax error, so the container would CrashLoop with a message that says nothing about
-bridge mappings. The scripts guard against this too - see `set_ext` in the entrypoint -
-but keeping the rendered value non-empty means the guard never has to fire.
+{{/*
+Name of the secret with the certificates
+*/}}
+{{- define "ovn-chassis.tlsSecretName" -}}
+{{- if .Values.ovn.tls.existingSecret -}}
+    {{- tpl .Values.ovn.tls.existingSecret . -}}
+{{- else -}}
+    {{- printf "%s-tls" (include "common.names.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Addresses of a database as Open vSwitch expects them, without the slashes of a URL
+{{ include "ovn-chassis.address" (dict "address" .Values.ovn.southbound.address "context" $) }}
+*/}}
+{{- define "ovn-chassis.address" -}}
+{{- tpl .address .context | replace "//" "" | replace " " "" -}}
+{{- end -}}
+
+{{/*
+Value of ovn-bridge-mappings
 */}}
 {{- define "ovn-chassis.bridgeMappings" -}}
-{{- if .Values.ovn.provider.bridgeMappings -}}
-{{ .Values.ovn.provider.bridgeMappings }}
-{{- else -}}
-{{ printf "%s:%s" .Values.ovn.provider.physicalNetwork .Values.ovn.provider.bridge }}
-{{- end -}}
+{{- .Values.ovn.provider.bridgeMappings | default (printf "%s:%s" .Values.ovn.provider.physicalNetwork .Values.ovn.provider.bridge) -}}
 {{- end -}}
 
 {{/*
-ovn-cms-options.
-
-Assembled from the gateway flag, the availability zone and any extras. May legitimately
-be empty - a plain compute chassis advertises no CMS options at all - which the
-entrypoint handles by deleting the key rather than writing `ovn-cms-options=`.
+Value of ovn-cms-options. It can be empty
 */}}
 {{- define "ovn-chassis.cmsOptions" -}}
-{{- $opts := list -}}
+{{- $options := list -}}
 {{- if .Values.ovn.gateway.enabled -}}
-{{- $opts = append $opts "enable-chassis-as-gw" -}}
+{{- $options = append $options "enable-chassis-as-gw" -}}
 {{- end -}}
 {{- if .Values.ovn.availabilityZones -}}
-{{- $opts = append $opts (printf "availability-zones=%s" .Values.ovn.availabilityZones) -}}
+{{- $options = append $options (printf "availability-zones=%s" .Values.ovn.availabilityZones) -}}
 {{- end -}}
 {{- if .Values.ovn.extraCMSOptions -}}
-{{- $opts = append $opts .Values.ovn.extraCMSOptions -}}
+{{- $options = append $options .Values.ovn.extraCMSOptions -}}
 {{- end -}}
-{{ join "," $opts }}
+{{- join "," $options -}}
 {{- end -}}
 
 {{/*
-Environment shared by every container.
-
-NODE_NAME and NODE_IP come from the Downward API rather than from `hostname` or from
-inspecting interfaces: they are what Kubernetes itself believes about this node, which is
-also what the rest of the stack (Neutron's chassis lookup, kubetron's node-to-chassis
-mapping) will use.
+Quote a value for bash
+{{ include "ovn-chassis.shellQuote" .Values.path.to.the.value }}
 */}}
-{{- define "ovn-chassis.commonEnv" -}}
-- name: NODE_NAME
-  valueFrom:
-    fieldRef:
-      fieldPath: spec.nodeName
-- name: NODE_IP
-  valueFrom:
-    fieldRef:
-      fieldPath: status.hostIP
+{{- define "ovn-chassis.shellQuote" -}}
+'{{ toString . | replace "'" "'\\''" }}'
+{{- end -}}
+
+{{/*
+Environment variables of all containers. The tools of Open vSwitch also read OVS_RUNDIR
+*/}}
+{{- define "ovn-chassis.env" -}}
+- name: OVS_RUNDIR
+  value: {{ .Values.openvswitch.runPath | quote }}
 {{- if .Values.extraEnvVars }}
-{{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" $) }}
+{{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" $) }}
 {{- end }}
 {{- end -}}
 
+{{/*
+Additional sources of environment variables of all containers
+*/}}
 {{- define "ovn-chassis.envFrom" -}}
 {{- if or .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
 envFrom:
   {{- if .Values.extraEnvVarsCM }}
   - configMapRef:
-      name: {{ .Values.extraEnvVarsCM }}
+      name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsCM "context" $) }}
   {{- end }}
   {{- if .Values.extraEnvVarsSecret }}
   - secretRef:
-      name: {{ .Values.extraEnvVarsSecret }}
+      name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsSecret "context" $) }}
   {{- end }}
 {{- end }}
 {{- end -}}
 
 {{/*
-Volume mounts shared by every container.
-
-The rundir is a hostPath, not an emptyDir, and that is the integration surface: ovs-cni,
-`ovs-vsctl` run by hand on the node, and any other pod that needs the OVS socket all find
-it at this path. An emptyDir here would work for this chart alone and break everything
-around it.
+Volume mounts of all containers
 */}}
-{{- define "ovn-chassis.commonVolumeMounts" -}}
+{{- define "ovn-chassis.volumeMounts" -}}
+- name: empty-dir
+  mountPath: /tmp
+  subPath: tmp-dir
 - name: scripts
   mountPath: /opt/ovn
+  readOnly: true
 - name: ovs-run
-  mountPath: {{ .Values.openvswitch.runPath }}
-  mountPropagation: Bidirectional
+  mountPath: {{ .Values.openvswitch.runPath | quote }}
 {{- if .Values.extraVolumeMounts }}
-{{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) }}
+{{ include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) }}
 {{- end }}
 {{- end -}}
 
 {{/*
-Canonicalise a database remote.
-
-`tcp://host:6642` is what people write, because that is how ovn-kubernetes and most docs
-spell it; `tcp:host:6642` is what ovsdb actually parses. Accept both and emit the second,
-so a working-looking address does not fail at connect time.
+Resources of the containers of Open vSwitch
 */}}
-{{- define "ovn-chassis.sbAddress" -}}
-{{ .Values.ovn.southbound.address | replace "//" "" }}
-{{- end -}}
-
-{{- define "ovn-chassis.nbAddress" -}}
-{{ .Values.ovn.northbound.address | replace "//" "" }}
+{{- define "ovn-chassis.openvswitch.resources" -}}
+{{- if .Values.openvswitch.resources }}
+resources: {{- toYaml .Values.openvswitch.resources | nindent 2 }}
+{{- else if ne .Values.openvswitch.resourcesPreset "none" }}
+resources: {{- include "common.resources.preset" (dict "type" .Values.openvswitch.resourcesPreset) | nindent 2 }}
+{{- end }}
 {{- end -}}
 
 {{/*
-Validate the values that cannot be defaulted.
+Compile all validation errors into a single message
 */}}
 {{- define "ovn-chassis.validateValues" -}}
 {{- $messages := list -}}
-{{- $messages = append $messages (include "ovn-chassis.validateValues.southbound" .) -}}
-{{- $messages = append $messages (include "ovn-chassis.validateValues.gateway" .) -}}
+{{- $messages = append $messages (include "ovn-chassis.validateValues.addresses" .) -}}
 {{- $messages = append $messages (include "ovn-chassis.validateValues.tls" .) -}}
+{{- $messages = append $messages (include "ovn-chassis.validateValues.encapsulation" .) -}}
+{{- $messages = append $messages (include "ovn-chassis.validateValues.gateway" .) -}}
+{{- $messages = append $messages (include "ovn-chassis.validateValues.paths" .) -}}
 {{- $messages = without $messages "" -}}
-{{- $message := join "\n" $messages -}}
-{{- if $message -}}
-{{- printf "\nVALUES VALIDATION:\n%s" $message | fail -}}
+{{- if $messages -}}
+{{- printf "\nVALUES VALIDATION:\n%s" (join "\n" $messages) | fail -}}
 {{- end -}}
 {{- end -}}
 
-{{- define "ovn-chassis.validateValues.southbound" -}}
-{{- if not .Values.ovn.southbound.address -}}
-ovn-chassis: ovn.southbound.address is required.
-
-    ovn-controller has nothing to do without a Southbound database to connect to. Point
-    it at the OVN you already run - the chart never deploys one.
-
-      --set ovn.southbound.address=tcp://SB_HOST:6642
-
-    Accepts a comma-separated list for a RAFT cluster, an ovsdb-relay address, or an
-    ssl: address together with ovn.tls.*
+{{/* Validate values of OVN Chassis - Addresses */}}
+{{- define "ovn-chassis.validateValues.addresses" -}}
+{{- if not .Values.ovn.southbound.address }}
+ovn-chassis: ovn.southbound.address
+    The address of the southbound database is required, e.g. tcp:192.0.2.1:6642.
+{{- end -}}
+{{- range $name := list "southbound" "northbound" -}}
+{{- $value := (get $.Values.ovn $name).address -}}
+{{- if $value -}}
+{{- range $address := splitList "," (include "ovn-chassis.address" (dict "address" $value "context" $)) -}}
+{{- if not (regexMatch "^(tcp|ssl):([^:]+|\\[[0-9A-Fa-f:.]+\\]):[0-9]+$" $address) }}
+ovn-chassis: ovn.{{ $name }}.address
+    "{{ $address }}" must have the format tcp:HOST:PORT or ssl:HOST:PORT.
+{{- else if and (eq $name "southbound") (ne (hasPrefix "ssl:" $address) $.Values.ovn.tls.enabled) }}
+ovn-chassis: ovn.{{ $name }}.address
+    {{ ternary "With ovn.tls.enabled=true, the address must start with ssl:" "An address with ssl: needs ovn.tls.enabled=true" $.Values.ovn.tls.enabled }} ({{ $address }}).
 {{- end -}}
 {{- end -}}
-
-{{- define "ovn-chassis.validateValues.gateway" -}}
-{{- if and .Values.ovn.gateway.enabled (not .Values.ovn.provider.createBridge) (not .Values.ovn.provider.bridgeMappings) -}}
-ovn-chassis: ovn.gateway.enabled is on but this chart will not create the provider bridge.
-
-    These nodes will advertise `enable-chassis-as-gw`, so Neutron may schedule tenant
-    routers' external gateway ports onto them. If bridge {{ .Values.ovn.provider.bridge }}
-    does not already exist on EVERY targeted node, that traffic is black-holed - and it
-    fails silently: the port binds and the router reports healthy.
-
-    Either prepare the bridge out of band and re-run with
-      --set ovn.provider.bridgeMappings={{ .Values.ovn.provider.physicalNetwork }}:{{ .Values.ovn.provider.bridge }}
-    to acknowledge it, or let the chart create it with
-      --set ovn.provider.createBridge=true --set ovn.provider.interface=<nic-without-ip>
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
+{{/* Validate values of OVN Chassis - TLS */}}
 {{- define "ovn-chassis.validateValues.tls" -}}
 {{- $tls := .Values.ovn.tls -}}
-{{- if and $tls.enabled (not $tls.existingSecret) (not $tls.nodeCertificates) -}}
-ovn-chassis: ovn.tls.enabled requires ovn.tls.existingSecret (keys: tls.crt, tls.key, ca.crt)
-    or ovn.tls.nodeCertificates.
-{{- else if and $tls.enabled $tls.existingSecret $tls.nodeCertificates -}}
-ovn-chassis: set either ovn.tls.existingSecret or ovn.tls.nodeCertificates, not both.
-{{- else if and $tls.enabled $tls.nodeCertificates (not $tls.caCertificate) -}}
-ovn-chassis: ovn.tls.nodeCertificates requires ovn.tls.caCertificate.
+{{- if $tls.enabled -}}
+{{- if and $tls.existingSecret $tls.nodeCertificates }}
+ovn-chassis: ovn.tls.existingSecret, ovn.tls.nodeCertificates
+    Set only one of them.
+{{- else if not (or $tls.existingSecret $tls.nodeCertificates) }}
+ovn-chassis: ovn.tls.existingSecret, ovn.tls.nodeCertificates
+    One of them is required for TLS.
+{{- end -}}
+{{- if and $tls.nodeCertificates (not $tls.caCertificate) }}
+ovn-chassis: ovn.tls.caCertificate
+    The certificate authority is required with ovn.tls.nodeCertificates.
+{{- end -}}
+{{- range $node, $pair := $tls.nodeCertificates -}}
+{{- if not (and $pair.cert $pair.key) }}
+ovn-chassis: ovn.tls.nodeCertificates.{{ $node }}
+    The keys "cert" and "key" are required.
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of OVN Chassis - Encapsulation */}}
+{{- define "ovn-chassis.validateValues.encapsulation" -}}
+{{- if not (regexMatch "^(geneve|vxlan)(,(geneve|vxlan))?$" .Values.ovn.encapType) }}
+ovn-chassis: ovn.encapType
+    Must be geneve, vxlan or both separated by a comma.
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of OVN Chassis - Gateway */}}
+{{- define "ovn-chassis.validateValues.gateway" -}}
+{{- if and .Values.ovn.gateway.enabled (not .Values.ovn.provider.createBridge) (not .Values.ovn.provider.bridgeMappings) }}
+ovn-chassis: ovn.gateway.enabled
+    Without the bridge to the external network, the traffic of the routers is lost. Set
+    ovn.provider.createBridge=true, or create the bridge {{ .Values.ovn.provider.bridge }} on all nodes and confirm it with
+    ovn.provider.bridgeMappings={{ .Values.ovn.provider.physicalNetwork }}:{{ .Values.ovn.provider.bridge }}.
+{{- end -}}
+{{- if and .Values.ovn.provider.interface (not .Values.ovn.provider.createBridge) }}
+ovn-chassis: ovn.provider.interface
+    This needs ovn.provider.createBridge=true.
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of OVN Chassis - Paths */}}
+{{- define "ovn-chassis.validateValues.paths" -}}
+{{- range $name := list "dbPath" "runPath" -}}
+{{- if not (hasPrefix "/" (get $.Values.openvswitch $name)) }}
+ovn-chassis: openvswitch.{{ $name }}
+    An absolute path is required.
+{{- end -}}
 {{- end -}}
 {{- end -}}

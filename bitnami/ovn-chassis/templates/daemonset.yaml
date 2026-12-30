@@ -3,7 +3,6 @@ Copyright Broadcom, Inc. All Rights Reserved.
 SPDX-License-Identifier: APACHE-2.0
 */}}
 
-{{- include "ovn-chassis.validateValues" . }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -14,41 +13,42 @@ metadata:
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
+  {{- if .Values.updateStrategy }}
+  updateStrategy: {{- toYaml .Values.updateStrategy | nindent 4 }}
+  {{- end }}
+  # Keep these labels. A change would need a new DaemonSet, which interrupts the network of all nodes
   selector:
     matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 6 }}
-  updateStrategy: {{- toYaml .Values.updateStrategy | nindent 4 }}
   template:
     metadata:
-      labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 8 }}
-        {{- if .Values.podLabels }}
-        {{- include "common.tplvalues.render" (dict "value" .Values.podLabels "context" $) | nindent 8 }}
-        {{- end }}
       annotations:
-        # Roll the pods when the scripts change. Without this a values edit that only
-        # touches the entrypoint updates the ConfigMap and nothing else happens.
-        checksum/scripts: {{ include (print $.Template.BasePath "/configmap-scripts.yaml") . | sha256sum }}
-        {{- if .Values.commonAnnotations }}
-        {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 8 }}
-        {{- end }}
+        checksum/scripts: {{ include (print $.Template.BasePath "/scripts-configmap.yaml") . | sha256sum }}
         {{- if .Values.podAnnotations }}
         {{- include "common.tplvalues.render" (dict "value" .Values.podAnnotations "context" $) | nindent 8 }}
         {{- end }}
+      {{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.commonLabels .Values.podLabels ) "context" . ) }}
+      labels: {{- include "common.labels.standard" ( dict "customLabels" $podLabels "context" $ ) | nindent 8 }}
     spec:
       {{- include "ovn-chassis.imagePullSecrets" . | nindent 6 }}
       serviceAccountName: {{ include "ovn-chassis.serviceAccountName" . }}
-      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
-      # Host network is not a hardening choice to revisit: the tunnel endpoint must be a
-      # node address, and ovs-vswitchd programs the node's datapath.
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      # The tunnels use the addresses of the node, and Open vSwitch its interfaces
       hostNetwork: true
-      dnsPolicy: {{ .Values.dnsPolicy }}
-      {{- if .Values.priorityClassName }}
-      priorityClassName: {{ .Values.priorityClassName | quote }}
+      dnsPolicy: {{ .Values.dnsPolicy | default "ClusterFirstWithHostNet" }}
+      {{- if .Values.dnsConfig }}
+      dnsConfig: {{- include "common.tplvalues.render" (dict "value" .Values.dnsConfig "context" $) | nindent 8 }}
       {{- end }}
       {{- if .Values.hostAliases }}
       hostAliases: {{- include "common.tplvalues.render" (dict "value" .Values.hostAliases "context" $) | nindent 8 }}
       {{- end }}
+      {{- if .Values.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.podSecurityContext "context" $) | nindent 8 }}
+      {{- end }}
       {{- if .Values.affinity }}
       affinity: {{- include "common.tplvalues.render" (dict "value" .Values.affinity "context" $) | nindent 8 }}
+      {{- else }}
+      affinity:
+        nodeAffinity: {{- include "common.affinities.nodes" (dict "type" .Values.nodeAffinityPreset.type "key" .Values.nodeAffinityPreset.key "values" .Values.nodeAffinityPreset.values) | nindent 10 }}
       {{- end }}
       {{- if .Values.nodeSelector }}
       nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.nodeSelector "context" $) | nindent 8 }}
@@ -56,28 +56,36 @@ spec:
       {{- if .Values.tolerations }}
       tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.tolerations "context" $) | nindent 8 }}
       {{- end }}
-      {{- if .Values.podSecurityContext.enabled }}
-      securityContext: {{- omit .Values.podSecurityContext "enabled" | toYaml | nindent 8 }}
+      {{- if .Values.priorityClassName }}
+      priorityClassName: {{ .Values.priorityClassName | quote }}
       {{- end }}
+      {{- if .Values.runtimeClassName }}
+      runtimeClassName: {{ .Values.runtimeClassName | quote }}
+      {{- end }}
+      {{- if .Values.schedulerName }}
+      schedulerName: {{ .Values.schedulerName | quote }}
+      {{- end }}
+      {{- if .Values.terminationGracePeriodSeconds }}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- end }}
+      {{- $loadKernelModule := and .Values.openvswitch.enabled .Values.openvswitch.loadKernelModule }}
+      {{- if or $loadKernelModule .Values.initContainers }}
       initContainers:
-        {{- if and .Values.openvswitch.enabled .Values.openvswitch.loadKernelModule }}
+        {{- if $loadKernelModule }}
         - name: load-kernel-module
-          image: {{ include "ovn-chassis.ovsImage" . }}
-          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          image: {{ include "ovn-chassis.openvswitch.image" . }}
+          imagePullPolicy: {{ .Values.openvswitch.image.pullPolicy | quote }}
           {{- if .Values.containerSecurityContext.enabled }}
-          securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 12 }}
           {{- end }}
           command:
             - /bin/bash
-            - -c
+            - -ec
+          args:
             - |
-              set -eu
-              # Already built in or already loaded is success, not an error.
-              if [ -d /sys/module/openvswitch ]; then
-                echo "openvswitch module already present"; exit 0
-              fi
-              modprobe openvswitch
+              [[ -d /sys/module/openvswitch ]] || modprobe openvswitch
+          {{- include "ovn-chassis.openvswitch.resources" . | nindent 10 }}
+          terminationMessagePolicy: FallbackToLogsOnError
           volumeMounts:
             - name: lib-modules
               mountPath: /lib/modules
@@ -86,97 +94,132 @@ spec:
         {{- if .Values.initContainers }}
         {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" $) | nindent 8 }}
         {{- end }}
+      {{- end }}
       containers:
         {{- if .Values.openvswitch.enabled }}
         - name: ovsdb-server
-          image: {{ include "ovn-chassis.ovsImage" . }}
-          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          image: {{ include "ovn-chassis.openvswitch.image" . }}
+          imagePullPolicy: {{ .Values.openvswitch.image.pullPolicy | quote }}
           {{- if .Values.containerSecurityContext.enabled }}
-          securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 12 }}
           {{- end }}
-          command: ["/opt/ovn/ovs-db.sh"]
+          {{- if .Values.diagnosticMode.enabled }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 12 }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 12 }}
+          {{- else }}
+          command:
+            - /opt/ovn/ovsdb-server.sh
+          {{- end }}
           env:
-            - name: OVS_DB_DIR
+            {{- include "ovn-chassis.env" . | nindent 12 }}
+            - name: OVS_DBDIR
               value: {{ .Values.openvswitch.dbPath | quote }}
-            - name: OVS_RUN_DIR
-              value: {{ .Values.openvswitch.runPath | quote }}
-            {{- include "ovn-chassis.commonEnv" . | nindent 12 }}
           {{- include "ovn-chassis.envFrom" . | nindent 10 }}
-          {{- if .Values.openvswitch.resources }}
-          resources: {{- toYaml .Values.openvswitch.resources | nindent 12 }}
-          {{- else if ne .Values.openvswitch.resourcesPreset "none" }}
-          resources: {{- include "common.resources.preset" (dict "type" .Values.openvswitch.resourcesPreset) | nindent 12 }}
-          {{- end }}
-          livenessProbe:
+          {{- if not .Values.diagnosticMode.enabled }}
+          {{- if .Values.openvswitch.livenessProbe.enabled }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.openvswitch.livenessProbe "enabled") "context" $) | nindent 12 }}
             exec:
-              command: ["/usr/bin/ovs-vsctl", "--db=unix:{{ .Values.openvswitch.runPath }}/db.sock", "--timeout=10", "show"]
-            initialDelaySeconds: 15
-            periodSeconds: 30
-            timeoutSeconds: 15
-            failureThreshold: 5
+              command:
+                - ovs-appctl
+                - --target=ovsdb-server
+                - version
+          {{- end }}
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - ovs-appctl
+                  - --target=ovsdb-server
+                  - exit
+          {{- end }}
+          {{- include "ovn-chassis.openvswitch.resources" . | nindent 10 }}
+          terminationMessagePolicy: FallbackToLogsOnError
           volumeMounts:
-            {{- include "ovn-chassis.commonVolumeMounts" . | nindent 12 }}
+            {{- include "ovn-chassis.volumeMounts" . | nindent 12 }}
             - name: ovs-db
-              mountPath: {{ .Values.openvswitch.dbPath }}
+              mountPath: {{ .Values.openvswitch.dbPath | quote }}
         - name: ovs-vswitchd
-          image: {{ include "ovn-chassis.ovsImage" . }}
-          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          image: {{ include "ovn-chassis.openvswitch.image" . }}
+          imagePullPolicy: {{ .Values.openvswitch.image.pullPolicy | quote }}
           {{- if .Values.containerSecurityContext.enabled }}
-          securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 12 }}
           {{- end }}
-          command: ["/opt/ovn/ovs-vswitchd.sh"]
+          {{- if .Values.diagnosticMode.enabled }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 12 }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 12 }}
+          {{- else }}
+          command:
+            - /opt/ovn/ovs-vswitchd.sh
+          {{- end }}
           env:
-            - name: OVS_RUN_DIR
-              value: {{ .Values.openvswitch.runPath | quote }}
-            {{- include "ovn-chassis.commonEnv" . | nindent 12 }}
+            {{- include "ovn-chassis.env" . | nindent 12 }}
           {{- include "ovn-chassis.envFrom" . | nindent 10 }}
-          {{- if .Values.openvswitch.resources }}
-          resources: {{- toYaml .Values.openvswitch.resources | nindent 12 }}
-          {{- else if ne .Values.openvswitch.resourcesPreset "none" }}
-          resources: {{- include "common.resources.preset" (dict "type" .Values.openvswitch.resourcesPreset) | nindent 12 }}
-          {{- end }}
-          livenessProbe:
+          {{- if not .Values.diagnosticMode.enabled }}
+          {{- if .Values.openvswitch.livenessProbe.enabled }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.openvswitch.livenessProbe "enabled") "context" $) | nindent 12 }}
             exec:
-              command: ["/usr/bin/ovs-appctl", "-t", "ovs-vswitchd", "version"]
-            initialDelaySeconds: 30
-            periodSeconds: 30
-            timeoutSeconds: 15
-            failureThreshold: 5
+              command:
+                - ovs-appctl
+                - --target=ovs-vswitchd
+                - version
+          {{- end }}
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - ovs-appctl
+                  - --target=ovs-vswitchd
+                  - exit
+          {{- end }}
+          {{- include "ovn-chassis.openvswitch.resources" . | nindent 10 }}
+          terminationMessagePolicy: FallbackToLogsOnError
           volumeMounts:
-            {{- include "ovn-chassis.commonVolumeMounts" . | nindent 12 }}
+            {{- include "ovn-chassis.volumeMounts" . | nindent 12 }}
             - name: lib-modules
               mountPath: /lib/modules
               readOnly: true
         {{- end }}
         - name: ovn-controller
-          image: {{ include "ovn-chassis.ovnImage" . }}
+          image: {{ include "ovn-chassis.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
           {{- if .Values.containerSecurityContext.enabled }}
-          securityContext: {{- omit .Values.containerSecurityContext "enabled" | toYaml | nindent 12 }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 12 }}
           {{- end }}
-          command: ["/opt/ovn/ovn-controller.sh"]
+          {{- if .Values.diagnosticMode.enabled }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 12 }}
+          {{- else if .Values.command }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.command "context" $) | nindent 12 }}
+          {{- else }}
+          command:
+            - /opt/ovn/ovn-controller.sh
+          {{- end }}
+          {{- if .Values.diagnosticMode.enabled }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 12 }}
+          {{- else if .Values.args }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.args "context" $) | nindent 12 }}
+          {{- end }}
           env:
-            - name: OVS_RUN_DIR
-              value: {{ .Values.openvswitch.runPath | quote }}
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
             - name: OVN_RUNDIR
               value: /run/ovn
-            - name: OVN_SB_ADDRESS
-              value: {{ include "ovn-chassis.sbAddress" . | quote }}
-            {{- if .Values.ovn.northbound.address }}
-            # Not used by ovn-controller. Present so `ovn-nbctl` works when you exec in.
-            - name: OVN_NB_DB
-              value: {{ include "ovn-chassis.nbAddress" . | quote }}
-            {{- end }}
             - name: OVN_SB_DB
-              value: {{ include "ovn-chassis.sbAddress" . | quote }}
+              value: {{ include "ovn-chassis.address" (dict "address" .Values.ovn.southbound.address "context" $) | quote }}
+            {{- if .Values.ovn.northbound.address }}
+            # Only for ovn-nbctl
+            - name: OVN_NB_DB
+              value: {{ include "ovn-chassis.address" (dict "address" .Values.ovn.northbound.address "context" $) | quote }}
+            {{- end }}
             - name: OVN_ENCAP_TYPE
               value: {{ .Values.ovn.encapType | quote }}
             - name: OVN_ENCAP_INTERFACE
               value: {{ .Values.ovn.encapInterface | quote }}
-            - name: OVN_ENCAP_ADDRESS
-              value: {{ .Values.ovn.encapAddress | quote }}
-            - name: OVN_SYSTEM_ID
-              value: {{ .Values.ovn.systemID | quote }}
             - name: OVN_HOSTNAME_SUFFIX
               value: {{ .Values.ovn.hostnameSuffix | quote }}
             - name: OVN_BRIDGE
@@ -193,35 +236,64 @@ spec:
               value: {{ .Values.ovn.provider.interface | quote }}
             - name: OVN_LOG_LEVEL
               value: {{ .Values.ovn.logLevel | quote }}
-            {{- include "ovn-chassis.commonEnv" . | nindent 12 }}
+            {{- include "ovn-chassis.env" . | nindent 12 }}
           {{- include "ovn-chassis.envFrom" . | nindent 10 }}
+          {{- if not .Values.diagnosticMode.enabled }}
+          {{- if .Values.customStartupProbe }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customStartupProbe "context" $) | nindent 12 }}
+          {{- else if .Values.startupProbe.enabled }}
+          startupProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.startupProbe "enabled") "context" $) | nindent 12 }}
+            exec:
+              command:
+                - ovn-appctl
+                - --target=ovn-controller
+                - version
+          {{- end }}
+          {{- if .Values.customLivenessProbe }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customLivenessProbe "context" $) | nindent 12 }}
+          {{- else if .Values.livenessProbe.enabled }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.livenessProbe "enabled") "context" $) | nindent 12 }}
+            exec:
+              command:
+                - ovn-appctl
+                - --target=ovn-controller
+                - version
+          {{- end }}
+          {{- if .Values.customReadinessProbe }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customReadinessProbe "context" $) | nindent 12 }}
+          {{- else if .Values.readinessProbe.enabled }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.readinessProbe "enabled") "context" $) | nindent 12 }}
+            exec:
+              command:
+                - /opt/ovn/ovn-controller-readiness.sh
+          {{- end }}
+          {{- end }}
+          {{- if .Values.lifecycleHooks }}
+          lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.lifecycleHooks "context" $) | nindent 12 }}
+          {{- else if not .Values.diagnosticMode.enabled }}
+          lifecycle:
+            preStop:
+              exec:
+                # Keep the chassis, its ports and the flows. The next pod of the node continues with them
+                command:
+                  - ovn-appctl
+                  - --target=ovn-controller
+                  - exit
+                  - --restart
+          {{- end }}
           {{- if .Values.resources }}
           resources: {{- toYaml .Values.resources | nindent 12 }}
           {{- else if ne .Values.resourcesPreset "none" }}
           resources: {{- include "common.resources.preset" (dict "type" .Values.resourcesPreset) | nindent 12 }}
           {{- end }}
-          {{- if .Values.customLivenessProbe }}
-          livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customLivenessProbe "context" $) | nindent 12 }}
-          {{- else if .Values.livenessProbe.enabled }}
-          livenessProbe:
-            exec:
-              command: ["/usr/bin/ovn-appctl", "-t", "ovn-controller", "version"]
-            {{- include "common.tplvalues.render" (dict "value" (omit .Values.livenessProbe "enabled") "context" $) | nindent 12 }}
-          {{- end }}
-          {{- if .Values.customReadinessProbe }}
-          readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.customReadinessProbe "context" $) | nindent 12 }}
-          {{- else if .Values.readinessProbe.enabled }}
-          readinessProbe:
-            exec:
-              command: ["/opt/ovn/ovn-controller-probe.sh"]
-            {{- include "common.tplvalues.render" (dict "value" (omit .Values.readinessProbe "enabled") "context" $) | nindent 12 }}
-          {{- end }}
+          terminationMessagePolicy: FallbackToLogsOnError
           volumeMounts:
-            {{- include "ovn-chassis.commonVolumeMounts" . | nindent 12 }}
-            - name: ovn-run
+            {{- include "ovn-chassis.volumeMounts" . | nindent 12 }}
+            - name: empty-dir
               mountPath: /run/ovn
+              subPath: run-dir
             {{- if .Values.ovn.tls.enabled }}
-            - name: ovn-tls
+            - name: tls
               mountPath: /etc/ovn/tls
               readOnly: true
             {{- end }}
@@ -229,32 +301,29 @@ spec:
         {{- include "common.tplvalues.render" (dict "value" .Values.sidecars "context" $) | nindent 8 }}
         {{- end }}
       volumes:
+        - name: empty-dir
+          emptyDir: {}
         - name: scripts
           configMap:
-            name: {{ printf "%s-scripts" (include "common.names.fullname" .) }}
+            name: {{ include "ovn-chassis.scriptsName" . }}
             defaultMode: 0755
+        # On the node, because other programs connect to Open vSwitch here
         - name: ovs-run
           hostPath:
-            path: {{ .Values.openvswitch.runPath }}
+            path: {{ .Values.openvswitch.runPath | quote }}
             type: DirectoryOrCreate
         {{- if .Values.openvswitch.enabled }}
         - name: ovs-db
           hostPath:
-            path: {{ .Values.openvswitch.dbPath }}
+            path: {{ .Values.openvswitch.dbPath | quote }}
             type: DirectoryOrCreate
-        {{- end }}
         - name: lib-modules
           hostPath:
             path: /lib/modules
             type: Directory
-        # Pod-local on purpose. Nothing outside this pod consumes ovn-controller's
-        # unixctl socket, and putting it on the host would only invite debugging from the
-        # node - which needs client binaries the node does not have, and installing them
-        # drags in the OVS systemd units that then fight for db.sock.
-        - name: ovn-run
-          emptyDir: {}
+        {{- end }}
         {{- if .Values.ovn.tls.enabled }}
-        - name: ovn-tls
+        - name: tls
           secret:
             secretName: {{ include "ovn-chassis.tlsSecretName" . }}
             defaultMode: 0400

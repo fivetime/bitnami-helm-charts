@@ -11,7 +11,7 @@ apiVersion: v2
 appVersion: 3.3.9
 dependencies:
 - name: common
-  repository: oci://registry-1.docker.io/bitnamicharts
+  repository: file://../common
   tags:
   - bitnami-common
   version: 2.x.x
@@ -37,6 +37,6 @@ maintainers:
 name: ovn-ovsdb-relay
 sources:
 - https://github.com/openvswitch/ovs
-- https://github.com/bitnami/charts/tree/main/bitnami/ovn-ovsdb-relay
+- https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/ovn-ovsdb-relay
 type: application
-version: 0.2.0
+version: 1.0.0

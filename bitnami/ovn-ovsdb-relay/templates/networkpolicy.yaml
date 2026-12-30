@@ -59,6 +59,10 @@ spec:
         {{- end }}
       {{- if not .Values.networkPolicy.allowExternal }}
       from:
+        # Never empty: an empty list would admit every source
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 14 }}
+              app.kubernetes.io/component: relay
         {{- if .Values.networkPolicy.addExternalClientAccess }}
         - podSelector:
             matchLabels:

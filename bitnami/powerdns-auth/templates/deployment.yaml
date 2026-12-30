@@ -33,6 +33,9 @@ spec:
         {{- end }}
         {{- /* The secret contains generated values, which differ each time it is rendered */}}
         checksum/secret: {{ list .Values.webserver.password .Values.webserver.apiKey .Values.externalDatabase.password | toJson | sha256sum }}
+        {{- if .Values.oauth2Proxy.enabled }}
+        checksum/oauth2-proxy: {{ include (print $.Template.BasePath "/oauth2-proxy/configmap.yaml") . | sha256sum }}
+        {{- end }}
         {{- if .Values.podAnnotations }}
         {{- include "common.tplvalues.render" (dict "value" .Values.podAnnotations "context" $) | nindent 8 }}
         {{- end }}
@@ -285,6 +288,77 @@ spec:
             {{- if .Values.extraVolumeMounts }}
             {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) | nindent 12 }}
             {{- end }}
+        {{- if .Values.oauth2Proxy.enabled }}
+        - name: oauth2-proxy
+          image: {{ include "powerdns-auth.oauth2Proxy.image" . }}
+          imagePullPolicy: {{ .Values.oauth2Proxy.image.pullPolicy }}
+          {{- if .Values.oauth2Proxy.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.oauth2Proxy.containerSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
+          args:
+            - --config=/etc/oauth2-proxy/oauth2-proxy.cfg
+            - --alpha-config=/etc/oauth2-proxy/alpha.yaml
+            {{- if .Values.oauth2Proxy.extraArgs }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.oauth2Proxy.extraArgs "context" $) | nindent 12 }}
+            {{- end }}
+          {{- if .Values.oauth2Proxy.extraEnvVars }}
+          env: {{- include "common.tplvalues.render" (dict "value" .Values.oauth2Proxy.extraEnvVars "context" $) | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: oauth2-proxy
+              containerPort: {{ .Values.oauth2Proxy.containerPorts.http }}
+          {{- if not .Values.diagnosticMode.enabled }}
+          {{- if .Values.oauth2Proxy.customLivenessProbe }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.oauth2Proxy.customLivenessProbe "context" $) | nindent 12 }}
+          {{- else if .Values.oauth2Proxy.livenessProbe.enabled }}
+          livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.oauth2Proxy.livenessProbe "enabled") "context" $) | nindent 12 }}
+            httpGet:
+              path: /ping
+              port: oauth2-proxy
+              scheme: {{ ternary "HTTPS" "HTTP" .Values.oauth2Proxy.tls.enabled }}
+          {{- end }}
+          {{- if .Values.oauth2Proxy.customReadinessProbe }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.oauth2Proxy.customReadinessProbe "context" $) | nindent 12 }}
+          {{- else if .Values.oauth2Proxy.readinessProbe.enabled }}
+          readinessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.oauth2Proxy.readinessProbe "enabled") "context" $) | nindent 12 }}
+            httpGet:
+              path: /ping
+              port: oauth2-proxy
+              scheme: {{ ternary "HTTPS" "HTTP" .Values.oauth2Proxy.tls.enabled }}
+          {{- end }}
+          {{- end }}
+          {{- if .Values.oauth2Proxy.lifecycleHooks }}
+          lifecycle: {{- include "common.tplvalues.render" (dict "value" .Values.oauth2Proxy.lifecycleHooks "context" $) | nindent 12 }}
+          {{- else if semverCompare ">=1.30-0" (include "common.capabilities.kubeVersion" .) }}
+          lifecycle:
+            preStop:
+              # Keep serving until the endpoints are updated. The image has no sleep command
+              sleep:
+                seconds: 5
+          {{- end }}
+          {{- if .Values.oauth2Proxy.resources }}
+          resources: {{- toYaml .Values.oauth2Proxy.resources | nindent 12 }}
+          {{- else if ne .Values.oauth2Proxy.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.oauth2Proxy.resourcesPreset) | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: oauth2-proxy-config
+              mountPath: /etc/oauth2-proxy
+              readOnly: true
+            - name: oauth2-proxy-secrets
+              mountPath: /run/secrets/oauth2-proxy
+              readOnly: true
+            {{- if .Values.oauth2Proxy.tls.enabled }}
+            - name: oauth2-proxy-tls
+              mountPath: /run/secrets/oauth2-proxy-tls
+              readOnly: true
+            {{- end }}
+            {{- if or .Values.oauth2Proxy.jwksCA.existingConfigmap .Values.oauth2Proxy.jwksCA.existingSecret }}
+            - name: oauth2-proxy-jwks-ca
+              mountPath: /run/secrets/oauth2-proxy-jwks-ca
+              readOnly: true
+            {{- end }}
+        {{- end }}
         {{- if .Values.sidecars }}
         {{- include "common.tplvalues.render" (dict "value" .Values.sidecars "context" $) | nindent 8 }}
         {{- end }}
@@ -299,6 +373,44 @@ spec:
           persistentVolumeClaim:
             claimName: {{ tpl .Values.geoip.existingClaim . }}
             readOnly: true
+        {{- end }}
+        {{- if .Values.oauth2Proxy.enabled }}
+        - name: oauth2-proxy-config
+          configMap:
+            name: {{ include "powerdns-auth.oauth2Proxy.fullname" . }}
+        - name: oauth2-proxy-secrets
+          projected:
+            sources:
+              - secret:
+                  name: {{ include "powerdns-auth.secretName" . }}
+                  items:
+                    - key: webserver-api-key
+                      path: api-key
+              - secret:
+                  name: {{ include "powerdns-auth.oauth2Proxy.secretName" . }}
+                  items:
+                    - key: cookie-secret
+                      path: cookie-secret
+        {{- if .Values.oauth2Proxy.tls.enabled }}
+        - name: oauth2-proxy-tls
+          secret:
+            secretName: {{ tpl .Values.oauth2Proxy.tls.existingSecret . }}
+        {{- end }}
+        {{- if .Values.oauth2Proxy.jwksCA.existingConfigmap }}
+        - name: oauth2-proxy-jwks-ca
+          configMap:
+            name: {{ tpl .Values.oauth2Proxy.jwksCA.existingConfigmap . }}
+            items:
+              - key: {{ .Values.oauth2Proxy.jwksCA.key }}
+                path: ca.crt
+        {{- else if .Values.oauth2Proxy.jwksCA.existingSecret }}
+        - name: oauth2-proxy-jwks-ca
+          secret:
+            secretName: {{ tpl .Values.oauth2Proxy.jwksCA.existingSecret . }}
+            items:
+              - key: {{ .Values.oauth2Proxy.jwksCA.key }}
+                path: ca.crt
+        {{- end }}
         {{- end }}
         {{- if .Values.extraVolumes }}
         {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" $) | nindent 8 }}

@@ -35,6 +35,11 @@ spec:
           protocol: TCP
         - port: {{ include "powerdns-auth.database.port" . }}
           protocol: TCP
+        {{- if .Values.oauth2Proxy.enabled }}
+        # The public keys of the issuer
+        - port: {{ include "powerdns-auth.oauth2Proxy.jwksPort" . }}
+          protocol: TCP
+        {{- end }}
     {{- if .Values.networkPolicy.extraEgress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraEgress "context" $ ) | nindent 4 }}
     {{- end }}
@@ -47,6 +52,10 @@ spec:
           protocol: TCP
         {{- if .Values.webserver.enabled }}
         - port: {{ .Values.containerPorts.http }}
+          protocol: TCP
+        {{- end }}
+        {{- if .Values.oauth2Proxy.enabled }}
+        - port: {{ .Values.oauth2Proxy.containerPorts.http }}
           protocol: TCP
         {{- end }}
       {{- if not .Values.networkPolicy.allowExternal }}

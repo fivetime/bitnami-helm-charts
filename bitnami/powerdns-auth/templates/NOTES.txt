@@ -53,11 +53,16 @@ The API is at http://{{ $fullname }}-webserver.{{ $namespace }}.svc.{{ .Values.c
 
 The web page and the metrics at /metrics need the password in webserver-password instead, with any user name.
 {{- end }}
+{{- if .Values.oauth2Proxy.enabled }}
+
+With an access token of {{ tpl .Values.oauth2Proxy.issuerURL . }}, the zones are also available at {{ ternary "https" "http" .Values.oauth2Proxy.tls.enabled }}://{{ include "powerdns-auth.oauth2Proxy.fullname" . }}.{{ $namespace }}.svc.{{ .Values.clusterDomain }}:{{ .Values.oauth2Proxy.service.ports.http }}.
+{{- end }}
 {{- end }}
 
 {{- include "common.warnings.rollingTag" .Values.image }}
-{{- include "common.warnings.resources" (dict "sections" (list "" "dbInit") "context" $) }}
-{{- $images := list .Values.image .Values.databaseClient.postgresql.image .Values.databaseClient.mysql.image }}
+{{- include "common.warnings.rollingTag" .Values.oauth2Proxy.image }}
+{{- include "common.warnings.resources" (dict "sections" (ternary (list "" "dbInit" "oauth2Proxy") (list "" "dbInit") .Values.oauth2Proxy.enabled) "context" $) }}
+{{- $images := list .Values.image .Values.databaseClient.postgresql.image .Values.databaseClient.mysql.image .Values.oauth2Proxy.image }}
 {{- include "common.warnings.modifiedImages" (dict "images" $images "context" $) }}
 {{- include "common.errors.insecureImages" (dict "images" $images "context" $) }}
 {{- include "powerdns-auth.validateValues" . }}

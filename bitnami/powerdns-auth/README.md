@@ -145,6 +145,48 @@ PowerDNS-Admin 的 API 地址填 `http://<fullname>-webserver:8081`。
 
 需要从集群外访问时，启用 `ingress`。**API 密钥可以修改所有域名，请务必使用 TLS，并限制来源地址。**
 
+### OAuth2 Proxy
+
+API 密钥可以修改所有设置，也没有有效期。启用 OAuth2 Proxy 后，程序可以改用身份服务签发的短期令牌（JWT）：
+
+```yaml
+oauth2Proxy:
+  enabled: true
+  issuerURL: https://sso.example.com/application/o/dns-api/
+  jwksURL: https://sso.example.com/application/o/dns-api/jwks/
+  clientID: dns-api
+```
+
+```console
+curl -H "Authorization: Bearer $TOKEN" http://dns-powerdns-auth-oauth2-proxy:4180/api/v1/servers/localhost/zones
+```
+
+每个 Pod 里的 sidecar 检查令牌的签名、签发者、受众和有效期，然后加上 API 密钥转给 PowerDNS。它只用于程序之间的调用，不能用浏览器登录。`<fullname>-webserver` 不受影响，仍然使用 API 密钥。
+
+- 令牌无效时返回 401，路径不在 `oauth2Proxy.allowedPaths` 里时返回 404。
+- **凡是持有这个 `clientID` 令牌的人，都能修改所有域名，并读取 DNSSEC 私钥**（在域名下的 `cryptokeys` 里）。请在身份服务里限制谁能取得令牌。
+- `issuerURL` 必须和令牌里的 `iss` 完全一致，包括末尾的斜杠。
+- 身份服务使用私有 CA 时，设置 `oauth2Proxy.jwksCA`。
+- 身份服务中断时 sidecar 照常启动。已经取得公钥的副本继续工作，其他副本返回 401，恢复后自动可用。
+- cookie 密钥是程序启动必需的。它自动生成，升级时保持不变；用 `helm template` 部署时每次都会变，请改用 `oauth2Proxy.existingSecret`。
+
+启用 HTTPS，Secret 里要有 `tls.crt` 和 `tls.key`：
+
+```yaml
+oauth2Proxy:
+  tls:
+    enabled: true
+    existingSecret: dns-api-tls
+```
+
+**证书更新后要重启 Pod**，sidecar 不会重新读取它。
+
+sidecar 和 DNS 在同一个 Pod 里，它的容器没有就绪时，这个 Pod 也收不到 DNS 查询：
+
+- `oauth2Proxy.readinessProbe` 默认关闭，避免 API 的问题影响 DNS。启用后也只检查 `/ping`，不检查身份服务。
+- 不启用时，sidecar 崩溃或重启期间，这个 Pod 仍会短暂退出 DNS 服务。请保留至少两个副本。
+- 升级时新的 sidecar 启动失败，更新会停住，旧 Pod 继续服务。
+
 ### Access from outside the cluster
 
 ```yaml
@@ -282,9 +324,9 @@ ServiceMonitor 需要 Prometheus Operator，它会自动使用 Secret 里的用�
 
 ### Network policy
 
-默认允许所有连接。设置 `networkPolicy.allowExternalEgress=false` 后，只能访问 53 端口和数据库端口。LUA 记录的健康检查、使用其他端口的主服务器或从服务器，要加进 `networkPolicy.extraEgress`。
+默认允许所有连接。设置 `networkPolicy.allowExternalEgress=false` 后，只能访问 53 端口、数据库端口和 `oauth2Proxy.jwksURL` 的端口。LUA 记录的健康检查、使用其他端口的主服务器或从服务器，要加进 `networkPolicy.extraEgress`。
 
-网络策略可能按 Pod 的端口判断。数据库或 DNS 服务的 Pod 端口和 Service 端口不同时，也要加上 Pod 的端口。
+网络策略可能按 Pod 的端口判断。数据库、DNS 服务或身份服务的 Pod 端口和 Service 端口不同时，也要加上 Pod 的端口。
 
 ## Troubleshooting
 
@@ -296,6 +338,7 @@ ServiceMonitor 需要 Prometheus Operator，它会自动使用 Secret 里的用�
 | Pod 反复重启，日志有 `Trying to set unknown setting` | `extraConfiguration` 里的名字写错，或者镜像版本太旧 |
 | 刚创建的域名时而返回 `REFUSED` | 其他副本还没有刷新域名列表，见“Caches” |
 | API 返回 401 | API 只接受请求头 `X-API-Key`，不接受网页密码 |
+| OAuth2 Proxy 返回 401 | 查看容器 `oauth2-proxy` 的日志，里面有令牌被拒绝的原因 |
 
 ## Parameters
 
@@ -429,6 +472,59 @@ ServiceMonitor 需要 Prometheus Operator，它会自动使用 Secret 里的用�
 | `dbInit.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if dbInit.resources is set (dbInit.resources is recommended for production). | `nano`           |
 | `dbInit.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                               | `{}`             |
 
+### OAuth2 Proxy parameters
+
+| Name                                                            | Description                                                                                                                                                                                                                               | Value                       |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `oauth2Proxy.enabled`                                           | Add the sidecar and its Service. This needs `webserver.enabled`                                                                                                                                                                           | `false`                     |
+| `oauth2Proxy.image.registry`                                    | OAuth2 Proxy image registry                                                                                                                                                                                                               | `quay.io`                   |
+| `oauth2Proxy.image.repository`                                  | OAuth2 Proxy image repository                                                                                                                                                                                                             | `oauth2-proxy/oauth2-proxy` |
+| `oauth2Proxy.image.digest`                                      | OAuth2 Proxy image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                                              | `""`                        |
+| `oauth2Proxy.image.pullPolicy`                                  | OAuth2 Proxy image pull policy                                                                                                                                                                                                            | `IfNotPresent`              |
+| `oauth2Proxy.image.pullSecrets`                                 | OAuth2 Proxy image pull secrets                                                                                                                                                                                                           | `[]`                        |
+| `oauth2Proxy.issuerURL`                                         | Issuer of the tokens, exactly as in their claim `iss`. Required                                                                                                                                                                           | `""`                        |
+| `oauth2Proxy.jwksURL`                                           | URL with the public keys of the issuer. Required                                                                                                                                                                                          | `""`                        |
+| `oauth2Proxy.clientID`                                          | Client ID, which must be in the claim `aud` of the tokens. Required                                                                                                                                                                       | `""`                        |
+| `oauth2Proxy.allowedPaths`                                      | Paths of the API that are available, including everything below them                                                                                                                                                                      | `[]`                        |
+| `oauth2Proxy.existingSecret`                                    | Name of an existing secret with the key `cookie-secret`, which has 32 random bytes. Generated if empty                                                                                                                                    | `""`                        |
+| `oauth2Proxy.jwksCA.existingConfigmap`                          | Name of an existing ConfigMap with the certificate authority                                                                                                                                                                              | `""`                        |
+| `oauth2Proxy.jwksCA.existingSecret`                             | Name of an existing secret with the certificate authority, instead of a ConfigMap                                                                                                                                                         | `""`                        |
+| `oauth2Proxy.jwksCA.key`                                        | Key of the ConfigMap or secret that contains the certificate authority                                                                                                                                                                    | `ca.crt`                    |
+| `oauth2Proxy.tls.enabled`                                       | Use HTTPS instead of HTTP                                                                                                                                                                                                                 | `false`                     |
+| `oauth2Proxy.tls.existingSecret`                                | Name of an existing secret with the keys `tls.crt` and `tls.key`                                                                                                                                                                          | `""`                        |
+| `oauth2Proxy.extraArgs`                                         | Additional arguments of OAuth2 Proxy                                                                                                                                                                                                      | `[]`                        |
+| `oauth2Proxy.extraEnvVars`                                      | Array with extra environment variables to add to the sidecar                                                                                                                                                                              | `[]`                        |
+| `oauth2Proxy.containerPorts.http`                               | Port on which the sidecar listens                                                                                                                                                                                                         | `4180`                      |
+| `oauth2Proxy.livenessProbe.enabled`                             | Enable livenessProbe                                                                                                                                                                                                                      | `true`                      |
+| `oauth2Proxy.livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                                                                                   | `10`                        |
+| `oauth2Proxy.livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                                                                                          | `10`                        |
+| `oauth2Proxy.livenessProbe.timeoutSeconds`                      | Timeout seconds for livenessProbe                                                                                                                                                                                                         | `5`                         |
+| `oauth2Proxy.livenessProbe.failureThreshold`                    | Failure threshold for livenessProbe                                                                                                                                                                                                       | `6`                         |
+| `oauth2Proxy.livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                                                                                                       | `1`                         |
+| `oauth2Proxy.readinessProbe.enabled`                            | Enable readinessProbe. If it fails, the pod receives no DNS queries either                                                                                                                                                                | `false`                     |
+| `oauth2Proxy.readinessProbe.initialDelaySeconds`                | Initial delay seconds for readinessProbe                                                                                                                                                                                                  | `2`                         |
+| `oauth2Proxy.readinessProbe.periodSeconds`                      | Period seconds for readinessProbe                                                                                                                                                                                                         | `5`                         |
+| `oauth2Proxy.readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                                                                                                        | `5`                         |
+| `oauth2Proxy.readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                                                                                                      | `3`                         |
+| `oauth2Proxy.readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                                                                                                      | `1`                         |
+| `oauth2Proxy.customLivenessProbe`                               | Custom livenessProbe that overrides the default one                                                                                                                                                                                       | `{}`                        |
+| `oauth2Proxy.customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                                                                                                      | `{}`                        |
+| `oauth2Proxy.lifecycleHooks`                                    | for the sidecar to automate configuration before or after startup. By default, it waits 5 seconds before it stops, on Kubernetes 1.30 or later                                                                                            | `{}`                        |
+| `oauth2Proxy.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if oauth2Proxy.resources is set (oauth2Proxy.resources is recommended for production). | `nano`                      |
+| `oauth2Proxy.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                         | `{}`                        |
+| `oauth2Proxy.containerSecurityContext.enabled`                  | Enable the security context of the sidecar                                                                                                                                                                                                | `true`                      |
+| `oauth2Proxy.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                          | `{}`                        |
+| `oauth2Proxy.containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                                                                | `65532`                     |
+| `oauth2Proxy.containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                                                               | `65532`                     |
+| `oauth2Proxy.containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                                                                             | `true`                      |
+| `oauth2Proxy.containerSecurityContext.privileged`               | Set container's Security Context privileged                                                                                                                                                                                               | `false`                     |
+| `oauth2Proxy.containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                                                   | `true`                      |
+| `oauth2Proxy.containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                                                 | `false`                     |
+| `oauth2Proxy.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                                        | `["ALL"]`                   |
+| `oauth2Proxy.containerSecurityContext.seccompProfile.type`      | Set container's Security Context seccomp profile                                                                                                                                                                                          | `RuntimeDefault`            |
+| `oauth2Proxy.service.ports.http`                                | Port of the Service for the sidecar, which is only available inside the cluster                                                                                                                                                           | `4180`                      |
+| `oauth2Proxy.service.annotations`                               | Annotations for the Service of the sidecar                                                                                                                                                                                                | `{}`                        |
+
 ### PowerDNS Auth deployment parameters
 
 | Name                                                | Description                                                                                                                                                                                                       | Value            |
@@ -520,42 +616,42 @@ ServiceMonitor 需要 Prometheus Operator，它会自动使用 Secret 里的用�
 
 ### Traffic Exposure parameters
 
-| Name                                    | Description                                                                                                                      | Value                    |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `service.type`                          | Service type                                                                                                                     | `ClusterIP`              |
-| `service.ports.dns`                     | Port for DNS, over UDP and TCP                                                                                                   | `53`                     |
-| `service.nodePorts`                     | Specify the nodePort(s) value(s) for the LoadBalancer and NodePort service types.                                                | `{}`                     |
-| `service.ipFamilyPolicy`                | IP family policy: SingleStack, PreferDualStack or RequireDualStack                                                               | `""`                     |
-| `service.clusterIP`                     | PowerDNS Auth service Cluster IP                                                                                                 | `""`                     |
-| `service.loadBalancerIP`                | LoadBalancer service IP address                                                                                                  | `""`                     |
-| `service.loadBalancerSourceRanges`      | PowerDNS Auth service Load Balancer sources                                                                                      | `[]`                     |
-| `service.loadBalancerClass`             | service Load Balancer class if service type is `LoadBalancer` (optional, cloud specific)                                         | `""`                     |
-| `service.extraPorts`                    | Extra ports to expose (normally used with the `sidecar` value)                                                                   | `[]`                     |
-| `service.sessionAffinity`               | Session Affinity for Kubernetes service, can be "None" or "ClientIP"                                                             | `None`                   |
-| `service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                      | `{}`                     |
-| `service.labels`                        | Extra labels for the Service, for example for the address pools of Cilium or MetalLB                                             | `{}`                     |
-| `service.annotations`                   | Service annotations                                                                                                              | `{}`                     |
-| `service.externalTrafficPolicy`         | Local keeps the addresses of the clients, which zone transfers, DNS updates and answers by location need                         | `Local`                  |
-| `ingress.enabled`                       | Set to true to enable ingress record generation                                                                                  | `false`                  |
-| `ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                     | `false`                  |
-| `ingress.pathType`                      | Ingress path type                                                                                                                | `ImplementationSpecific` |
-| `ingress.hostname`                      | Default host for the ingress resource                                                                                            | `powerdns-auth.local`    |
-| `ingress.path`                          | The path of the web server and the API. You may need to set this to '/*' in order to use this                                    | `/`                      |
-| `ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations. | `{}`                     |
-| `ingress.ingressClassName`              | Set the ingressClassName on the ingress record for k8s 1.18+                                                                     | `""`                     |
-| `ingress.tls`                           | Enable TLS for `ingress.hostname`, with the certificate of the secret `<hostname>-tls`                                           | `false`                  |
-| `ingress.extraHosts`                    | The list of additional hostnames to be covered with this ingress record.                                                         | `[]`                     |
-| `ingress.extraPaths`                    | Any additional arbitrary paths that may need to be added to the ingress under the main host.                                     | `[]`                     |
-| `ingress.extraTls`                      | The tls configuration for additional hostnames to be covered with this ingress record.                                           | `[]`                     |
-| `ingress.secrets`                       | If you're providing your own certificates, please use this to add the certificates as secrets                                    | `[]`                     |
-| `ingress.extraRules`                    | The list of additional rules to be added to this ingress record. Evaluated as a template                                         | `[]`                     |
-| `networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                              | `true`                   |
-| `networkPolicy.allowExternal`           | Don't require the label `<fullname>-client: "true"` for connections                                                              | `true`                   |
-| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations. Otherwise only DNS and the ports of the configured servers       | `true`                   |
-| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
-| `networkPolicy.extraEgress`             | Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                                | `[]`                     |
-| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                           | `{}`                     |
-| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                       | `{}`                     |
+| Name                                    | Description                                                                                                                                   | Value                    |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `service.type`                          | Service type                                                                                                                                  | `ClusterIP`              |
+| `service.ports.dns`                     | Port for DNS, over UDP and TCP                                                                                                                | `53`                     |
+| `service.nodePorts`                     | Specify the nodePort(s) value(s) for the LoadBalancer and NodePort service types.                                                             | `{}`                     |
+| `service.ipFamilyPolicy`                | IP family policy: SingleStack, PreferDualStack or RequireDualStack                                                                            | `""`                     |
+| `service.clusterIP`                     | PowerDNS Auth service Cluster IP                                                                                                              | `""`                     |
+| `service.loadBalancerIP`                | LoadBalancer service IP address                                                                                                               | `""`                     |
+| `service.loadBalancerSourceRanges`      | PowerDNS Auth service Load Balancer sources                                                                                                   | `[]`                     |
+| `service.loadBalancerClass`             | service Load Balancer class if service type is `LoadBalancer` (optional, cloud specific)                                                      | `""`                     |
+| `service.extraPorts`                    | Extra ports to expose (normally used with the `sidecar` value)                                                                                | `[]`                     |
+| `service.sessionAffinity`               | Session Affinity for Kubernetes service, can be "None" or "ClientIP"                                                                          | `None`                   |
+| `service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                                   | `{}`                     |
+| `service.labels`                        | Extra labels for the Service, for example for the address pools of Cilium or MetalLB                                                          | `{}`                     |
+| `service.annotations`                   | Service annotations                                                                                                                           | `{}`                     |
+| `service.externalTrafficPolicy`         | Local keeps the addresses of the clients, which zone transfers, DNS updates and answers by location need                                      | `Local`                  |
+| `ingress.enabled`                       | Set to true to enable ingress record generation                                                                                               | `false`                  |
+| `ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                                  | `false`                  |
+| `ingress.pathType`                      | Ingress path type                                                                                                                             | `ImplementationSpecific` |
+| `ingress.hostname`                      | Default host for the ingress resource                                                                                                         | `powerdns-auth.local`    |
+| `ingress.path`                          | The path of the web server and the API. You may need to set this to '/*' in order to use this                                                 | `/`                      |
+| `ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.              | `{}`                     |
+| `ingress.ingressClassName`              | Set the ingressClassName on the ingress record for k8s 1.18+                                                                                  | `""`                     |
+| `ingress.tls`                           | Enable TLS for `ingress.hostname`, with the certificate of the secret `<hostname>-tls`                                                        | `false`                  |
+| `ingress.extraHosts`                    | The list of additional hostnames to be covered with this ingress record.                                                                      | `[]`                     |
+| `ingress.extraPaths`                    | Any additional arbitrary paths that may need to be added to the ingress under the main host.                                                  | `[]`                     |
+| `ingress.extraTls`                      | The tls configuration for additional hostnames to be covered with this ingress record.                                                        | `[]`                     |
+| `ingress.secrets`                       | If you're providing your own certificates, please use this to add the certificates as secrets                                                 | `[]`                     |
+| `ingress.extraRules`                    | The list of additional rules to be added to this ingress record. Evaluated as a template                                                      | `[]`                     |
+| `networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                                           | `true`                   |
+| `networkPolicy.allowExternal`           | Don't require the label `<fullname>-client: "true"` for connections                                                                           | `true`                   |
+| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations. Otherwise only DNS and the ports of the database and of `oauth2Proxy.jwksURL` | `true`                   |
+| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                                  | `[]`                     |
+| `networkPolicy.extraEgress`             | Add extra egress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                                             | `[]`                     |
+| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                                        | `{}`                     |
+| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                                    | `{}`                     |
 
 ### Metrics parameters
 

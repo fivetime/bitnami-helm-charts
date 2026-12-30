@@ -458,6 +458,175 @@ dbInit:
   ##
   resources: {}
 
+## @section OAuth2 Proxy parameters
+
+## Sidecar that accepts access tokens (JWT) for the API on its own port, and sends the requests to PowerDNS with the API key
+## ref: https://oauth2-proxy.github.io/oauth2-proxy/
+##
+oauth2Proxy:
+  ## @param oauth2Proxy.enabled Add the sidecar and its Service. This needs `webserver.enabled`
+  ##
+  enabled: false
+  ## OAuth2 Proxy image. The format of its configuration can change between minor versions
+  ## @param oauth2Proxy.image.registry [default: quay.io] OAuth2 Proxy image registry
+  ## @param oauth2Proxy.image.repository [default: oauth2-proxy/oauth2-proxy] OAuth2 Proxy image repository
+  ## @skip oauth2Proxy.image.tag OAuth2 Proxy image tag (immutable tags are recommended)
+  ## @param oauth2Proxy.image.digest OAuth2 Proxy image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param oauth2Proxy.image.pullPolicy OAuth2 Proxy image pull policy
+  ## @param oauth2Proxy.image.pullSecrets OAuth2 Proxy image pull secrets
+  ##
+  image:
+    registry: quay.io
+    repository: oauth2-proxy/oauth2-proxy
+    tag: v7.15.6
+    digest: ""
+    pullPolicy: IfNotPresent
+    pullSecrets: []
+  ## @param oauth2Proxy.issuerURL Issuer of the tokens, exactly as in their claim `iss`. Required
+  ##
+  issuerURL: ""
+  ## @param oauth2Proxy.jwksURL URL with the public keys of the issuer. Required
+  ##
+  jwksURL: ""
+  ## @param oauth2Proxy.clientID Client ID, which must be in the claim `aud` of the tokens. Required
+  ##
+  clientID: ""
+  ## @param oauth2Proxy.allowedPaths [array] Paths of the API that are available, including everything below them
+  ##
+  allowedPaths:
+    - /api/v1/servers/localhost/zones
+  ## @param oauth2Proxy.existingSecret Name of an existing secret with the key `cookie-secret`, which has 32 random bytes. Generated if empty
+  ##
+  existingSecret: ""
+  ## Certificate authority of `oauth2Proxy.jwksURL`, in addition to the public ones
+  ##
+  jwksCA:
+    ## @param oauth2Proxy.jwksCA.existingConfigmap Name of an existing ConfigMap with the certificate authority
+    ##
+    existingConfigmap: ""
+    ## @param oauth2Proxy.jwksCA.existingSecret Name of an existing secret with the certificate authority, instead of a ConfigMap
+    ##
+    existingSecret: ""
+    ## @param oauth2Proxy.jwksCA.key Key of the ConfigMap or secret that contains the certificate authority
+    ##
+    key: ca.crt
+  ## TLS of the port of the sidecar
+  ##
+  tls:
+    ## @param oauth2Proxy.tls.enabled Use HTTPS instead of HTTP
+    ##
+    enabled: false
+    ## @param oauth2Proxy.tls.existingSecret Name of an existing secret with the keys `tls.crt` and `tls.key`
+    ##
+    existingSecret: ""
+  ## @param oauth2Proxy.extraArgs Additional arguments of OAuth2 Proxy
+  ## e.g:
+  ## extraArgs:
+  ##   - --request-logging=false
+  ##
+  extraArgs: []
+  ## @param oauth2Proxy.extraEnvVars Array with extra environment variables to add to the sidecar
+  ## e.g:
+  ## extraEnvVars:
+  ##   - name: HTTPS_PROXY
+  ##     value: "http://proxy:3128"
+  ##
+  extraEnvVars: []
+  ## @param oauth2Proxy.containerPorts.http Port on which the sidecar listens
+  ##
+  containerPorts:
+    http: 4180
+  ## Configure extra options for the sidecar's liveness and readiness probes
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
+  ## The probes use /ping, which does not depend on the issuer
+  ## @param oauth2Proxy.livenessProbe.enabled Enable livenessProbe
+  ## @param oauth2Proxy.livenessProbe.initialDelaySeconds Initial delay seconds for livenessProbe
+  ## @param oauth2Proxy.livenessProbe.periodSeconds Period seconds for livenessProbe
+  ## @param oauth2Proxy.livenessProbe.timeoutSeconds Timeout seconds for livenessProbe
+  ## @param oauth2Proxy.livenessProbe.failureThreshold Failure threshold for livenessProbe
+  ## @param oauth2Proxy.livenessProbe.successThreshold Success threshold for livenessProbe
+  ##
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    successThreshold: 1
+  ## @param oauth2Proxy.readinessProbe.enabled Enable readinessProbe. If it fails, the pod receives no DNS queries either
+  ## @param oauth2Proxy.readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
+  ## @param oauth2Proxy.readinessProbe.periodSeconds Period seconds for readinessProbe
+  ## @param oauth2Proxy.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
+  ## @param oauth2Proxy.readinessProbe.failureThreshold Failure threshold for readinessProbe
+  ## @param oauth2Proxy.readinessProbe.successThreshold Success threshold for readinessProbe
+  ##
+  readinessProbe:
+    enabled: false
+    initialDelaySeconds: 2
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+  ## @param oauth2Proxy.customLivenessProbe Custom livenessProbe that overrides the default one
+  ##
+  customLivenessProbe: {}
+  ## @param oauth2Proxy.customReadinessProbe Custom readinessProbe that overrides the default one
+  ##
+  customReadinessProbe: {}
+  ## @param oauth2Proxy.lifecycleHooks for the sidecar to automate configuration before or after startup. By default, it waits 5 seconds before it stops, on Kubernetes 1.30 or later
+  ##
+  lifecycleHooks: {}
+  ## Resource requests and limits
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  ## @param oauth2Proxy.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if oauth2Proxy.resources is set (oauth2Proxy.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "nano"
+  ## @param oauth2Proxy.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ## Example:
+  ## resources:
+  ##   requests:
+  ##     cpu: 50m
+  ##     memory: 32Mi
+  ##   limits:
+  ##     memory: 128Mi
+  ##
+  resources: {}
+  ## Configure Container Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param oauth2Proxy.containerSecurityContext.enabled Enable the security context of the sidecar
+  ## @param oauth2Proxy.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+  ## @param oauth2Proxy.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
+  ## @param oauth2Proxy.containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup
+  ## @param oauth2Proxy.containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
+  ## @param oauth2Proxy.containerSecurityContext.privileged Set container's Security Context privileged
+  ## @param oauth2Proxy.containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
+  ## @param oauth2Proxy.containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
+  ## @param oauth2Proxy.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param oauth2Proxy.containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 65532
+    runAsGroup: 65532
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  service:
+    ## @param oauth2Proxy.service.ports.http Port of the Service for the sidecar, which is only available inside the cluster
+    ##
+    ports:
+      http: 4180
+    ## @param oauth2Proxy.service.annotations Annotations for the Service of the sidecar
+    ##
+    annotations: {}
+
 ## @section PowerDNS Auth deployment parameters
 
 ## @param replicaCount Number of replicas to deploy
@@ -905,7 +1074,7 @@ networkPolicy:
   ## (with the correct destination port).
   ##
   allowExternal: true
-  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations. Otherwise only DNS and the ports of the configured servers
+  ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations. Otherwise only DNS and the ports of the database and of `oauth2Proxy.jwksURL`
   ##
   allowExternalEgress: true
   ## @param networkPolicy.extraIngress [array] Add extra ingress rules to the NetworkPolicy

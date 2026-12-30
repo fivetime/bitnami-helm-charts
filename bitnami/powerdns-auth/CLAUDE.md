@@ -15,6 +15,14 @@
 - PostgreSQL 的语句都加上 `IF NOT EXISTS`，每次重复执行。MySQL 的索引不支持它，所以检查结构文件最后创建的索引 `namealgoindex`；官方改了顺序时要一起改。
 - **不要改成 hook**：Pod 要等表建好，`--wait` 又要等 Pod 就绪后才运行 `post-install`，会互相等待。
 
+## OAuth2 Proxy
+
+- 配置分两个文件：`alpha.yaml` 是新格式，`oauth2-proxy.cfg` 只放新格式里没有的设置。新格式在小版本之间可能变化，**升级镜像后要重新测试全部拒绝的情况**（错误的受众、签发者、签名，过期，`alg=none`，没有令牌，其他路径）。
+- `bearer_token_login_fallback` 和 `api_routes` 一起让无效令牌得到 401，调用方靠它换新令牌。
+- `allowedPaths` 的每一项生成两条普通路径。正则路径必须配 `rewriteTarget`，否则启动失败。
+- 启用时 `webserver-allow-from` 会加上 `127.0.0.1/32`，否则限制 `webserver.allowedNetworks` 后 sidecar 会被拒绝。
+- 镜像里没有 shell 和 `sleep`，所以 `preStop` 用 Kubernetes 自带的 `sleep`，诊断模式也不改它的命令。
+
 ## 不要改
 
 - **探针用 TCP**：网页的所有路径都需要密码，HTTP 探针会得到 401。

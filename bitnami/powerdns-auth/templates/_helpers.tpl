@@ -21,7 +21,40 @@ Return the image with the client of the database
 Return the proper Docker Image Registry Secret Names
 */}}
 {{- define "powerdns-auth.imagePullSecrets" -}}
-{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.image .Values.databaseClient.postgresql.image .Values.databaseClient.mysql.image) "context" $) -}}
+{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.image .Values.databaseClient.postgresql.image .Values.databaseClient.mysql.image .Values.oauth2Proxy.image) "context" $) -}}
+{{- end -}}
+
+{{/*
+Return the proper OAuth2 Proxy image name
+*/}}
+{{- define "powerdns-auth.oauth2Proxy.image" -}}
+{{- include "common.images.image" (dict "imageRoot" .Values.oauth2Proxy.image "global" .Values.global) -}}
+{{- end -}}
+
+{{/*
+Name of the resources of OAuth2 Proxy
+*/}}
+{{- define "powerdns-auth.oauth2Proxy.fullname" -}}
+{{- printf "%s-oauth2-proxy" (include "common.names.fullname" .) -}}
+{{- end -}}
+
+{{/*
+Name of the secret with the cookie secret of OAuth2 Proxy
+*/}}
+{{- define "powerdns-auth.oauth2Proxy.secretName" -}}
+{{- if .Values.oauth2Proxy.existingSecret -}}
+    {{- tpl .Values.oauth2Proxy.existingSecret . -}}
+{{- else -}}
+    {{- include "powerdns-auth.oauth2Proxy.fullname" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Port of oauth2Proxy.jwksURL
+*/}}
+{{- define "powerdns-auth.oauth2Proxy.jwksPort" -}}
+{{- $url := urlParse (tpl .Values.oauth2Proxy.jwksURL .) -}}
+{{- regexFind ":[0-9]+$" $url.host | trimPrefix ":" | default (ternary "80" "443" (eq $url.scheme "http")) -}}
 {{- end -}}
 
 {{/*
@@ -148,7 +181,7 @@ Settings of PowerDNS. The init container adds the addresses to listen on and the
 {{- if .Values.webserver.enabled -}}
 {{- $_ := set $configuration "webserver-address" "0.0.0.0" -}}
 {{- $_ := set $configuration "webserver-port" .Values.containerPorts.http -}}
-{{- $_ := set $configuration "webserver-allow-from" .Values.webserver.allowedNetworks -}}
+{{- $_ := set $configuration "webserver-allow-from" (ternary (append .Values.webserver.allowedNetworks "127.0.0.1/32") .Values.webserver.allowedNetworks .Values.oauth2Proxy.enabled) -}}
 {{- $_ := set $configuration "api" true -}}
 {{- end -}}
 {{- $extra := include "common.tplvalues.render" (dict "value" .Values.extraConfiguration "context" $) | fromYaml -}}
@@ -182,6 +215,7 @@ Compile all validation errors into a single message
 {{- $messages = append $messages (include "powerdns-auth.validateValues.tsig" .) -}}
 {{- $messages = append $messages (include "powerdns-auth.validateValues.geoip" .) -}}
 {{- $messages = append $messages (include "powerdns-auth.validateValues.webserver" .) -}}
+{{- $messages = append $messages (include "powerdns-auth.validateValues.oauth2Proxy" .) -}}
 {{- $messages = append $messages (include "powerdns-auth.validateValues.resources" .) -}}
 {{- $messages = without $messages "" -}}
 {{- if $messages -}}
@@ -277,6 +311,48 @@ powerdns-auth: ingress.enabled
 {{- if and .Values.webserver.enabled (eq (toString .Values.containerPorts.dns) (toString .Values.containerPorts.http)) }}
 powerdns-auth: containerPorts.http
     The port is also used by containerPorts.dns.
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of PowerDNS Auth - OAuth2 Proxy */}}
+{{- define "powerdns-auth.validateValues.oauth2Proxy" -}}
+{{- if .Values.oauth2Proxy.enabled -}}
+{{- if not .Values.webserver.enabled }}
+powerdns-auth: oauth2Proxy.enabled
+    OAuth2 Proxy needs webserver.enabled=true.
+{{- end -}}
+{{- range $name := list "issuerURL" "jwksURL" -}}
+{{- if not (regexMatch "^https?://[^/]+" (tpl (get $.Values.oauth2Proxy $name) $)) }}
+powerdns-auth: oauth2Proxy.{{ $name }}
+    A URL that starts with https:// or http:// is required.
+{{- end -}}
+{{- end -}}
+{{- if not .Values.oauth2Proxy.clientID }}
+powerdns-auth: oauth2Proxy.clientID
+    The client ID is required.
+{{- end -}}
+{{- if not .Values.oauth2Proxy.allowedPaths }}
+powerdns-auth: oauth2Proxy.allowedPaths
+    At least one path is required.
+{{- end -}}
+{{- range $i, $path := .Values.oauth2Proxy.allowedPaths -}}
+{{- if not (hasPrefix "/" $path) }}
+powerdns-auth: oauth2Proxy.allowedPaths[{{ $i }}]
+    The path must start with "/".
+{{- end -}}
+{{- end -}}
+{{- if and .Values.oauth2Proxy.tls.enabled (not .Values.oauth2Proxy.tls.existingSecret) }}
+powerdns-auth: oauth2Proxy.tls.existingSecret
+    A secret with the certificate is required.
+{{- end -}}
+{{- if and .Values.oauth2Proxy.jwksCA.existingConfigmap .Values.oauth2Proxy.jwksCA.existingSecret }}
+powerdns-auth: oauth2Proxy.jwksCA.existingConfigmap, oauth2Proxy.jwksCA.existingSecret
+    Set only one of them.
+{{- end -}}
+{{- if has (toString .Values.oauth2Proxy.containerPorts.http) (list (toString .Values.containerPorts.dns) (toString .Values.containerPorts.http)) }}
+powerdns-auth: oauth2Proxy.containerPorts.http
+    The port is also used by containerPorts.dns or containerPorts.http.
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

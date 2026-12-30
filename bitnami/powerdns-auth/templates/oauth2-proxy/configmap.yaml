@@ -1,0 +1,81 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.oauth2Proxy.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "powerdns-auth.oauth2Proxy.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: oauth2-proxy
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+data:
+  # Settings that the alpha configuration does not have
+  oauth2-proxy.cfg: |
+    cookie_secret_file = "/run/secrets/oauth2-proxy/cookie-secret"
+    email_domains = ["*"]
+    skip_jwt_bearer_tokens = true
+    # Answer 401 instead of 403 or a redirect if the token is not valid
+    bearer_token_login_fallback = true
+    api_routes = ["^/"]
+    silence_ping_logging = true
+  alpha.yaml: |
+    server:
+      {{- if .Values.oauth2Proxy.tls.enabled }}
+      secureBindAddress: "0.0.0.0:{{ .Values.oauth2Proxy.containerPorts.http }}"
+      tls:
+        key:
+          fromFile: /run/secrets/oauth2-proxy-tls/tls.key
+        cert:
+          fromFile: /run/secrets/oauth2-proxy-tls/tls.crt
+      {{- else }}
+      bindAddress: "0.0.0.0:{{ .Values.oauth2Proxy.containerPorts.http }}"
+      {{- end }}
+    upstreamConfig:
+      upstreams:
+        {{- range $i, $path := .Values.oauth2Proxy.allowedPaths }}
+        {{- $path = trimSuffix "/" $path }}
+        {{- if $path }}
+        - id: path-{{ $i }}
+          path: {{ $path | quote }}
+          uri: http://127.0.0.1:{{ $.Values.containerPorts.http }}
+        {{- end }}
+        - id: path-{{ $i }}-children
+          path: {{ printf "%s/" $path | quote }}
+          uri: http://127.0.0.1:{{ $.Values.containerPorts.http }}
+        {{- end }}
+    injectRequestHeaders:
+      - name: X-API-Key
+        preserveRequestValue: false
+        values:
+          - secretSource:
+              fromFile: /run/secrets/oauth2-proxy/api-key
+    providers:
+      - id: oidc
+        provider: oidc
+        clientID: {{ tpl .Values.oauth2Proxy.clientID . | quote }}
+        # Required, but not used, because nobody logs in here
+        clientSecret: unused
+        loginURL: http://login.invalid/
+        redeemURL: http://login.invalid/
+        {{- if or .Values.oauth2Proxy.jwksCA.existingConfigmap .Values.oauth2Proxy.jwksCA.existingSecret }}
+        caFiles:
+          - /run/secrets/oauth2-proxy-jwks-ca/ca.crt
+        useSystemTrustStore: true
+        {{- end }}
+        oidcConfig:
+          issuerURL: {{ tpl .Values.oauth2Proxy.issuerURL . | quote }}
+          # Start even if the issuer is not available
+          skipDiscovery: true
+          jwksURL: {{ tpl .Values.oauth2Proxy.jwksURL . | quote }}
+          audienceClaims:
+            - aud
+          # Tokens of machines have no email address
+          emailClaim: sub
+          userIDClaim: sub
+{{- end }}

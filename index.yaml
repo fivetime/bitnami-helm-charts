@@ -10430,6 +10430,41 @@ entries:
       licenses: Apache-2.0
       tanzuCategory: clusterUtility
     apiVersion: v2
+    appVersion: 0.9.4
+    created: "2026-12-31T08:05:13.570552113Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Whereabouts is a CNI IPAM plugin for Kubernetes clusters. It dynamically
+      assigns IP addresses cluster-wide. Features both IPv4 and IPv6 addressing.
+    digest: 3ab7084589ce1fb2cfa3c63b9fd512bb903edc917c377ac946f921d595ac37b9
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/whereabouts/img/whereabouts-stack-220x234.png
+    keywords:
+    - whereabouts
+    - cni
+    - kubernetes
+    - networking
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: whereabouts
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/whereabouts
+    - https://github.com/k8snetworkplumbingwg/whereabouts
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/whereabouts-1.4.0/whereabouts-1.4.0.tgz
+    version: 1.4.0
+  - annotations:
+      images: |
+        - name: whereabouts
+          image: ghcr.io/k8snetworkplumbingwg/whereabouts:latest
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
     appVersion: 0.9.2
     created: "2026-05-26T17:56:02.408999087Z"
     dependencies:
@@ -10842,4 +10877,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-31T07:13:57.029368134Z"
+generated: "2026-12-31T08:05:13.570791222Z"

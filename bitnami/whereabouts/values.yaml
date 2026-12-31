@@ -106,30 +106,12 @@ image:
   ## Set to true if you would like to see extra information on logs
   ##
   debug: false
-## Reconciler cron schedule. Rendered into a ConfigMap and mounted at
-## /cron-schedule/config inside the daemonset; consumed by ip-control-loop
-## to schedule the daily IP-reservation reconciliation sweep.
-## When disabled, ip-control-loop falls back to the env-var / default
-## (`30 4 * * *`, baked into install-cni.sh).
-##
-cronSchedule:
-  ## @param cronSchedule.enabled Create a ConfigMap and mount it at /cron-schedule for runtime cron customization
-  ##
-  enabled: true
-  ## @param cronSchedule.expression Cron expression for the reconciler sweep (default: daily at 04:30)
-  ##
-  expression: "30 4 * * *"
-## Optional CustomResourceDefinitions managed via templates (toggleable).
-## The core CRDs `ippools.whereabouts.cni.cncf.io` and
-## `overlappingrangeipreservations.whereabouts.cni.cncf.io` are required for
-## whereabouts to function at all and live in the chart's `crds/` directory
-## (always installed, never deleted by helm). The CRDs below are optional and
-## carry `helm.sh/resource-policy: keep` so a chart uninstall never wipes
-## user-created resource instances.
+## Optional CustomResourceDefinitions. The CRDs `ippools` and `overlappingrangeipreservations`
+## are always installed, from the directory `crds/`
 ##
 crds:
   nodeSlicePool:
-    ## @param crds.nodeSlicePool.enabled Install the `nodeslicepools.whereabouts.cni.cncf.io` CRD (upstream `doc/crds/`). Required to use the experimental Fast IPAM feature (`node_slice_size` in the IPAM config, plus a separately deployed `node-slice-controller`). Default is true so the CRD schema is available immediately if you later opt into Fast IPAM; harmless to keep installed when unused.
+    ## @param crds.nodeSlicePool.enabled Install the CRD `nodeslicepools.whereabouts.cni.cncf.io`, needed by the experimental Fast IPAM. It is kept when the chart is uninstalled
     ##
     enabled: true
 ## @param hostCNIBinDir CNI binary dir in the host machine to mount
@@ -140,7 +122,7 @@ hostCNIBinDir: /opt/cni/bin
 ## ref: https://github.com/bitnami/containers/tree/main/bitnami/whereabouts#configuration
 ##
 hostCNINetDir: /etc/cni/net.d
-## @param CNIMountPath Path inside the container at which the host CNI dirs are bind-mounted. Upstream install-cni.sh defaults to `/host/...` so this MUST be `/host` for the official `ghcr.io/k8snetworkplumbingwg/whereabouts` image (lib.sh also strips this prefix to write the kubeconfig path into whereabouts.conf).
+## @param CNIMountPath Path inside the container to mount the CNI dirs. The scripts of the image need `/host`
 ##
 CNIMountPath: /host
 ## @param command Override default container command (useful when using custom images)
@@ -406,6 +388,94 @@ networkPolicy:
   ##                   - frontend
   ##
   extraEgress: []
+## @section Reconciler parameters
+##
+
+## The reconciler periodically releases the IP addresses of pods that no longer exist
+## ref: https://github.com/k8snetworkplumbingwg/whereabouts/blob/master/doc/extended-configuration.md
+##
+reconciler:
+  ## @param reconciler.enabled Deploy the reconciler. Requires Whereabouts 0.9.4 or later
+  ##
+  enabled: true
+  ## @param reconciler.schedule Cron expression of the reconciliation, in UTC
+  ##
+  schedule: "30 4 * * *"
+  ## Reconciler resource requests and limits
+  ## ref: http://kubernetes.io/docs/concepts/configuration/manage-compute-resources-container/
+  ## @param reconciler.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if reconciler.resources is set (reconciler.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "nano"
+  ## @param reconciler.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ##
+  resources: {}
+  ## Configure Pods Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+  ## @param reconciler.podSecurityContext.enabled Enable the reconciler pod's Security Context
+  ## @param reconciler.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+  ## @param reconciler.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+  ## @param reconciler.podSecurityContext.supplementalGroups Set filesystem extra groups
+  ## @param reconciler.podSecurityContext.fsGroup Reconciler pod's group ID
+  ##
+  podSecurityContext:
+    enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
+    fsGroup: 1001
+  ## Configure Container Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param reconciler.containerSecurityContext.enabled Enable the reconciler container's Security Context
+  ## @param reconciler.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+  ## @param reconciler.containerSecurityContext.runAsUser Set container's Security Context runAsUser
+  ## @param reconciler.containerSecurityContext.runAsGroup Set container's Security Context runAsGroup
+  ## @param reconciler.containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot
+  ## @param reconciler.containerSecurityContext.privileged Set container's Security Context privileged
+  ## @param reconciler.containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
+  ## @param reconciler.containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
+  ## @param reconciler.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param reconciler.containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 1001
+    runAsGroup: 1001
+    runAsNonRoot: true
+    privileged: false
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## @param reconciler.affinity Affinity for the reconciler pod assignment
+  ## Ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
+  ##
+  affinity: {}
+  ## @param reconciler.nodeSelector Node labels for the reconciler pod assignment. Evaluated as a template
+  ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+  ##
+  nodeSelector: {}
+  ## @param reconciler.tolerations Tolerations for the reconciler pod assignment
+  ## Ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
+  ##
+  tolerations: []
+  ## @param reconciler.priorityClassName Reconciler pod's priorityClassName
+  ##
+  priorityClassName: ""
+  ## @param reconciler.extraEnvVars Extra environment variables for the reconciler
+  ##
+  extraEnvVars: []
+  ## @param reconciler.podAnnotations Annotations for the reconciler pod
+  ## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+  ##
+  podAnnotations: {}
+  ## @param reconciler.podLabels Extra labels for the reconciler pod
+  ## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+  ##
+  podLabels: {}
 ## @section Other Parameters
 ##
 

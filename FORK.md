@@ -72,7 +72,7 @@ helm repo update
 | [rabbitmq-cluster-operator](bitnami/rabbitmq-cluster-operator) | 改用 RabbitMQ 官方镜像 |
 | [redis](bitnami/redis) | 启动脚本兼容官方 Redis 镜像（不依赖 Bitnami 镜像里的脚本和 `openssl`） |
 | [vault](bitnami/vault) | 增加 S3 备份与恢复、TLS 支持，适配 HashiCorp 官方镜像 |
-| [whereabouts](bitnami/whereabouts) | 改用上游官方镜像，增加 Fast IPAM 的 CRD 和 token 监视进程 |
+| [whereabouts](bitnami/whereabouts) | 改用官方镜像，增加定时回收地址的 Deployment、token 监视进程和 Fast IPAM 的 CRD |
 
 ## 重新核对清单
 

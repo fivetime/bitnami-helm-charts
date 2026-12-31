@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.4.0 (2026-12-31)
+
+* [bitnami/whereabouts] Deploy the reconciler, which Whereabouts 0.9.4 moved out of the DaemonSet, rename cronSchedule to reconciler and align the documentation with the Bitnami conventions
+
+## 1.3.3 (2026-05-26)
+
+* [bitnami/whereabouts] Bundle the CRD nodeslicepools (Fast IPAM)
+
+## 1.3.2 (2026-05-26)
+
+* [bitnami/whereabouts] Match the upstream DaemonSet, RBAC and mounts
+
+## 1.3.1 (2026-05-26)
+
+* [bitnami/whereabouts] Run the token watcher
+
+## 1.3.0 (2026-05-26)
+
+* [bitnami/whereabouts] Use the upstream image ghcr.io/k8snetworkplumbingwg/whereabouts
+
 ## 1.2.19 (2025-08-13)
 
 * [bitnami/whereabouts] :zap: :arrow_up: Update dependency references ([#35842](https://github.com/bitnami/charts/pull/35842))

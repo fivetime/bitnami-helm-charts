@@ -1,37 +1,29 @@
 <!--- app-name: Whereabouts -->
 
-# Helm chart for Whereabouts (upstream image fork)
+# Bitnami Secure Images Helm chart for Whereabouts
 
 Whereabouts is a CNI IPAM plugin for Kubernetes clusters. It dynamically assigns IP addresses cluster-wide. Features both IPv4 and IPv6 addressing.
 
 [Overview of Whereabouts](https://github.com/k8snetworkplumbingwg/whereabouts)
 
-> **This fork swaps the bitnami-built image for the upstream `ghcr.io/k8snetworkplumbingwg/whereabouts` image and adjusts the daemonset/RBAC accordingly.** See [Upgrading](#upgrading) for migration notes.
-
-Trademarks: This software listing was originally packaged by Bitnami. The respective trademarks mentioned in the offering are owned by the respective companies, and use of them does not imply any affiliation or endorsement.
+Trademarks: This software listing is packaged by Bitnami. The respective trademarks mentioned in the offering are owned by the respective companies, and use of them does not imply any affiliation or endorsement.
 
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/whereabouts
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/whereabouts --namespace kube-system
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/whereabouts)，除本节、"TL;DR" 和 1.3.0 以后的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
-
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
-
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **镜像**：改用 Whereabouts 官方镜像 [`ghcr.io/k8snetworkplumbingwg/whereabouts`](https://github.com/k8snetworkplumbingwg/whereabouts/pkgs/container/whereabouts)。默认标签 `latest` 是主干分支的构建，不是正式版。生产环境请用 `image.tag` 固定正式版，例如 `v0.9.4`。
+- **凭据更新**：同时运行镜像自带的 `/token-watcher.sh`。ServiceAccount 的 token 轮换后，它会更新节点上的 kubeconfig，避免 CNI 插件因 token 过期而无法分配地址。
+- **定时回收**：增加单独的 `reconciler` Deployment，定时释放已不存在的 Pod 占用的地址。用 `reconciler.schedule` 设置时间（UTC），修改后不用重启 Pod。它需要 Whereabouts 0.9.4 或更高版本；使用更旧的镜像时请设置 `reconciler.enabled=false`，旧版由 DaemonSet 自己定时回收。
+- **Fast IPAM**：安装实验性功能需要的 `nodeslicepools` CRD，可用 `crds.nodeSlicePool.enabled` 关闭。使用这个功能还要另外部署官方的 `node-slice-controller`，本 chart 不包含它。
+- **安装地址**：下文命令里的 `oci://REGISTRY_NAME/REPOSITORY_NAME/whereabouts` 请换成 `fivetime/whereabouts`。
 
 ## Introduction
 
@@ -146,11 +138,10 @@ To back up and restore Helm chart deployments on Kubernetes, you need to back up
 | `image.pullPolicy`                                  | Whereabouts image pull policy                                                                                                                                                                                     | `IfNotPresent`                |
 | `image.pullSecrets`                                 | Specify docker-registry secret names as an array                                                                                                                                                                  | `[]`                          |
 | `image.debug`                                       | Specify if debug logs should be enabled                                                                                                                                                                           | `false`                       |
+| `crds.nodeSlicePool.enabled`                        | Install the CRD `nodeslicepools.whereabouts.cni.cncf.io`, needed by the experimental Fast IPAM. It is kept when the chart is uninstalled                                                                          | `true`                        |
 | `hostCNIBinDir`                                     | CNI binary dir in the host machine to mount                                                                                                                                                                       | `/opt/cni/bin`                |
 | `hostCNINetDir`                                     | CNI net.d dir in the host machine to mount                                                                                                                                                                        | `/etc/cni/net.d`              |
-| `CNIMountPath`                                      | Path inside the container at which the host CNI dirs are bind-mounted (must be `/host` for the upstream image; lib.sh hard-codes that prefix)                                                                     | `/host`                       |
-| `cronSchedule.enabled`                              | Create a ConfigMap and mount it at `/cron-schedule` so ip-control-loop can read the reconciler cron expression at runtime                                                                                         | `true`                        |
-| `cronSchedule.expression`                           | Cron expression for the IP reservation reconciler sweep                                                                                                                                                           | `30 4 * * *`                  |
+| `CNIMountPath`                                      | Path inside the container to mount the CNI dirs. The scripts of the image need `/host`                                                                                                                            | `/host`                       |
 | `command`                                           | Override default container command (useful when using custom images)                                                                                                                                              | `[]`                          |
 | `args`                                              | Override default container args (useful when using custom images)                                                                                                                                                 | `[]`                          |
 | `updateStrategy.type`                               | Update strategy - only really applicable for deployments with RWO PVs attached                                                                                                                                    | `RollingUpdate`               |
@@ -220,6 +211,37 @@ To back up and restore Helm chart deployments on Kubernetes, you need to back up
 | `networkPolicy.extraIngress`                        | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                      | `[]`                          |
 | `networkPolicy.extraEgress`                         | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                      | `[]`                          |
 
+### Reconciler parameters
+
+| Name                                                           | Description                                                                                                                                                                                                                             | Value            |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `reconciler.enabled`                                           | Deploy the reconciler. Requires Whereabouts 0.9.4 or later                                                                                                                                                                              | `true`           |
+| `reconciler.schedule`                                          | Cron expression of the reconciliation, in UTC                                                                                                                                                                                           | `30 4 * * *`     |
+| `reconciler.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if reconciler.resources is set (reconciler.resources is recommended for production). | `nano`           |
+| `reconciler.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                       | `{}`             |
+| `reconciler.podSecurityContext.enabled`                        | Enable the reconciler pod's Security Context                                                                                                                                                                                            | `true`           |
+| `reconciler.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                                      | `Always`         |
+| `reconciler.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                                          | `[]`             |
+| `reconciler.podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                                             | `[]`             |
+| `reconciler.podSecurityContext.fsGroup`                        | Reconciler pod's group ID                                                                                                                                                                                                               | `1001`           |
+| `reconciler.containerSecurityContext.enabled`                  | Enable the reconciler container's Security Context                                                                                                                                                                                      | `true`           |
+| `reconciler.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                        | `{}`             |
+| `reconciler.containerSecurityContext.runAsUser`                | Set container's Security Context runAsUser                                                                                                                                                                                              | `1001`           |
+| `reconciler.containerSecurityContext.runAsGroup`               | Set container's Security Context runAsGroup                                                                                                                                                                                             | `1001`           |
+| `reconciler.containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                                                                           | `true`           |
+| `reconciler.containerSecurityContext.privileged`               | Set container's Security Context privileged                                                                                                                                                                                             | `false`          |
+| `reconciler.containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                                               | `false`          |
+| `reconciler.containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                                                 | `true`           |
+| `reconciler.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                                      | `["ALL"]`        |
+| `reconciler.containerSecurityContext.seccompProfile.type`      | Set container's Security Context seccomp profile                                                                                                                                                                                        | `RuntimeDefault` |
+| `reconciler.affinity`                                          | Affinity for the reconciler pod assignment                                                                                                                                                                                              | `{}`             |
+| `reconciler.nodeSelector`                                      | Node labels for the reconciler pod assignment. Evaluated as a template                                                                                                                                                                  | `{}`             |
+| `reconciler.tolerations`                                       | Tolerations for the reconciler pod assignment                                                                                                                                                                                           | `[]`             |
+| `reconciler.priorityClassName`                                 | Reconciler pod's priorityClassName                                                                                                                                                                                                      | `""`             |
+| `reconciler.extraEnvVars`                                      | Extra environment variables for the reconciler                                                                                                                                                                                          | `[]`             |
+| `reconciler.podAnnotations`                                    | Annotations for the reconciler pod                                                                                                                                                                                                      | `{}`             |
+| `reconciler.podLabels`                                         | Extra labels for the reconciler pod                                                                                                                                                                                                     | `{}`             |
+
 ### Other Parameters
 
 | Name                                          | Description                                                            | Value   |
@@ -257,24 +279,28 @@ Find more information about how to deal with common errors related to Bitnami's 
 
 ## Upgrading
 
+### To 1.4.0
+
+- 新增 `reconciler` Deployment。从 Whereabouts 0.9.4 起，定时回收不再由 DaemonSet 执行，旧版 chart 配合这些镜像时不会定时回收地址。升级后会自动恢复。
+- `cronSchedule.enabled` 改为 `reconciler.enabled`，`cronSchedule.expression` 改为 `reconciler.schedule`。旧参数不再生效。
+- 如果固定使用 0.9.3 或更旧的镜像，请设置 `reconciler.enabled=false`。
+
+### To 1.3.3
+
+安装 Fast IPAM 需要的 `nodeslicepools` CRD。
+
 ### To 1.3.2
 
-Four upstream-parity fixes after the v1.3.0 image switch (see commit log for details):
-
-- **`CNIMountPath` default changed from `/bitnami/whereabouts/host` to `/host`.** The upstream `install-cni.sh` (`script/lib.sh`) hard-codes `/host/opt/cni/bin/` and `/host/etc/cni/net.d` as targets and strips `/host` from the kubeconfig path written into `whereabouts.conf`. Anyone overriding `CNIMountPath` in `values.yaml` must drop the override (or set it to `/host`).
-- **`ClusterRole` was missing `pods.get`, `nodes.list/watch`, `events.get`, and the entire `nodeslicepools` resource.** Without `pods.get` the `ip-control-loop` reconciler spams 403s and leaks IP reservations.
-- **`/cron-schedule` ConfigMap is now mounted by default** (`cronSchedule.enabled=true`). Without it, ip-control-loop runs the default daily 04:30 sweep with no way to retune at runtime.
-- **Drop `exec` before `/ip-control-loop` in the entrypoint args** so `/bin/sh` stays as PID 1 and reaps zombie children (e.g. if `/token-watcher.sh` ever exits).
+- `CNIMountPath` 的默认值从 `/bitnami/whereabouts/host` 改为 `/host`，官方镜像的脚本只支持这个路径。如果设置过这个参数，请删除。
+- ClusterRole 补齐了官方清单里的权限，否则回收地址时会报 403。
 
 ### To 1.3.1
 
-Add the upstream `/token-watcher.sh` as a background process inside the daemonset pod. Without it, the SA token embedded in the host kubeconfig at `/etc/cni/net.d/whereabouts.d/whereabouts.kubeconfig` expires after about an hour (bound ServiceAccount tokens in Kubernetes 1.22+ have a default TTL of ~1 h and kubelet rotates the in-pod token file). The CNI binary on the host keeps reading the stale kubeconfig and starts getting 401s, causing new pods to fail IPAM allocation.
+运行 `/token-watcher.sh`，避免节点上的 kubeconfig 在 token 过期后失效。
 
 ### To 1.3.0
 
-**Image source switched from `docker.io/bitnami/whereabouts` to `ghcr.io/k8snetworkplumbingwg/whereabouts`.** The upstream image is built from `alpine:3.23.4` and ships only POSIX `/bin/sh` (no `bash`), so the daemonset entrypoint was changed from `command: ["/bin/bash"]` + `bash /install-cni.sh && /ip-control-loop` to `command: ["/bin/sh"]` + `/install-cni.sh && /ip-control-loop`. The upstream `/install-cni.sh` is POSIX-compatible (`#!/bin/sh`, no bash-isms).
-
-This change also disables Bitnami's `common.errors.insecureImages` guard because the chart's `Chart.yaml` `annotations.images` no longer references a `docker.io/bitnami*` substring; you no longer need to set `global.security.allowInsecureImages: true`.
+镜像从 `docker.io/bitnami/whereabouts` 换成 `ghcr.io/k8snetworkplumbingwg/whereabouts`。官方镜像里没有 `bash`，如果设置过 `command` 或 `args`，请改用 `/bin/sh`。
 
 ### To 1.2.0
 

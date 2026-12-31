@@ -27,3 +27,10 @@ Return the proper Docker Image Registry Secret Names
     {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Return the name of the reconciler resources
+*/}}
+{{- define "whereabouts.reconciler.fullname" -}}
+{{- printf "%s-reconciler" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}

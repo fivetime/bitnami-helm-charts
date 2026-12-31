@@ -1,0 +1,92 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.reconciler.enabled }}
+apiVersion: {{ include "common.capabilities.deployment.apiVersion" . }}
+kind: Deployment
+metadata:
+  name: {{ include "whereabouts.reconciler.fullname" . }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/component: reconciler
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+spec:
+  # The reconciler has no leader election: there must never be more than one
+  replicas: 1
+  strategy:
+    type: Recreate
+  {{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.reconciler.podLabels .Values.commonLabels ) "context" . ) }}
+  selector:
+    matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 6 }}
+      app.kubernetes.io/component: reconciler
+  template:
+    metadata:
+      labels: {{- include "common.labels.standard" ( dict "customLabels" $podLabels "context" $ ) | nindent 8 }}
+        app.kubernetes.io/component: reconciler
+      {{- if .Values.reconciler.podAnnotations }}
+      annotations: {{- include "common.tplvalues.render" (dict "value" .Values.reconciler.podAnnotations "context" $) | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "whereabouts.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "whereabouts.serviceAccountName" . }}
+      automountServiceAccountToken: true
+      {{- if .Values.reconciler.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.reconciler.podSecurityContext "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.reconciler.affinity }}
+      affinity: {{- include "common.tplvalues.render" (dict "value" .Values.reconciler.affinity "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.reconciler.nodeSelector }}
+      nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.reconciler.nodeSelector "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.reconciler.tolerations }}
+      tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.reconciler.tolerations "context" $) | nindent 8 }}
+      {{- end }}
+      {{- if .Values.reconciler.priorityClassName }}
+      priorityClassName: {{ .Values.reconciler.priorityClassName | quote }}
+      {{- end }}
+      containers:
+        - name: reconciler
+          image: {{ template "whereabouts.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          {{- if .Values.diagnosticMode.enabled }}
+          command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 12 }}
+          args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 12 }}
+          {{- else }}
+          command:
+            - /ip-reconciler
+          args:
+            - -log-level
+            - {{ ternary "debug" "verbose" .Values.image.debug }}
+          {{- end }}
+          {{- if .Values.reconciler.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.reconciler.containerSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
+          env:
+            - name: WHEREABOUTS_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- if .Values.reconciler.extraEnvVars }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.reconciler.extraEnvVars "context" $) | nindent 12 }}
+            {{- end }}
+          {{- if .Values.reconciler.resources }}
+          resources: {{- toYaml .Values.reconciler.resources | nindent 12 }}
+          {{- else if ne .Values.reconciler.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.reconciler.resourcesPreset) | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: cron-schedule
+              mountPath: /cron-schedule
+      volumes:
+        - name: cron-schedule
+          configMap:
+            name: {{ include "whereabouts.reconciler.fullname" . }}
+            items:
+              - key: cron-expression
+                path: config
+{{- end }}

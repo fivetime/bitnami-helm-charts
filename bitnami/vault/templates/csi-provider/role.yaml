@@ -22,7 +22,7 @@ rules:
     resources: ["secrets"]
     verbs: ["get"]
     resourceNames:
-      - {{ include "vault.csi-provider.fullname" . }}
+      - {{ printf "%s-hmac-key" (include "vault.csi-provider.fullname" .) }}
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["create"]

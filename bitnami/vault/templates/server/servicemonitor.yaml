@@ -29,6 +29,15 @@ spec:
   endpoints:
     - port: http-metrics
       path: "/metrics"
+      {{- if .Values.server.tls.enabled }}
+      scheme: https
+      tlsConfig:
+        ca:
+          secret:
+            name: {{ include "vault.server.tls.secretName" . }}
+            key: ca.crt
+        serverName: {{ include "vault.server.fullname" . }}
+      {{- end }}
       {{- if .Values.server.metrics.serviceMonitor.interval }}
       interval: {{ .Values.server.metrics.serviceMonitor.interval }}
       {{- end }}

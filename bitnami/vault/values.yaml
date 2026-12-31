@@ -82,8 +82,8 @@ server:
   ## @param server.enabled Enable Vault Server
   ##
   enabled: true
-  ## Bitnami Vault Server image
-  ## ref: https://hub.docker.com/r/bitnami/vault/tags/
+  ## HashiCorp Vault Server image
+  ## ref: https://hub.docker.com/r/hashicorp/vault/tags/
   ## @param server.image.registry [default: REGISTRY_NAME] Vault Server image registry
   ## @param server.image.repository [default: REPOSITORY_NAME/vault] Vault Server image repository
   ## @skip server.image.tag Vault Server image tag (immutable tags are recommended)
@@ -114,7 +114,7 @@ server:
     debug: false
   ## @param server.replicaCount Number of Vault Server replicas to deploy
   ##
-  replicaCount: 3
+  replicaCount: 1
   ## @param server.podManagementPolicy Pod management policy
   ## Should be initialized one by one when building the replicaset for the first time
   ##
@@ -125,14 +125,19 @@ server:
   containerPorts:
     http: 8200
     internal: 8201
-  ## TLS configuration for Vault Server listener
-  ## When enabled, Vault will listen on HTTPS instead of HTTP
-  ## @param server.tls.enabled Enable TLS for the Vault listener (port 8200)
-  ## @param server.tls.secretName Name of the Kubernetes Secret containing TLS cert/key/ca
+  ## TLS configuration of the API listener
+  ## @param server.tls.enabled Serve the Vault API over TLS
+  ## @param server.tls.existingSecret Name of an existing secret with the keys `tls.crt`, `tls.key` and `ca.crt`. Required if `server.tls.enabled` is true
+  ## The certificate must be valid for (replace RELEASE, NAMESPACE and the cluster domain):
+  ##   *.RELEASE-vault-server-headless.NAMESPACE.svc.cluster.local
+  ##   RELEASE-vault-server
+  ##   RELEASE-vault-server.NAMESPACE.svc
+  ##   RELEASE-vault-server-active
+  ##   127.0.0.1
   ##
   tls:
     enabled: false
-    secretName: "vault-server-tls"
+    existingSecret: ""
   ## Configure extra options for Vault Server containers' liveness and readiness probes
   ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-probes/#configure-probes
   ## @param server.livenessProbe.enabled Enable livenessProbe on Vault Server containers
@@ -211,7 +216,6 @@ server:
   ## @param server.podSecurityContext.sysctls Set kernel settings using the sysctl interface
   ## @param server.podSecurityContext.supplementalGroups Set filesystem extra groups
   ## @param server.podSecurityContext.fsGroup Set Vault Server pod's Security Context fsGroup
-  ## Note: HashiCorp official image uses UID 100 (vault user)
   ##
   podSecurityContext:
     enabled: true
@@ -230,9 +234,7 @@ server:
   ## @param server.containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem
   ## @param server.containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
   ## @param server.containerSecurityContext.capabilities.drop List of capabilities to be dropped
-  ## @param server.containerSecurityContext.capabilities.add List of capabilities to be added
   ## @param server.containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
-  ## Note: HashiCorp official image uses UID 100 (vault user), and requires IPC_LOCK capability
   ##
   containerSecurityContext:
     enabled: true
@@ -241,11 +243,10 @@ server:
     runAsGroup: 1000
     runAsNonRoot: true
     privileged: false
-    readOnlyRootFilesystem: false
+    readOnlyRootFilesystem: true
     allowPrivilegeEscalation: false
     capabilities:
       drop: ["ALL"]
-      add: ["IPC_LOCK"]
     seccompProfile:
       type: "RuntimeDefault"
   ## @param server.command Override default container command (useful when using custom images)
@@ -262,7 +263,6 @@ server:
   ##
   hostAliases: []
   ## @param server.config [string] Vault server configuration (evaluated as a template)
-  ## Note: If seal is enabled, seal configuration will be auto-injected
   ##
   config: |
     disable_mlock = true
@@ -270,8 +270,7 @@ server:
     listener "tcp" {
       {{- if .Values.server.tls.enabled }}
       tls_cert_file = "/vault/tls/tls.crt"
-      tls_key_file  = "/vault/tls/tls.key"
-      tls_client_ca_file = "/vault/tls/ca.crt"
+      tls_key_file = "/vault/tls/tls.key"
       {{- else }}
       tls_disable = 1
       {{- end }}
@@ -286,12 +285,15 @@ server:
     }
     storage "raft" {
       path = "{{ .Values.server.persistence.mountPath }}"
-      {{- $serverFullName := include "vault.server.fullname" . }}
-      {{- $replicas := int .Values.server.replicaCount }}
-      {{- range $i := until $replicas }}
+      {{- if gt (int .Values.server.replicaCount) 1 }}
+      {{- range $i := until (int .Values.server.replicaCount) }}
       retry_join {
-        leader_api_addr = "http://{{ $serverFullName }}-{{ $i }}.{{ $serverFullName }}-headless:{{ $.Values.server.containerPorts.http }}"
+        leader_api_addr = "{{ include "vault.server.protocol" $ }}://{{ include "vault.server.fullname" $ }}-{{ $i }}.{{ include "vault.server.headlessDomain" $ }}:{{ $.Values.server.containerPorts.http }}"
+        {{- if $.Values.server.tls.enabled }}
+        leader_ca_cert_file = "/vault/tls/ca.crt"
+        {{- end }}
       }
+      {{- end }}
       {{- end }}
     }
 
@@ -812,7 +814,6 @@ server:
     ##
     enabled: true
     ## @param server.persistence.mountPath Persistent Volume mount root path
-    ## Note: HashiCorp official image uses /vault/data
     ##
     mountPath: /vault/data
     ## @param server.persistence.storageClass Persistent Volume storage class
@@ -827,7 +828,7 @@ server:
       - ReadWriteOnce
     ## @param server.persistence.size Persistent Volume size
     ##
-    size: 20Gi
+    size: 10Gi
     ## @param server.persistence.dataSource Custom PVC data source
     ##
     dataSource: {}
@@ -957,7 +958,10 @@ csiProvider:
   ##
   config: |
     vault {
-        "address" = "http://{{ include "vault.server.fullname" . }}:{{ .Values.server.service.general.ports.http }}
+        "address" = "{{ include "vault.server.protocol" . }}://{{ include "vault.server.fullname" . }}:{{ .Values.server.service.general.ports.http }}"
+        {{- if .Values.server.tls.enabled }}
+        "ca_cert" = "/vault/tls/ca.crt"
+        {{- end }}
     }
 
     cache {}
@@ -1209,6 +1213,7 @@ csiProvider:
     resources: {}
     ## Configure Container Security Context
     ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+    ## The provider must run as root to create its socket in the directory of the host (csiProvider.secretStoreHostPath)
     ## @param csiProvider.provider.containerSecurityContext.enabled Enabled containers' Security Context
     ## @param csiProvider.provider.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
     ## @param csiProvider.provider.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
@@ -1223,9 +1228,9 @@ csiProvider:
     containerSecurityContext:
       enabled: true
       seLinuxOptions: {}
-      runAsUser: 1001
-      runAsGroup: 1001
-      runAsNonRoot: true
+      runAsUser: 0
+      runAsGroup: 0
+      runAsNonRoot: false
       privileged: false
       readOnlyRootFilesystem: true
       allowPrivilegeEscalation: false
@@ -1318,6 +1323,7 @@ csiProvider:
     customStartupProbe: {}
     ## Configure Container Security Context
     ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+    ## The agent must run as the same user as the provider, which connects to the socket of the agent
     ## @param csiProvider.agent.containerSecurityContext.enabled Enabled containers' Security Context
     ## @param csiProvider.agent.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
     ## @param csiProvider.agent.containerSecurityContext.runAsUser Set containers' Security Context runAsUser
@@ -1332,9 +1338,9 @@ csiProvider:
     containerSecurityContext:
       enabled: true
       seLinuxOptions: {}
-      runAsUser: 1001
-      runAsGroup: 1001
-      runAsNonRoot: true
+      runAsUser: 0
+      runAsGroup: 0
+      runAsNonRoot: false
       privileged: false
       readOnlyRootFilesystem: true
       allowPrivilegeEscalation: false
@@ -1459,7 +1465,7 @@ injector:
     debug: false
   ## @param injector.replicaCount Number of Vault Kubernetes Injector replicas to deploy
   ##
-  replicaCount: 2
+  replicaCount: 1
   ## @param injector.containerPorts.https Vault Kubernetes Injector metrics container port
   ##
   containerPorts:
@@ -1946,103 +1952,207 @@ volumePermissions:
     seLinuxOptions: {}
     runAsUser: 0
 
-## @section S3 Backup/Restore Configuration
-## Enables disaster recovery: restore from S3 when cluster is rebuilt
+## @section Backup parameters
 ##
 backup:
-  ## @param backup.enabled Enable S3 backup
+  ## @param backup.enabled Enable scheduled snapshots of the integrated storage (Raft) and their upload to S3
   ##
   enabled: false
-  ## @param backup.clusterName Cluster identifier for S3 path isolation
-  ## Final path: s3://bucket/path/clusterName/
-  ## If not set, uses helm release name
-  ##
-  clusterName: ""
-  ## Rclone configuration
-  ##
-  rclone:
-    ## @param backup.rclone.image.repository Rclone image repository
-    ## @param backup.rclone.image.tag Rclone image tag
-    ##
-    image:
-      repository: rclone/rclone
-      tag: "latest"
-    ## @param backup.rclone.provider S3 provider: AWS, Minio, Ceph, Alibaba, etc.
-    ##
-    provider: "AWS"
-    ## @param backup.rclone.region S3 region
-    ##
-    region: "ap-northeast-1"
-    ## @param backup.rclone.bucket S3 bucket name
-    ##
-    bucket: ""
-    ## @param backup.rclone.path Path prefix in bucket
-    ##
-    path: "vault-snapshots"
-    ## @param backup.rclone.endpoint Custom S3 endpoint (for MinIO, Ceph)
-    ##
-    endpoint: ""
-    ## @param backup.rclone.forcePathStyle Force path style (required for MinIO)
-    ##
-    forcePathStyle: false
-    ## @param backup.rclone.credentialsSecretName Secret containing AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
-    ##
-    credentialsSecretName: ""
-    ## @param backup.rclone.accessKeySecretKey Secret key for access key
-    ##
-    accessKeySecretKey: "AWS_ACCESS_KEY_ID"
-    ## @param backup.rclone.secretKeySecretKey Secret key for secret key
-    ##
-    secretKeySecretKey: "AWS_SECRET_ACCESS_KEY"
-    ## @param backup.rclone.transfers Number of concurrent transfers
-    ##
-    transfers: 4
-    ## @param backup.rclone.checkers Number of concurrent checkers
-    ##
-    checkers: 8
-    ## @param backup.rclone.retries Number of retries on failure
-    ##
-    retries: 3
-  ## @param backup.schedule Cron schedule for backup
+  ## @param backup.schedule Cron schedule for backups
   ##
   schedule: "0 2 * * *"
-  ## @param backup.retentionDays Number of days to retain backups
+  ## @param backup.retentionDays Number of days to retain the snapshots in the bucket
   ##
   retentionDays: 7
-  ## Snapshot temporary storage configuration
+  ## @param backup.clusterName Name of the directory of this cluster in the bucket. Defaults to the full name of the release
+  ## The snapshots are stored in S3_BUCKET/S3_PATH/CLUSTER_NAME/
+  ##
+  clusterName: ""
+  ## Access to Vault. The backup needs the capability "read" on the path "sys/storage/raft/snapshot"
+  ##
+  auth:
+    ## @param backup.auth.mountPath Mount path of the Kubernetes auth method. Ignored if `backup.auth.existingSecret` is set
+    ##
+    mountPath: kubernetes
+    ## @param backup.auth.role Role of the Kubernetes auth method. Ignored if `backup.auth.existingSecret` is set
+    ##
+    role: backup
+    ## @param backup.auth.existingSecret Name of an existing secret with a Vault token, used in place of the Kubernetes auth method
+    ##
+    existingSecret: ""
+    ## @param backup.auth.existingSecretTokenKey Key of the token in the existing secret
+    ##
+    existingSecretTokenKey: token
+  ## S3 storage of the snapshots
+  ##
+  s3:
+    ## @param backup.s3.provider S3 provider as named by rclone (AWS, Ceph, Minio, ...)
+    ## ref: https://rclone.org/s3/#s3-provider
+    ##
+    provider: AWS
+    ## @param backup.s3.region S3 region
+    ##
+    region: ""
+    ## @param backup.s3.endpoint S3 endpoint URL. Required for providers other than AWS
+    ##
+    endpoint: ""
+    ## @param backup.s3.bucket Name of an existing S3 bucket. Required if `backup.enabled` is true
+    ##
+    bucket: ""
+    ## @param backup.s3.path Directory in the bucket
+    ##
+    path: vault-snapshots
+    ## @param backup.s3.forcePathStyle Use path style requests in place of virtual hosted style ones
+    ##
+    forcePathStyle: true
+    ## @param backup.s3.existingSecret Name of an existing secret with the S3 credentials. If empty, rclone gets them from the environment (for example, an IAM role of the ServiceAccount)
+    ##
+    existingSecret: ""
+    ## @param backup.s3.existingSecretAccessKeyIdKey Key of the access key ID in the existing secret
+    ##
+    existingSecretAccessKeyIdKey: AWS_ACCESS_KEY_ID
+    ## @param backup.s3.existingSecretSecretAccessKeyKey Key of the secret access key in the existing secret
+    ##
+    existingSecretSecretAccessKeyKey: AWS_SECRET_ACCESS_KEY
+  ## Temporary storage of the snapshot
   ##
   snapshot:
-    ## @param backup.snapshot.useMemory Use memory (tmpfs) to avoid filling host disk
+    ## @param backup.snapshot.useMemory Keep the temporary snapshot in memory and not on the disk of the node. It then counts towards the memory limit of the containers
     ##
     useMemory: true
-    ## @param backup.snapshot.sizeLimit Maximum snapshot size
+    ## @param backup.snapshot.sizeLimit Maximum size of the temporary snapshot
     ##
-    sizeLimit: "2Gi"
-  ## @param backup.resources Resource requests/limits for backup job
+    sizeLimit: 512Mi
+  ## Rclone image, used to upload the snapshots
+  ## ref: https://hub.docker.com/r/rclone/rclone/tags/
+  ## @param backup.image.registry [default: REGISTRY_NAME] Rclone image registry
+  ## @param backup.image.repository [default: REPOSITORY_NAME/rclone] Rclone image repository
+  ## @skip backup.image.tag Rclone image tag (immutable tags are recommended)
+  ## @param backup.image.digest Rclone image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
+  ## @param backup.image.pullPolicy Rclone image pull policy
+  ## @param backup.image.pullSecrets Rclone image pull secrets
   ##
-  resources:
-    requests:
-      memory: 256Mi
-      cpu: 50m
-    limits:
-      memory: 2Gi
-      cpu: 500m
-  ## @param backup.vaultTokenSecretName Secret containing Vault token (optional, uses K8s auth if not set)
+  image:
+    registry: docker.io
+    repository: rclone/rclone
+    tag: latest
+    digest: ""
+    pullPolicy: IfNotPresent
+    ## Optionally specify an array of imagePullSecrets.
+    ## Secrets must be manually created in the namespace.
+    ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
+    ## e.g:
+    ## pullSecrets:
+    ##   - myRegistryKeySecretName
+    ##
+    pullSecrets: []
+  ## @param backup.backoffLimit Number of retries before considering a backup as failed
   ##
-  vaultTokenSecretName: ""
-  ## @param backup.vaultTokenSecretKey Secret key for Vault token
+  backoffLimit: 2
+  ## @param backup.successfulJobsHistoryLimit Number of successful finished jobs to retain
   ##
-  vaultTokenSecretKey: "token"
-
-## @section Auto Restore Configuration
-##
-restore:
-  ## @param restore.enabled Enable auto restore
+  successfulJobsHistoryLimit: 3
+  ## @param backup.failedJobsHistoryLimit Number of failed finished jobs to retain
   ##
-  enabled: false
-  ## @param restore.mode Restore mode: auto, never, force
-  ## - auto: Restore when data directory is empty (recommended for DR)
-  ## - never: Never auto restore (for new deployments)
-  ## - force: Force restore even if data exists (dangerous!)
+  failedJobsHistoryLimit: 3
+  ## @param backup.podLabels Extra labels for backup pods
   ##
-  mode: "auto"
+  podLabels: {}
+  ## @param backup.podAnnotations Annotations for backup pods
+  ##
+  podAnnotations: {}
+  ## @param backup.affinity Affinity for backup pods assignment
+  ##
+  affinity: {}
+  ## @param backup.nodeSelector Node labels for backup pods assignment
+  ##
+  nodeSelector: {}
+  ## @param backup.tolerations Tolerations for backup pods assignment
+  ##
+  tolerations: []
+  ## @param backup.priorityClassName Priority class name of backup pods
+  ##
+  priorityClassName: ""
+  ## @param backup.extraEnvVars Array with extra environment variables for the upload container (for example, rclone options)
+  ##
+  extraEnvVars: []
+  ## @param backup.extraVolumes Optionally specify extra list of additional volumes for backup pods
+  ##
+  extraVolumes: []
+  ## @param backup.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the upload container
+  ##
+  extraVolumeMounts: []
+  ## Backup containers' resource requests and limits
+  ## ref: https://kubernetes.io/docs/concepts/configuration/manage-compute-resources-container/
+  ## @param backup.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if backup.resources is set (backup.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "small"
+  ## @param backup.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
+  ## Example:
+  ## resources:
+  ##   requests:
+  ##     cpu: 2
+  ##     memory: 512Mi
+  ##   limits:
+  ##     cpu: 3
+  ##     memory: 1024Mi
+  ##
+  resources: {}
+  ## Configure Pods Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+  ## @param backup.podSecurityContext.enabled Enabled backup pods' Security Context
+  ## @param backup.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+  ## @param backup.podSecurityContext.sysctls Set kernel settings using the sysctl interface
+  ## @param backup.podSecurityContext.supplementalGroups Set filesystem extra groups
+  ## @param backup.podSecurityContext.fsGroup Set backup pods' Security Context fsGroup
+  ##
+  podSecurityContext:
+    enabled: true
+    fsGroupChangePolicy: Always
+    sysctls: []
+    supplementalGroups: []
+    fsGroup: 1000
+  ## Configure Container Security Context
+  ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+  ## @param backup.containerSecurityContext.enabled Enabled backup containers' Security Context
+  ## @param backup.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
+  ## @param backup.containerSecurityContext.runAsUser Set backup containers' Security Context runAsUser
+  ## @param backup.containerSecurityContext.runAsGroup Set backup containers' Security Context runAsGroup
+  ## @param backup.containerSecurityContext.runAsNonRoot Set backup containers' Security Context runAsNonRoot
+  ## @param backup.containerSecurityContext.privileged Set backup containers' Security Context privileged
+  ## @param backup.containerSecurityContext.readOnlyRootFilesystem Set backup containers' Security Context readOnlyRootFilesystem
+  ## @param backup.containerSecurityContext.allowPrivilegeEscalation Set backup containers' Security Context allowPrivilegeEscalation
+  ## @param backup.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param backup.containerSecurityContext.seccompProfile.type Set backup containers' Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 100
+    runAsGroup: 1000
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
+  ## ServiceAccount configuration
+  ##
+  serviceAccount:
+    ## @param backup.serviceAccount.create Specifies whether a ServiceAccount should be created
+    ##
+    create: true
+    ## @param backup.serviceAccount.name The name of the ServiceAccount to use.
+    ## If not set and create is true, a name is generated using the common.names.fullname template
+    ##
+    name: ""
+    ## @param backup.serviceAccount.annotations Additional Service Account annotations (evaluated as a template)
+    ##
+    annotations: {}
+    ## @param backup.serviceAccount.automountServiceAccountToken Automount service account token for the backup service account
+    ## The pods mount the token themselves when they use the Kubernetes auth method
+    ##
+    automountServiceAccountToken: false

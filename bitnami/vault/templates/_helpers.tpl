@@ -7,7 +7,7 @@ SPDX-License-Identifier: APACHE-2.0
 Return the proper Docker Image Registry Secret Names
 */}}
 {{- define "vault.imagePullSecrets" -}}
-{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.server.image .Values.csiProvider.image .Values.injector.image .Values.volumePermissions.image ) "context" $) -}}
+{{- include "common.images.renderPullSecrets" (dict "images" (list .Values.server.image .Values.csiProvider.image .Values.injector.image .Values.volumePermissions.image .Values.backup.image ) "context" $) -}}
 {{- end -}}
 
 {{/*
@@ -125,7 +125,7 @@ Name of the server ConfigMap
 {{- if .Values.csiProvider.existingConfigMap -}}
     {{ include "common.tplvalues.render" (dict "value" .Values.csiProvider.existingConfigMap "context" $) }}
 {{- else -}}
-    {{ include "vault.server.fullname" . }}
+    {{ include "vault.csi-provider.fullname" . }}
 {{- end -}}
 {{- end -}}
 
@@ -159,14 +159,56 @@ vault: Missing controllers. At least one controller should be enabled.
 {{- end -}}
 
 {{/*
-Backup S3 remote path (with cluster isolation)
-Format: s3:bucket/path/clusterName
+Return the protocol of the Vault API
 */}}
-{{- define "vault.backup.remotePath" -}}
-{{- $bucket := .Values.backup.rclone.bucket -}}
-{{- $path := .Values.backup.rclone.path -}}
-{{- $clusterName := .Values.backup.clusterName | default (include "common.names.fullname" .) -}}
-s3:{{ $bucket }}/{{ $path }}/{{ $clusterName }}
+{{- define "vault.server.protocol" -}}
+{{- ternary "https" "http" .Values.server.tls.enabled -}}
 {{- end -}}
 
+{{/*
+Return the domain of the Vault Server pods
+*/}}
+{{- define "vault.server.headlessDomain" -}}
+{{- printf "%s-headless.%s.svc.%s" (include "vault.server.fullname" .) (include "common.names.namespace" .) .Values.clusterDomain -}}
+{{- end -}}
 
+{{/*
+Return the name of the secret with the certificate of the Vault API
+*/}}
+{{- define "vault.server.tls.secretName" -}}
+{{- include "common.tplvalues.render" (dict "value" (required "server.tls.existingSecret is required if server.tls.enabled is true" .Values.server.tls.existingSecret) "context" $) -}}
+{{- end -}}
+
+{{/*
+Return the proper backup fullname
+*/}}
+{{- define "vault.backup.fullname" -}}
+{{- printf "%s-%s" (include "common.names.fullname" . | trunc 45 | trimSuffix "-") "backup" -}}
+{{- end -}}
+
+{{/*
+Return the proper image name (for the upload of the backups)
+*/}}
+{{- define "vault.backup.image" -}}
+{{ include "common.images.image" (dict "imageRoot" .Values.backup.image "global" .Values.global) }}
+{{- end -}}
+
+{{/*
+Create the name of the service account to use (backup)
+*/}}
+{{- define "vault.backup.serviceAccountName" -}}
+{{- if .Values.backup.serviceAccount.create -}}
+    {{ default (include "vault.backup.fullname" .) .Values.backup.serviceAccount.name }}
+{{- else -}}
+    {{ default "default" .Values.backup.serviceAccount.name }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return the directory of the snapshots in the S3 storage
+*/}}
+{{- define "vault.backup.remotePath" -}}
+{{- $bucket := required "backup.s3.bucket is required if backup.enabled is true" .Values.backup.s3.bucket -}}
+{{- $clusterName := default (include "common.names.fullname" .) .Values.backup.clusterName -}}
+{{- printf "s3:%s" (compact (list $bucket (trimAll "/" .Values.backup.s3.path) $clusterName) | join "/") -}}
+{{- end -}}

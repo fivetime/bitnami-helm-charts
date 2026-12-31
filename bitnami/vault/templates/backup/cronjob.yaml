@@ -1,21 +1,17 @@
-{{- if and .Values.server.enabled .Values.backup.enabled }}
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: {{ include "common.names.fullname" . }}-backup
-  namespace: {{ include "common.names.namespace" . | quote }}
-  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
-    app.kubernetes.io/component: backup
-  {{- if .Values.commonAnnotations }}
-  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
-  {{- end }}
----
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.backup.enabled }}
+{{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.backup.podLabels .Values.commonLabels ) "context" . ) }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "common.names.fullname" . }}-backup
+  name: {{ include "vault.backup.fullname" . }}
   namespace: {{ include "common.names.namespace" . | quote }}
   labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/part-of: vault
     app.kubernetes.io/component: backup
   {{- if .Values.commonAnnotations }}
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
@@ -23,218 +19,197 @@ metadata:
 spec:
   schedule: {{ .Values.backup.schedule | quote }}
   concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
+  successfulJobsHistoryLimit: {{ .Values.backup.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.backup.failedJobsHistoryLimit }}
   jobTemplate:
     spec:
-      backoffLimit: 3
+      backoffLimit: {{ .Values.backup.backoffLimit }}
       template:
         metadata:
-          labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 12 }}
+          {{- if .Values.backup.podAnnotations }}
+          annotations: {{- include "common.tplvalues.render" (dict "value" .Values.backup.podAnnotations "context" $) | nindent 12 }}
+          {{- end }}
+          labels: {{- include "common.labels.standard" ( dict "customLabels" $podLabels "context" $ ) | nindent 12 }}
+            app.kubernetes.io/part-of: vault
             app.kubernetes.io/component: backup
         spec:
-          serviceAccountName: {{ include "common.names.fullname" . }}-backup
-          restartPolicy: OnFailure
-          
-          ## Init Container: Create snapshot using Vault image
+          serviceAccountName: {{ include "vault.backup.serviceAccountName" . }}
+          {{- include "vault.imagePullSecrets" . | nindent 10 }}
+          automountServiceAccountToken: {{ empty .Values.backup.auth.existingSecret }}
+          restartPolicy: Never
+          {{- if .Values.backup.affinity }}
+          affinity: {{- include "common.tplvalues.render" (dict "value" .Values.backup.affinity "context" $) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backup.nodeSelector }}
+          nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.backup.nodeSelector "context" $) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backup.tolerations }}
+          tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.backup.tolerations "context" $) | nindent 12 }}
+          {{- end }}
+          {{- if .Values.backup.priorityClassName }}
+          priorityClassName: {{ .Values.backup.priorityClassName | quote }}
+          {{- end }}
+          {{- if .Values.backup.podSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.backup.podSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
           initContainers:
             - name: snapshot
               image: {{ include "vault.server.image" . }}
               imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+              {{- if .Values.backup.containerSecurityContext.enabled }}
+              securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.backup.containerSecurityContext "context" $) | nindent 16 }}
+              {{- end }}
               command:
                 - /bin/sh
                 - -ec
+              args:
                 - |
-                  set -e
-                  echo "=== Vault Snapshot Job Started ==="
-                  echo "Time: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-                  echo "Cluster: {{ .Values.backup.clusterName | default (include "common.names.fullname" .) }}"
-                  
-                  VAULT_ADDR="{{ ternary "https" "http" .Values.server.tls.enabled }}://{{ include "vault.server.fullname" . }}-active:{{ .Values.server.service.general.ports.http }}"
-                  export VAULT_ADDR
-                  {{- if .Values.server.tls.enabled }}
-                  export VAULT_CACERT="/vault/tls/ca.crt"
-                  {{- end }}
-                  
-                  # Wait for Vault to be ready
-                  echo "Waiting for Vault to be ready..."
-                  for i in $(seq 1 60); do
-                    if vault status 2>&1 | grep -q "Sealed.*false"; then
-                      echo "Vault is unsealed and ready"
-                      break
-                    fi
-                    if [ $i -eq 60 ]; then
-                      echo "ERROR: Timeout waiting for Vault"
-                      exit 1
-                    fi
-                    echo "Waiting... ($i/60)"
-                    sleep 5
-                  done
-                  
-                  {{- if .Values.backup.vaultTokenSecretName }}
-                  # Use provided token
-                  export VAULT_TOKEN=$(cat /vault/token/{{ .Values.backup.vaultTokenSecretKey }})
-                  {{- else }}
-                  # Authenticate with Kubernetes
-                  echo "Authenticating with Kubernetes..."
-                  JWT=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
-                  VAULT_TOKEN=$(vault write -field=token auth/kubernetes/login role=backup jwt=$JWT 2>/dev/null || echo "")
-                  
-                  if [ -z "$VAULT_TOKEN" ]; then
-                    echo "ERROR: Failed to authenticate with Vault"
-                    echo "Please ensure Kubernetes auth is configured with a 'backup' role"
-                    exit 1
-                  fi
+                  {{- if .Values.backup.auth.existingSecret }}
+                  VAULT_TOKEN="$(cat /vault/token/token)"
                   export VAULT_TOKEN
+                  {{- else }}
+                  VAULT_TOKEN="$(vault write -field=token "auth/${VAULT_AUTH_PATH}/login" role="$VAULT_AUTH_ROLE" jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token)"
+                  export VAULT_TOKEN
+                  trap 'vault token revoke -self >/dev/null || true' EXIT
                   {{- end }}
-                  
-                  # Create snapshot
-                  TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-                  SNAPSHOT_FILE="/snapshots/vault-${TIMESTAMP}.snap"
-                  
-                  echo "Creating Raft snapshot..."
-                  if vault operator raft snapshot save "$SNAPSHOT_FILE"; then
-                    echo "Snapshot created successfully"
-                    ls -lh "$SNAPSHOT_FILE"
-                    # Write timestamp for rclone container
-                    echo "$TIMESTAMP" > /snapshots/timestamp
-                  else
-                    echo "ERROR: Failed to create snapshot"
-                    exit 1
-                  fi
+                  file="/snapshots/vault-$(date -u +%Y%m%d-%H%M%S).snap"
+                  vault operator raft snapshot save "$file"
+                  ls -l "$file"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: VAULT_ADDR
+                  value: {{ printf "%s://%s:%v" (include "vault.server.protocol" .) (printf "%s-active" (include "vault.server.fullname" .) | trunc 63 | trimSuffix "-") .Values.server.service.active.ports.http | quote }}
+                {{- if .Values.server.tls.enabled }}
+                - name: VAULT_CACERT
+                  value: /vault/tls/ca.crt
+                {{- end }}
+                {{- if not .Values.backup.auth.existingSecret }}
+                - name: VAULT_AUTH_PATH
+                  value: {{ .Values.backup.auth.mountPath | quote }}
+                - name: VAULT_AUTH_ROLE
+                  value: {{ .Values.backup.auth.role | quote }}
+                {{- end }}
+              {{- if .Values.backup.resources }}
+              resources: {{- toYaml .Values.backup.resources | nindent 16 }}
+              {{- else if ne .Values.backup.resourcesPreset "none" }}
+              resources: {{- include "common.resources.preset" (dict "type" .Values.backup.resourcesPreset) | nindent 16 }}
+              {{- end }}
               volumeMounts:
                 - name: snapshots
                   mountPath: /snapshots
-                {{- if .Values.backup.vaultTokenSecretName }}
-                - name: vault-token
+                - name: tmp
+                  mountPath: /tmp
+                {{- if .Values.backup.auth.existingSecret }}
+                - name: token
                   mountPath: /vault/token
                   readOnly: true
                 {{- end }}
                 {{- if .Values.server.tls.enabled }}
-                - name: vault-tls
+                - name: tls
                   mountPath: /vault/tls
                   readOnly: true
                 {{- end }}
-              resources:
-                requests:
-                  memory: 64Mi
-                  cpu: 50m
-                limits:
-                  memory: 256Mi
-                  cpu: 200m
-          
-          ## Main Container: Upload to S3 using rclone
           containers:
             - name: upload
-              image: {{ .Values.backup.rclone.image.repository }}:{{ .Values.backup.rclone.image.tag }}
-              imagePullPolicy: IfNotPresent
+              image: {{ include "vault.backup.image" . }}
+              imagePullPolicy: {{ .Values.backup.image.pullPolicy }}
+              {{- if .Values.backup.containerSecurityContext.enabled }}
+              securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.backup.containerSecurityContext "context" $) | nindent 16 }}
+              {{- end }}
               command:
                 - /bin/sh
                 - -ec
+              args:
                 - |
-                  set -e
-                  echo "=== Rclone Upload Started ==="
-                  echo "Cluster: {{ .Values.backup.clusterName | default (include "common.names.fullname" .) }}"
-                  
-                  # Read timestamp
-                  TIMESTAMP=$(cat /snapshots/timestamp)
-                  SNAPSHOT_FILE="/snapshots/vault-${TIMESTAMP}.snap"
-                  REMOTE_PATH="{{ include "vault.backup.remotePath" . }}"
-                  
-                  echo "Remote path: $REMOTE_PATH"
-                  
-                  if [ ! -f "$SNAPSHOT_FILE" ]; then
-                    echo "ERROR: Snapshot file not found: $SNAPSHOT_FILE"
-                    exit 1
-                  fi
-                  
-                  echo "Snapshot file: $SNAPSHOT_FILE"
-                  ls -lh "$SNAPSHOT_FILE"
-                  
-                  # Upload timestamped snapshot
-                  echo "Uploading to ${REMOTE_PATH}/vault-${TIMESTAMP}.snap ..."
-                  rclone copy "$SNAPSHOT_FILE" "${REMOTE_PATH}/" \
-                    --config /config/rclone.conf \
-                    --progress \
-                    --transfers {{ .Values.backup.rclone.transfers | default 4 }} \
-                    --checkers {{ .Values.backup.rclone.checkers | default 8 }} \
-                    --retries {{ .Values.backup.rclone.retries | default 3 }} \
-                    --retries-sleep 10s \
-                    --low-level-retries 10 \
-                    --stats 30s \
-                    --stats-one-line \
-                    -v
-                  
-                  # Copy as latest.snap (for restore)
-                  echo "Copying to ${REMOTE_PATH}/latest.snap ..."
-                  rclone copyto "$SNAPSHOT_FILE" "${REMOTE_PATH}/latest.snap" \
-                    --config /config/rclone.conf \
-                    --progress \
-                    -v
-                  
-                  echo "Upload completed successfully"
-                  
-                  # Clean up old snapshots
-                  RETENTION_DAYS={{ .Values.backup.retentionDays | default 7 }}
-                  echo "Cleaning up snapshots older than $RETENTION_DAYS days..."
-                  
-                  rclone delete "${REMOTE_PATH}/" \
-                    --config /config/rclone.conf \
-                    --min-age "${RETENTION_DAYS}d" \
-                    --include "vault-*.snap" \
-                    -v
-                  
-                  # List remaining snapshots
-                  echo "Remaining snapshots:"
-                  rclone lsf "${REMOTE_PATH}/" --config /config/rclone.conf | grep "^vault-" | sort -r | head -10
-                  
-                  # Verify upload
-                  echo "Verifying latest.snap..."
-                  rclone ls "${REMOTE_PATH}/latest.snap" --config /config/rclone.conf
-                  
-                  echo "=== Backup completed successfully ==="
+                  rclone copy /snapshots "$REMOTE_PATH" --include "/vault-*.snap" --verbose
+                  # Only reached after a successful upload, so failing backups never remove the last snapshots
+                  rclone delete "$REMOTE_PATH" --include "/vault-*.snap" --min-age "${RETENTION_DAYS}d" --verbose
+                  echo "Snapshots in ${REMOTE_PATH}:"
+                  rclone lsl "$REMOTE_PATH" --include "/vault-*.snap"
               env:
-                {{- if .Values.backup.rclone.credentialsSecretName }}
+                - name: HOME
+                  value: /tmp
+                - name: REMOTE_PATH
+                  value: {{ include "vault.backup.remotePath" . | quote }}
+                - name: RETENTION_DAYS
+                  value: {{ .Values.backup.retentionDays | quote }}
+                - name: RCLONE_CONFIG
+                  value: /tmp/rclone.conf
+                - name: RCLONE_CONFIG_S3_TYPE
+                  value: s3
+                - name: RCLONE_CONFIG_S3_PROVIDER
+                  value: {{ .Values.backup.s3.provider | quote }}
+                {{- if .Values.backup.s3.region }}
+                - name: RCLONE_CONFIG_S3_REGION
+                  value: {{ .Values.backup.s3.region | quote }}
+                {{- end }}
+                {{- if .Values.backup.s3.endpoint }}
+                - name: RCLONE_CONFIG_S3_ENDPOINT
+                  value: {{ .Values.backup.s3.endpoint | quote }}
+                {{- end }}
+                - name: RCLONE_CONFIG_S3_FORCE_PATH_STYLE
+                  value: {{ .Values.backup.s3.forcePathStyle | quote }}
+                - name: RCLONE_CONFIG_S3_NO_CHECK_BUCKET
+                  value: "true"
+                {{- if .Values.backup.s3.existingSecret }}
                 - name: RCLONE_CONFIG_S3_ACCESS_KEY_ID
                   valueFrom:
                     secretKeyRef:
-                      name: {{ .Values.backup.rclone.credentialsSecretName }}
-                      key: {{ .Values.backup.rclone.accessKeySecretKey | default "AWS_ACCESS_KEY_ID" }}
+                      name: {{ include "common.tplvalues.render" (dict "value" .Values.backup.s3.existingSecret "context" $) }}
+                      key: {{ .Values.backup.s3.existingSecretAccessKeyIdKey }}
                 - name: RCLONE_CONFIG_S3_SECRET_ACCESS_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: {{ .Values.backup.rclone.credentialsSecretName }}
-                      key: {{ .Values.backup.rclone.secretKeySecretKey | default "AWS_SECRET_ACCESS_KEY" }}
+                      name: {{ include "common.tplvalues.render" (dict "value" .Values.backup.s3.existingSecret "context" $) }}
+                      key: {{ .Values.backup.s3.existingSecretSecretAccessKeyKey }}
+                {{- else }}
+                - name: RCLONE_CONFIG_S3_ENV_AUTH
+                  value: "true"
                 {{- end }}
+                {{- if .Values.backup.extraEnvVars }}
+                {{- include "common.tplvalues.render" (dict "value" .Values.backup.extraEnvVars "context" $) | nindent 16 }}
+                {{- end }}
+              {{- if .Values.backup.resources }}
+              resources: {{- toYaml .Values.backup.resources | nindent 16 }}
+              {{- else if ne .Values.backup.resourcesPreset "none" }}
+              resources: {{- include "common.resources.preset" (dict "type" .Values.backup.resourcesPreset) | nindent 16 }}
+              {{- end }}
               volumeMounts:
                 - name: snapshots
                   mountPath: /snapshots
-                - name: rclone-config
-                  mountPath: /config
                   readOnly: true
-              {{- with .Values.backup.resources }}
-              resources:
-                {{- toYaml . | nindent 16 }}
-              {{- end }}
-          
+                - name: tmp
+                  mountPath: /tmp
+                {{- if .Values.backup.extraVolumeMounts }}
+                {{- include "common.tplvalues.render" (dict "value" .Values.backup.extraVolumeMounts "context" $) | nindent 16 }}
+                {{- end }}
           volumes:
             - name: snapshots
               emptyDir:
                 {{- if .Values.backup.snapshot.useMemory }}
                 medium: Memory
                 {{- end }}
-                sizeLimit: {{ .Values.backup.snapshot.sizeLimit | default "2Gi" }}
-            - name: rclone-config
-              configMap:
-                name: {{ include "common.names.fullname" . }}-rclone-config
-            {{- if .Values.backup.vaultTokenSecretName }}
-            - name: vault-token
+                sizeLimit: {{ .Values.backup.snapshot.sizeLimit }}
+            - name: tmp
+              emptyDir: {}
+            {{- if .Values.backup.auth.existingSecret }}
+            - name: token
               secret:
-                secretName: {{ .Values.backup.vaultTokenSecretName }}
+                secretName: {{ include "common.tplvalues.render" (dict "value" .Values.backup.auth.existingSecret "context" $) }}
+                items:
+                  - key: {{ .Values.backup.auth.existingSecretTokenKey }}
+                    path: token
             {{- end }}
             {{- if .Values.server.tls.enabled }}
-            - name: vault-tls
+            - name: tls
               secret:
-                secretName: {{ .Values.server.tls.secretName }}
+                secretName: {{ include "vault.server.tls.secretName" . }}
+                items:
+                  - key: ca.crt
+                    path: ca.crt
+            {{- end }}
+            {{- if .Values.backup.extraVolumes }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.backup.extraVolumes "context" $) | nindent 12 }}
             {{- end }}
 {{- end }}

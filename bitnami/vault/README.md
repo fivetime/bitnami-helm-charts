@@ -1,345 +1,326 @@
 <!--- app-name: HashiCorp Vault -->
 
-# HashiCorp Vault Helm Chart (Enhanced)
+# Bitnami Secure Images Helm chart for HashiCorp Vault
 
-基于 Bitnami Vault Helm Chart 的增强版本，使用 `hashicorp/vault` 官方镜像，新增 S3 自动备份/恢复功能。
+Vault is a tool for securely managing and accessing secrets using a unified interface. Features secure storage, dynamic secrets, data encryption and revocation.
 
-[HashiCorp Vault 官方文档](https://www.vaultproject.io/)
+[Overview of HashiCorp Vault](https://www.vaultproject.io/)
 
-## 增强功能
-
-相比原版 Bitnami Chart，本 Chart 新增以下功能：
-
-- **S3 自动备份**：通过 CronJob 定时创建 Raft 快照并上传至 S3 兼容存储（AWS S3、Ceph RGW、MinIO 等）
-- **自动恢复**：Pod 启动时检测空数据目录，自动从 S3 下载最新快照恢复
-- **集群路径隔离**：多集群共用同一 S3 bucket 时，通过 `clusterName` 隔离备份路径
-- **Listener TLS 支持**：通过 `server.tls.enabled` 一键启用 Vault API 端口（8200）的 TLS 加密，自动切换所有组件（Server、Injector、Backup CronJob）的协议和证书挂载
-- **hashicorp/vault 镜像兼容**：正确处理 `docker-entrypoint.sh`，避免 seal 配置重复加载和端口冲突
-
-## 架构说明
-
-本 Chart 默认使用 `hashicorp/vault` 官方镜像而非 `bitnami/vault`。启动时通过 `/bin/sh -ec` 覆盖镜像的 entrypoint，直接执行 `vault server -config=...`，避免 `docker-entrypoint.sh` 自动扫描 `/vault/config` 目录导致的以下问题：
-
-- **端口冲突**：entrypoint 内部启动一次 + args 再启动一次 → `address already in use`
-- **Seal 重复加载**：同一 seal 配置被加载两次 → `more than one enabled seal found`
-
-Seal 配置（GCP KMS、AWS KMS、Transit 等）不在 Chart 内抽象，直接写在 `server.config`（HCL）或 `existingConfigMap` 中，通过 `extraVolumes`/`extraVolumeMounts` 注入凭证文件。这种方式支持所有 seal 类型，无需修改 Chart。
+Trademarks: This software listing is packaged by Bitnami. The respective trademarks mentioned in the offering are owned by the respective companies, and use of them does not imply any affiliation or endorsement.
 
 ## TL;DR
 
 ```console
-helm install vault my-repo/vault -f values.yaml
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/vault
 ```
 
-## 前提条件
+## 本 fork 的改动
 
-- Kubernetes 1.23+
-- Helm 3.8.0+
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/vault)，除本节、"TL;DR" 和 2.0.0 的升级说明外，其余内容都来自上游。
 
-## 快速开始
+- **镜像**：Server、CSI Provider 和 Injector 改用 HashiCorp 官方镜像，不需要设置 `global.security.allowInsecureImages`。容器内的目录是 `/vault`，不是上游的 `/bitnami/vault`。
+- **多副本**：`server.replicaCount` 大于 1 时，各副本自动加入同一个 Raft 集群。
+- **TLS**：`server.tls.enabled=true` 让 8200 端口使用 HTTPS，Injector、CSI Provider 和备份任务会一起切换。
+- **备份**：`backup.enabled=true` 定时创建 Raft 快照并上传到 S3。
+- **CSI Provider**：上游的写法无法使用，这里修复了 agent 的镜像、配置和探针，并补上 provider 缺少的权限。它的两个容器需要以 root 运行（没有任何额外权限），才能在宿主机目录里创建套接字。
+- **安装地址**：下文命令里的 `my-repo/vault` 请换成 `fivetime/vault`。
 
-### 1. 基础部署（Raft HA + 外部 ConfigMap）
+下面的命令假设 release 名称和命名空间都是 `vault`，服务端的名称因此是 `vault-server`。
 
-创建 Vault 配置：
+### 初始化和解封
 
-```bash
-cat << 'EOF' > config.yaml
-apiVersion: v1
-kind: ConfigMap
+安装后需要手动初始化和解封，在此之前 Pod 不会就绪：
+
+```console
+kubectl exec -n vault vault-server-0 -- vault operator init
+kubectl exec -n vault -ti vault-server-0 -- vault operator unseal
+```
+
+`unseal` 默认需要用 3 个不同的密钥各执行一次。多副本时，其余 Pod 会自动加入集群，但同样要逐个解封。Pod 每次重启后也要重新解封。
+
+请妥善保存初始化输出的解封密钥，丢失后数据无法恢复。
+
+要自动解封，请把 `seal` 配置写进 `server.config`，凭据用 `server.extraVolumes` 和 `server.extraVolumeMounts` 挂载。写法见[官方文档](https://developer.hashicorp.com/vault/docs/configuration/seal)。
+
+### 启用 TLS
+
+`server.tls.existingSecret` 指定的 Secret 必须包含 `tls.crt`、`tls.key` 和 `ca.crt`。用 cert-manager 签发的例子：
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
 metadata:
-  name: vault-config
-  namespace: kube-infra
-data:
-  config.hcl: |
-    ui = true
-    disable_mlock = true
-
-    listener "tcp" {
-      address         = "[::]:8200"
-      cluster_address = "[::]:8201"
-      tls_disable     = "true"
-    }
-
-    storage "raft" {
-      path = "/vault/data"
-      retry_join {
-        leader_api_addr = "http://vault-server-0.vault-server-headless:8200"
-      }
-      retry_join {
-        leader_api_addr = "http://vault-server-1.vault-server-headless:8200"
-      }
-      retry_join {
-        leader_api_addr = "http://vault-server-2.vault-server-headless:8200"
-      }
-    }
-
-    service_registration "kubernetes" {}
-EOF
-kubectl apply -f config.yaml
-```
-
-创建 values.yaml：
-
-```yaml
-server:
-  enabled: true
-  replicaCount: 3
-  existingConfigMap: "vault-config"
-  resourcesPreset: small
-  persistence:
-    enabled: true
-    size: 20Gi
-```
-
-部署：
-
-```bash
-helm install vault my-repo/vault -n kube-infra -f values.yaml
-```
-
-初始化：
-
-```bash
-kubectl exec -n kube-infra vault-server-0 -- vault operator init -format=json > vault-init.json
-```
-
-### 2. Auto-Unseal 配置（以 GCP KMS 为例）
-
-在 config.hcl 中加入 seal 配置：
-
-```hcl
-seal "gcpckms" {
-  project     = "my-project"
-  region      = "asia-northeast1"
-  key_ring    = "vault-keyring"
-  crypto_key  = "vault-auto-unseal"
-  credentials = "/vault/gcp/key.json"
-}
-```
-
-创建凭证 Secret 并通过 extraVolumes 注入：
-
-```bash
-kubectl -n kube-infra create secret generic gcp-kms-credentials \
-  --from-file=key.json=./service-account-key.json
-```
-
-```yaml
-# gcp-kms.yaml
-server:
-  extraVolumes:
-    - name: gcp-credentials
-      secret:
-        secretName: gcp-kms-credentials
-  extraVolumeMounts:
-    - name: gcp-credentials
-      mountPath: /vault/gcp
-      readOnly: true
-```
-
-```bash
-helm install vault my-repo/vault -n kube-infra \
-  -f values.yaml \
-  -f gcp-kms.yaml
-```
-
-使用 auto-unseal 时，初始化使用 recovery keys：
-
-```bash
-kubectl exec -n kube-infra vault-server-0 -- vault operator init \
-  -recovery-shares=5 -recovery-threshold=3 -format=json > vault-init.json
-```
-
-> **注意**：务必妥善保管 `vault-init.json` 中的 recovery keys 和 root token。
-
-### 3. S3 备份配置
-
-创建 S3 凭证（以 Ceph RGW OBC 为例）：
-
-```yaml
-apiVersion: objectbucket.io/v1alpha1
-kind: ObjectBucketClaim
-metadata:
-  name: vault-backup
-  namespace: kube-infra
+  name: vault-server-tls
+  namespace: vault
 spec:
-  bucketName: vault-backup
-  storageClassName: ceph-bucket-openstack
+  secretName: vault-server-tls
+  dnsNames:
+    - "*.vault-server-headless.vault.svc.cluster.local"
+    - vault-server
+    - vault-server.vault.svc
+    - vault-server-active
+  ipAddresses:
+    - 127.0.0.1
+  issuerRef:
+    kind: Issuer
+    name: my-ca-issuer
 ```
-
-OBC 会自动生成同名的 Secret（含 `AWS_ACCESS_KEY_ID` 和 `AWS_SECRET_ACCESS_KEY`）。
-
-创建备份 token：
-
-```bash
-ROOT_TOKEN=$(cat vault-init.json | jq -r '.root_token')
-kubectl -n kube-infra create secret generic vault-backup-token \
-  --from-literal=token="$ROOT_TOKEN"
-```
-
-在 values.yaml 中添加备份配置：
-
-```yaml
-backup:
-  enabled: true
-  clusterName: "my-cluster"
-  schedule: "0 2 * * *"
-  retentionDays: 7
-  vaultTokenSecretName: "vault-backup-token"
-  rclone:
-    provider: "Ceph"
-    bucket: "vault-backup"
-    endpoint: "http://rook-ceph-rgw-openstack.rook-ceph.svc"
-    forcePathStyle: true
-    credentialsSecretName: "vault-backup"
-```
-
-手动触发备份测试：
-
-```bash
-kubectl create job --from=cronjob/vault-backup vault-backup-test -n kube-infra
-kubectl logs -f job/vault-backup-test -n kube-infra --all-containers
-```
-
-### 4. 灾难恢复（从 S3 恢复）
-
-删除现有数据后，通过 `--set` 临时启用恢复：
-
-```bash
-helm uninstall vault -n kube-infra
-kubectl delete pvc -n kube-infra -l app.kubernetes.io/instance=vault
-
-helm install vault my-repo/vault -n kube-infra \
-  -f values.yaml \
-  -f gcp-kms.yaml \
-  --set restore.enabled=true --set restore.mode=auto
-```
-
-恢复流程：Pod 启动 → init container 检测空数据目录 → 从 S3 下载 `latest.snap` → 恢复 Raft 快照 → Vault 启动 → auto-unseal 自动解封。
-
-> **提示**：恢复成功后，后续升级不带 `--set restore.*` 参数即可，避免重复恢复。
-
-### 5. 启用 Listener TLS
-
-使用 Cert-Manager 签发证书后，只需在 values.yaml 中启用 TLS：
 
 ```yaml
 server:
   tls:
     enabled: true
-    secretName: "vault-server-tls"    # 包含 tls.crt、tls.key、ca.crt 的 Secret
+    existingSecret: vault-server-tls
 ```
 
-启用后 Chart 自动完成以下变更：
+- 证书必须包含以上全部名称，否则副本无法加入集群，或者 Injector、CSI Provider 和备份任务连接失败。
+- 证书续期后，Vault 不会自动加载新证书。请给每个 Pod 里的 `vault` 进程发送 `SIGHUP`：`kubectl exec -n vault vault-server-0 -- sh -c 'kill -HUP $(pidof vault)'`。
+- 使用 `server.existingConfigMap` 或自己的 `server.config` 时，需要自行配置监听器的证书和 `retry_join` 的 `leader_ca_cert_file`。证书挂载在 `/vault/tls`。
 
-- `VAULT_ADDR` 从 `http://` 切换到 `https://`
-- `VAULT_API_ADDR` 从 `http://` 切换到 `https://`
-- 注入 `VAULT_CACERT=/vault/tls/ca.crt` 环境变量
-- 挂载 TLS Secret 到 `/vault/tls`
-- Injector 的 `AGENT_INJECT_VAULT_ADDR` 切换到 `https://`
-- Backup CronJob 的 `VAULT_ADDR` 和 `VAULT_CACERT` 同步更新
+### 备份到 S3
 
-使用内置 `server.config` 时，listener 配置会自动切换为 TLS 模式。使用 `existingConfigMap` 时，需要在 ConfigMap 中手动配置 listener TLS：
+备份任务用 Kubernetes 认证登录 Vault，只需要读取快照的权限。用管理员 token 执行一次以下配置：
 
-```hcl
-listener "tcp" {
-  address            = "[::]:8200"
-  cluster_address    = "[::]:8201"
-  tls_cert_file      = "/vault/tls/tls.crt"
-  tls_key_file       = "/vault/tls/tls.key"
-  tls_client_ca_file = "/vault/tls/ca.crt"
+```console
+vault auth enable kubernetes
+vault write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc
+vault policy write backup - <<EOF
+path "sys/storage/raft/snapshot" {
+  capabilities = ["read"]
 }
+EOF
+vault write auth/kubernetes/role/backup \
+  bound_service_account_names=vault-backup \
+  bound_service_account_namespaces=vault \
+  policies=default,backup \
+  ttl=10m
 ```
 
-同时 Raft `retry_join` 也需要改为 HTTPS 并指定 CA 证书：
+然后启用备份：
 
-```hcl
-retry_join {
-  leader_api_addr         = "https://vault-server-0.vault-server-headless:8200"
-  leader_ca_cert_file     = "/vault/tls/ca.crt"
-  leader_client_cert_file = "/vault/tls/tls.crt"
-  leader_client_key_file  = "/vault/tls/tls.key"
-}
+```yaml
+backup:
+  enabled: true
+  schedule: "0 2 * * *"
+  retentionDays: 7
+  s3:
+    provider: Ceph
+    endpoint: https://s3.example.com
+    bucket: my-bucket
+    existingSecret: my-s3-credentials
 ```
 
-> **证书要求**：TLS Secret 必须包含 `tls.crt`、`tls.key` 和 `ca.crt`，SAN 需覆盖所有 Pod FQDN（如 `vault-server-{0,1,2}.vault-server-headless.<namespace>.svc.cluster.local`）。推荐使用 Cert-Manager 签发。
+- 存储桶必须已经存在。快照保存为 `my-bucket/vault-snapshots/<backup.clusterName>/vault-<UTC 时间>.snap`，`backup.clusterName` 默认是 release 的全名。多个集群共用一个存储桶时，请分别设置。
+- 上传成功后才删除超过 `backup.retentionDays` 天的快照，备份一直失败时不会删掉旧快照。
+- 快照默认暂存在内存里，占用容器的内存额度。快照较大时，请同时调大 `backup.snapshot.sizeLimit` 和 `backup.resources`。
+- 不使用 Kubernetes 认证时，把 token 放进 Secret，用 `backup.auth.existingSecret` 指定。请使用上面的 `backup` 策略，不要使用 root token。
+- 备份只支持 Raft 存储。
 
-## 备份参数
+手动执行一次：
 
-| 参数 | 说明 | 默认值 |
-| --- | --- | --- |
-| `backup.enabled` | 启用 S3 备份 | `false` |
-| `backup.clusterName` | 集群标识，用于 S3 路径隔离 | `""` (使用 release name) |
-| `backup.schedule` | CronJob 调度表达式 | `"0 2 * * *"` |
-| `backup.retentionDays` | 备份保留天数 | `7` |
-| `backup.vaultTokenSecretName` | 包含 Vault token 的 Secret 名称 | `""` |
-| `backup.vaultTokenSecretKey` | Secret 中 token 的 key | `"token"` |
-| `backup.rclone.image.repository` | Rclone 镜像 | `rclone/rclone` |
-| `backup.rclone.image.tag` | Rclone 镜像 tag | `"latest"` |
-| `backup.rclone.provider` | S3 provider: AWS, Ceph, Minio 等 | `"AWS"` |
-| `backup.rclone.region` | S3 region | `"ap-northeast-1"` |
-| `backup.rclone.bucket` | S3 bucket 名称 | `""` |
-| `backup.rclone.path` | bucket 内路径前缀 | `"vault-snapshots"` |
-| `backup.rclone.endpoint` | 自定义 S3 endpoint（MinIO/Ceph 用） | `""` |
-| `backup.rclone.forcePathStyle` | 强制 path style（MinIO/Ceph 必须） | `false` |
-| `backup.rclone.credentialsSecretName` | 包含 S3 凭证的 Secret 名称 | `""` |
-| `backup.snapshot.useMemory` | 使用内存 tmpfs 存放临时快照 | `true` |
-| `backup.snapshot.sizeLimit` | 快照最大尺寸 | `"2Gi"` |
-
-## 恢复参数
-
-| 参数 | 说明 | 默认值 |
-| --- | --- | --- |
-| `restore.enabled` | 启用自动恢复 | `false` |
-| `restore.mode` | 恢复模式 | `"auto"` |
-
-恢复模式说明：
-
-- `auto`：数据目录为空时自动恢复（推荐用于 DR）
-- `never`：不自动恢复
-- `force`：强制恢复，即使数据已存在（**危险！**）
-
-## S3 路径结构
-
-备份文件存储路径：`s3://<bucket>/<path>/<clusterName>/`
-
-```
-vault-backup/
-└── vault-snapshots/
-    └── my-cluster/
-        ├── vault-20260204-020000.snap    # 带时间戳的快照
-        ├── vault-20260205-020000.snap
-        └── latest.snap                   # 最新快照（恢复用）
+```console
+kubectl create job -n vault --from=cronjob/vault-backup vault-backup-manual
+kubectl logs -n vault job/vault-backup-manual --all-containers --follow
 ```
 
-## 安全说明
+### 从快照恢复
 
-- Raft 快照中的数据被 seal key 加密，没有对应的 KMS key 无法解密
-- 备份 token 建议使用最小权限策略，生产环境避免使用 root token
-- S3 凭证通过 Kubernetes Secret 管理，建议启用 RBAC 限制访问
+恢复会用快照覆盖集群里的全部数据。下面以恢复到一个全新的集群为例，需要快照文件，以及**原集群**的解封密钥。
 
-## 配置与安装详情
+1. 从存储桶下载要恢复的快照，例如用 [rclone](https://rclone.org/s3/)。
+2. 用原来的参数安装 chart，按[初始化和解封](#初始化和解封)初始化并解封全部 Pod。这一步得到的密钥和 root token 只临时使用。
+3. 多副本时，等所有 Pod 都成为投票成员，即 `Voter` 一列都是 `true`：
 
-### Prometheus 指标
+   ```console
+   kubectl exec -n vault -ti vault-server-0 -- sh -c 'vault login && vault operator raft list-peers'
+   ```
 
-设置 `server.metrics.enabled=true` 可启用 Vault 原生 Prometheus 端点。配合 `server.metrics.serviceMonitor.enabled=true` 可自动创建 ServiceMonitor 对象供 Prometheus Operator 抓取。
+4. 把快照复制到主节点（上一步 `State` 为 `leader` 的 Pod）并恢复：
+
+   ```console
+   kubectl exec -n vault -i vault-server-0 -- sh -c 'cat > /vault/home/restore.snap' < vault-20261231-020000.snap
+   kubectl exec -n vault vault-server-0 -- vault operator raft snapshot restore -force /vault/home/restore.snap
+   kubectl exec -n vault vault-server-0 -- rm /vault/home/restore.snap /vault/home/.vault-token
+   ```
+
+5. 恢复后所有 Pod 都会变成未解封状态。**用原集群的解封密钥**逐个解封，然后等待选出主节点，通常不到一分钟。
+
+恢复后，用户、token 和密钥都是原集群的，第 2 步得到的密钥和 token 全部失效。使用自动解封时，新集群必须能访问原来的 KMS 密钥。
+
+## Introduction
+
+This chart bootstraps a [HashiCorp Vault](https://github.com/bitnami/containers/tree/main/bitnami/vault) deployment on a [Kubernetes](https://kubernetes.io) cluster using the [Helm](https://helm.sh) package manager.
+
+## Prerequisites
+
+- Kubernetes 1.23+
+- Helm 3.8.0+
+
+## Installing the Chart
+
+To install the chart with the release name `my-release`:
+
+```console
+helm install my-release my-repo/vault
+```
+
+The command deploys vault on the Kubernetes cluster in the default configuration. The [Parameters](#parameters) section lists the parameters that can be configured during installation.
+
+> **Tip**: List all releases using `helm list`
+
+## Configuration and installation details
+
+### Resource requests and limits
+
+Bitnami charts allow setting resource requests and limits for all containers inside the chart deployment. These are inside the `resources` value (check parameter table). Setting requests is essential for production workloads and these should be adapted to your specific use case.
+
+To make this process easier, the chart contains the `resourcesPreset` values, which automatically sets the `resources` section according to different presets. Check these presets in [the bitnami/common chart](https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15). However, in production workloads using `resourcesPreset` is discouraged as it may not fully adapt to your specific needs. Find more information on container resource management in the [official Kubernetes documentation](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/).
+
+### Prometheus metrics
+
+This chart can be integrated with Prometheus by setting `server.metrics.enabled` to `true`. This will expose Vault native Prometheus endpoint in the service. It will have the necessary annotations to be automatically scraped by Prometheus.
+
+#### Prometheus requirements
+
+It is necessary to have a working installation of Prometheus or Prometheus Operator for the integration to work. Install the [Bitnami Prometheus helm chart](https://github.com/bitnami/charts/tree/main/bitnami/prometheus) or the [Bitnami Kube Prometheus helm chart](https://github.com/bitnami/charts/tree/main/bitnami/kube-prometheus) to easily have a working Prometheus in your cluster.
+
+#### Integration with Prometheus Operator
+
+The chart can deploy `ServiceMonitor` objects for integration with Prometheus Operator installations. To do so, set the value `server.metrics.serviceMonitor.enabled=true`. Ensure that the Prometheus Operator `CustomResourceDefinitions` are installed in the cluster or it will fail with the following error:
+
+```text
+no matches for kind "ServiceMonitor" in version "monitoring.coreos.com/v1"
+```
+
+Install the [Bitnami Kube Prometheus helm chart](https://github.com/bitnami/charts/tree/main/bitnami/kube-prometheus) for having the necessary CRDs and the Prometheus Operator.
+
+### [Rolling VS Immutable tags](https://techdocs.broadcom.com/us/en/vmware-tanzu/application-catalog/tanzu-application-catalog/services/tac-doc/apps-tutorials-understand-rolling-tags-containers-index.html)
+
+It is strongly recommended to use immutable tags in a production environment. This ensures your deployment does not change automatically if the same tag is updated with a different image.
+
+Bitnami will release a new chart updating its containers if a new version of the main container, significant changes, or critical vulnerabilities exist.
 
 ### Ingress
 
-设置 `server.ingress.enabled=true` 启用 Ingress。通过 `server.ingress.hostname` 设置域名，`server.ingress.tls` 启用 TLS。
+This chart provides support for Ingress resources. If you have an ingress controller installed on your cluster, such as [nginx-ingress-controller](https://github.com/bitnami/charts/tree/main/bitnami/nginx-ingress-controller) or [contour](https://github.com/bitnami/charts/tree/main/bitnami/contour) you can utilize the ingress controller to serve your application.To enable Ingress integration, set `server.ingress.enabled` to `true`.
 
-启用 `server.tls.enabled=true` 后，Vault 后端变为 HTTPS，需要在 Ingress annotations 中声明后端协议。例如 Cilium Ingress 需要添加 `ingress.cilium.io/service-backend-protocol: https`，Nginx Ingress 需要添加 `nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"`。
+The most common scenario is to have one host name mapped to the deployment. In this case, the `server.ingress.hostname` property can be used to set the host name. The `server.ingress.tls` parameter can be used to add the TLS configuration for this host.
 
-### 自定义配置
+However, it is also possible to have more than one host. To facilitate this, the `server.ingress.extraHosts` parameter (if available) can be set with the host names specified as an array. The `server.ingress.extraTLS` parameter (if available) can also be used to add the TLS configuration for extra hosts.
 
-两种方式提供 Vault 配置：
+> NOTE: For each host specified in the `server.ingress.extraHosts` parameter, it is necessary to set a name, path, and any annotations that the Ingress controller should know about. Not all annotations are supported by all Ingress controllers, but [this annotation reference document](https://github.com/kubernetes/ingress-nginx/blob/master/docs/user-guide/nginx-configuration/annotations.md) lists the annotations supported by many popular Ingress controllers.
 
-1. **内联配置**：通过 `server.config` 直接在 values.yaml 中编写 HCL（支持模板变量）
-2. **外部 ConfigMap**：通过 `server.existingConfigMap` 引用预创建的 ConfigMap（推荐，灵活性更高）
+Adding the TLS parameter (where available) will cause the chart to generate HTTPS URLs, and the  application will be available on port 443. The actual TLS secrets do not have to be generated by this chart. However, if TLS is enabled, the Ingress record will not work until the TLS secret exists.
 
-使用外部 ConfigMap 时，Chart 不会生成 configmap，你可以完全控制配置内容。
+[Learn more about Ingress controllers](https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/).
 
-## Bitnami 原始参数
+### TLS secrets
+
+This chart facilitates the creation of TLS secrets for use with the Ingress controller (although this is not mandatory). There are several common use cases:
+
+- Generate certificate secrets based on chart parameters.
+- Enable externally generated certificates.
+- Manage application certificates via an external service (like [cert-manager](https://github.com/jetstack/cert-manager/)).
+- Create self-signed certificates within the chart (if supported).
+
+In the first two cases, a certificate and a key are needed. Files are expected in `.pem` format.
+
+Here is an example of a certificate file:
+
+> NOTE: There may be more than one certificate if there is a certificate chain.
+
+```text
+-----BEGIN CERTIFICATE-----
+MIID6TCCAtGgAwIBAgIJAIaCwivkeB5EMA0GCSqGSIb3DQEBCwUAMFYxCzAJBgNV
+...
+jScrvkiBO65F46KioCL9h5tDvomdU1aqpI/CBzhvZn1c0ZTf87tGQR8NK7v7
+-----END CERTIFICATE-----
+```
+
+Here is an example of a certificate key:
+
+```text
+-----BEGIN RSA PRIVATE KEY-----
+MIIEogIBAAKCAQEAvLYcyu8f3skuRyUgeeNpeDvYBCDcgq+LsWap6zbX5f8oLqp4
+...
+wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
+-----END RSA PRIVATE KEY-----
+```
+
+- If using Helm to manage the certificates based on the parameters, copy these values into the `certificate` and `key` values for a given `*.ingress.secrets` entry.
+- If managing TLS secrets separately, it is necessary to create a TLS secret with name `INGRESS_HOSTNAME-tls` (where INGRESS_HOSTNAME is a placeholder to be replaced with the hostname you set using the `*.ingress.hostname` parameter).
+- If your cluster has a [cert-manager](https://github.com/jetstack/cert-manager) add-on to automate the management and issuance of TLS certificates, add to `*.ingress.annotations` the [corresponding ones](https://cert-manager.io/docs/usage/ingress/#supported-annotations) for cert-manager.
+- If using self-signed certificates created by Helm, set both `*.ingress.tls` and `*.ingress.selfSigned` to `true`.
+
+### Additional environment variables
+
+In case you want to add extra environment variables (useful for advanced operations like custom init scripts), you can use the `extraEnvVars` property inside the `server`, `csiProvider` and `injector` sections.
+
+```yaml
+server:
+  extraEnvVars:
+    - name: LOG_LEVEL
+      value: error
+```
+
+Alternatively, you can use a ConfigMap or a Secret with the environment variables. To do so, use the `extraEnvVarsCM` or the `extraEnvVarsSecret` values inside the `server`, `csiProvider` and `injector` sections.
+
+### Sidecars
+
+If additional containers are needed in the same pod as vault (such as additional metrics or logging exporters), they can be defined using the `sidecars` parameter inside the `server`, `csiProvider` and `injector` sections.
+
+```yaml
+sidecars:
+- name: your-image-name
+  image: your-image
+  imagePullPolicy: Always
+  ports:
+  - name: portname
+    containerPort: 1234
+```
+
+If these sidecars export extra ports, extra port definitions can be added using the `service.extraPorts` parameter (where available), as shown in the example below:
+
+```yaml
+service:
+  extraPorts:
+  - name: extraPort
+    port: 11311
+    targetPort: 11311
+```
+
+> NOTE: This Helm chart already includes sidecar containers for the Prometheus exporters (where applicable). These can be activated by adding the `--enable-metrics=true` parameter at deployment time. The `sidecars` parameter should therefore only be used for any extra sidecar containers.
+
+If additional init containers are needed in the same pod, they can be defined using the `initContainers` parameter. Here is an example:
+
+```yaml
+initContainers:
+  - name: your-image-name
+    image: your-image
+    imagePullPolicy: Always
+    ports:
+      - name: portname
+        containerPort: 1234
+```
+
+Learn more about [sidecar containers](https://kubernetes.io/docs/concepts/workloads/pods/) and [init containers](https://kubernetes.io/docs/concepts/workloads/pods/init-containers/).
+
+### Pod affinity
+
+This chart allows you to set your custom affinity using the `affinity` parameter. Find more information about Pod affinity in the [kubernetes documentation](https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity).
+
+As an alternative, use one of the preset configurations for pod affinity, pod anti-affinity, and node affinity available at the [bitnami/common](https://github.com/bitnami/charts/tree/main/bitnami/common#affinities) chart. To do so, set the `podAffinityPreset`, `podAntiAffinityPreset`, or `nodeAffinityPreset` parameters inside the `server`, `csiProvider` and `injector` sections.
+
+### Backup and restore
+
+To back up and restore Helm chart deployments on Kubernetes, you need to back up the persistent volumes from the source deployment and attach them to a new deployment using [Velero](https://velero.io/), a Kubernetes backup/restore tool. Find the instructions for using Velero in [this guide](https://techdocs.broadcom.com/us/en/vmware-tanzu/application-catalog/tanzu-application-catalog/services/tac-doc/apps-tutorials-backup-restore-deployments-velero-index.html).
+
+## Persistence
+
+The [HashiCorp Vault](https://hub.docker.com/r/hashicorp/vault) image stores the vault data at the `/vault/data` path of the container. Persistent Volume Claims are used to keep the data across deployments. This is known to work in GCE, AWS, and minikube.
+
+## Parameters
 
 ### Global parameters
 
@@ -383,8 +364,8 @@ vault-backup/
 | `server.podManagementPolicy`                               | Pod management policy                                                                                                                                                                                                           | `Parallel`              |
 | `server.containerPorts.http`                               | Vault Server http container port                                                                                                                                                                                                | `8200`                  |
 | `server.containerPorts.internal`                           | Vault Server internal (HTTPS) container port                                                                                                                                                                                    | `8201`                  |
-| `server.tls.enabled`                                       | Enable TLS for the Vault listener (port 8200). Switches VAULT_ADDR/VAULT_API_ADDR to HTTPS, injects VAULT_CACERT, and mounts the TLS secret                                                                                   | `false`                 |
-| `server.tls.secretName`                                    | Name of the Kubernetes Secret containing `tls.crt`, `tls.key`, and `ca.crt`                                                                                                                                                    | `"vault-server-tls"`    |
+| `server.tls.enabled`                                       | Serve the Vault API over TLS                                                                                                                                                                                                    | `false`                 |
+| `server.tls.existingSecret`                                | Name of an existing secret with the keys `tls.crt`, `tls.key` and `ca.crt`. Required if `server.tls.enabled` is true                                                                                                            | `""`                    |
 | `server.livenessProbe.enabled`                             | Enable livenessProbe on Vault Server containers                                                                                                                                                                                 | `false`                 |
 | `server.livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                                                                         | `5`                     |
 | `server.livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                                                                                | `10`                    |
@@ -412,11 +393,11 @@ vault-backup/
 | `server.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                              | `Always`                |
 | `server.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                                  | `[]`                    |
 | `server.podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                                     | `[]`                    |
-| `server.podSecurityContext.fsGroup`                        | Set Vault Server pod's Security Context fsGroup                                                                                                                                                                                 | `1001`                  |
+| `server.podSecurityContext.fsGroup`                        | Set Vault Server pod's Security Context fsGroup                                                                                                                                                                                 | `1000`                  |
 | `server.containerSecurityContext.enabled`                  | Enabled containers' Security Context                                                                                                                                                                                            | `true`                  |
 | `server.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                | `{}`                    |
-| `server.containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                                                      | `1001`                  |
-| `server.containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                                                     | `1001`                  |
+| `server.containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                                                      | `100`                   |
+| `server.containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                                                     | `1000`                  |
 | `server.containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                                                                   | `true`                  |
 | `server.containerSecurityContext.privileged`               | Set container's Security Context privileged                                                                                                                                                                                     | `false`                 |
 | `server.containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                                         | `true`                  |
@@ -524,18 +505,18 @@ vault-backup/
 
 ### Source Controller Persistence Parameters
 
-| Name                                           | Description                                                                                                  | Value                 |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------- |
-| `server.persistence.enabled`                   | Enable persistence using Persistent Volume Claims                                                            | `true`                |
-| `server.persistence.mountPath`                 | Persistent Volume mount root path                                                                            | `/bitnami/vault/data` |
-| `server.persistence.storageClass`              | Persistent Volume storage class                                                                              | `""`                  |
-| `server.persistence.accessModes`               | Persistent Volume access modes                                                                               | `[]`                  |
-| `server.persistence.size`                      | Persistent Volume size                                                                                       | `10Gi`                |
-| `server.persistence.dataSource`                | Custom PVC data source                                                                                       | `{}`                  |
-| `server.persistence.annotations`               | Annotations for the PVC                                                                                      | `{}`                  |
-| `server.persistence.selector`                  | Selector to match an existing Persistent Volume (this value is evaluated as a template)                      | `{}`                  |
-| `server.persistence.existingClaim`             | The name of an existing PVC to use for persistence                                                           | `""`                  |
-| `server.persistence.extraVolumeClaimTemplates` | Add additional VolumeClaimTemplates for enabling any plugins or any other purpose to the Vault Server pod(s) | `[]`                  |
+| Name                                           | Description                                                                                                  | Value         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------- |
+| `server.persistence.enabled`                   | Enable persistence using Persistent Volume Claims                                                            | `true`        |
+| `server.persistence.mountPath`                 | Persistent Volume mount root path                                                                            | `/vault/data` |
+| `server.persistence.storageClass`              | Persistent Volume storage class                                                                              | `""`          |
+| `server.persistence.accessModes`               | Persistent Volume access modes                                                                               | `[]`          |
+| `server.persistence.size`                      | Persistent Volume size                                                                                       | `10Gi`        |
+| `server.persistence.dataSource`                | Custom PVC data source                                                                                       | `{}`          |
+| `server.persistence.annotations`               | Annotations for the PVC                                                                                      | `{}`          |
+| `server.persistence.selector`                  | Selector to match an existing Persistent Volume (this value is evaluated as a template)                      | `{}`          |
+| `server.persistence.existingClaim`             | The name of an existing PVC to use for persistence                                                           | `""`          |
+| `server.persistence.extraVolumeClaimTemplates` | Add additional VolumeClaimTemplates for enabling any plugins or any other purpose to the Vault Server pod(s) | `[]`          |
 
 ### Vault Server Metrics Parameters
 
@@ -625,9 +606,9 @@ vault-backup/
 | `csiProvider.provider.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                                           | `{}`                                          |
 | `csiProvider.provider.containerSecurityContext.enabled`                  | Enabled containers' Security Context                                                                                                                                                                                                                        | `true`                                        |
 | `csiProvider.provider.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                                            | `{}`                                          |
-| `csiProvider.provider.containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                                                                                  | `1001`                                        |
-| `csiProvider.provider.containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                                                                                 | `1001`                                        |
-| `csiProvider.provider.containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                                                                                               | `true`                                        |
+| `csiProvider.provider.containerSecurityContext.runAsUser`                | Set containers' Security Context runAsUser                                                                                                                                                                                                                  | `0`                                           |
+| `csiProvider.provider.containerSecurityContext.runAsGroup`               | Set containers' Security Context runAsGroup                                                                                                                                                                                                                 | `0`                                           |
+| `csiProvider.provider.containerSecurityContext.runAsNonRoot`             | Set container's Security Context runAsNonRoot                                                                                                                                                                                                               | `false`                                       |
 | `csiProvider.provider.containerSecurityContext.privileged`               | Set container's Security Context privileged                                                                                                                                                                                                                 | `false`                                       |
 | `csiProvider.provider.containerSecurityContext.readOnlyRootFilesystem`   | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                                                                     | `true`                                        |
 | `csiProvider.provider.containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                                                                   | `false`                                       |
@@ -664,9 +645,9 @@ vault-backup/
 | `csiProvider.agent.customStartupProbe`                                   | Custom startupProbe that overrides the default one                                                                                                                                                                                                          | `{}`                                          |
 | `csiProvider.agent.containerSecurityContext.enabled`                     | Enabled containers' Security Context                                                                                                                                                                                                                        | `true`                                        |
 | `csiProvider.agent.containerSecurityContext.seLinuxOptions`              | Set SELinux options in container                                                                                                                                                                                                                            | `{}`                                          |
-| `csiProvider.agent.containerSecurityContext.runAsUser`                   | Set containers' Security Context runAsUser                                                                                                                                                                                                                  | `1001`                                        |
-| `csiProvider.agent.containerSecurityContext.runAsGroup`                  | Set containers' Security Context runAsGroup                                                                                                                                                                                                                 | `1001`                                        |
-| `csiProvider.agent.containerSecurityContext.runAsNonRoot`                | Set container's Security Context runAsNonRoot                                                                                                                                                                                                               | `true`                                        |
+| `csiProvider.agent.containerSecurityContext.runAsUser`                   | Set containers' Security Context runAsUser                                                                                                                                                                                                                  | `0`                                           |
+| `csiProvider.agent.containerSecurityContext.runAsGroup`                  | Set containers' Security Context runAsGroup                                                                                                                                                                                                                 | `0`                                           |
+| `csiProvider.agent.containerSecurityContext.runAsNonRoot`                | Set container's Security Context runAsNonRoot                                                                                                                                                                                                               | `false`                                       |
 | `csiProvider.agent.containerSecurityContext.privileged`                  | Set container's Security Context privileged                                                                                                                                                                                                                 | `false`                                       |
 | `csiProvider.agent.containerSecurityContext.readOnlyRootFilesystem`      | Set container's Security Context readOnlyRootFilesystem                                                                                                                                                                                                     | `true`                                        |
 | `csiProvider.agent.containerSecurityContext.allowPrivilegeEscalation`    | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                                                                   | `false`                                       |
@@ -828,6 +809,68 @@ vault-backup/
 | `volumePermissions.containerSecurityContext.seLinuxOptions` | Set SELinux options in container                                                                                                                                                                                                                      | `{}`                       |
 | `volumePermissions.containerSecurityContext.runAsUser`      | Set init container's Security Context runAsUser                                                                                                                                                                                                       | `0`                        |
 
+### Backup parameters
+
+| Name                                                       | Description                                                                                                                                                                                                                     | Value                    |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `backup.enabled`                                           | Enable scheduled snapshots of the integrated storage (Raft) and their upload to S3                                                                                                                                              | `false`                  |
+| `backup.schedule`                                          | Cron schedule for backups                                                                                                                                                                                                       | `0 2 * * *`              |
+| `backup.retentionDays`                                     | Number of days to retain the snapshots in the bucket                                                                                                                                                                            | `7`                      |
+| `backup.clusterName`                                       | Name of the directory of this cluster in the bucket. Defaults to the full name of the release                                                                                                                                   | `""`                     |
+| `backup.auth.mountPath`                                    | Mount path of the Kubernetes auth method. Ignored if `backup.auth.existingSecret` is set                                                                                                                                        | `kubernetes`             |
+| `backup.auth.role`                                         | Role of the Kubernetes auth method. Ignored if `backup.auth.existingSecret` is set                                                                                                                                              | `backup`                 |
+| `backup.auth.existingSecret`                               | Name of an existing secret with a Vault token, used in place of the Kubernetes auth method                                                                                                                                      | `""`                     |
+| `backup.auth.existingSecretTokenKey`                       | Key of the token in the existing secret                                                                                                                                                                                         | `token`                  |
+| `backup.s3.provider`                                       | S3 provider as named by rclone (AWS, Ceph, Minio, ...)                                                                                                                                                                          | `AWS`                    |
+| `backup.s3.region`                                         | S3 region                                                                                                                                                                                                                       | `""`                     |
+| `backup.s3.endpoint`                                       | S3 endpoint URL. Required for providers other than AWS                                                                                                                                                                          | `""`                     |
+| `backup.s3.bucket`                                         | Name of an existing S3 bucket. Required if `backup.enabled` is true                                                                                                                                                             | `""`                     |
+| `backup.s3.path`                                           | Directory in the bucket                                                                                                                                                                                                         | `vault-snapshots`        |
+| `backup.s3.forcePathStyle`                                 | Use path style requests in place of virtual hosted style ones                                                                                                                                                                   | `true`                   |
+| `backup.s3.existingSecret`                                 | Name of an existing secret with the S3 credentials. If empty, rclone gets them from the environment (for example, an IAM role of the ServiceAccount)                                                                            | `""`                     |
+| `backup.s3.existingSecretAccessKeyIdKey`                   | Key of the access key ID in the existing secret                                                                                                                                                                                 | `AWS_ACCESS_KEY_ID`      |
+| `backup.s3.existingSecretSecretAccessKeyKey`               | Key of the secret access key in the existing secret                                                                                                                                                                             | `AWS_SECRET_ACCESS_KEY`  |
+| `backup.snapshot.useMemory`                                | Keep the temporary snapshot in memory and not on the disk of the node. It then counts towards the memory limit of the containers                                                                                                | `true`                   |
+| `backup.snapshot.sizeLimit`                                | Maximum size of the temporary snapshot                                                                                                                                                                                          | `512Mi`                  |
+| `backup.image.registry`                                    | Rclone image registry                                                                                                                                                                                                           | `REGISTRY_NAME`          |
+| `backup.image.repository`                                  | Rclone image repository                                                                                                                                                                                                         | `REPOSITORY_NAME/rclone` |
+| `backup.image.digest`                                      | Rclone image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                                          | `""`                     |
+| `backup.image.pullPolicy`                                  | Rclone image pull policy                                                                                                                                                                                                        | `IfNotPresent`           |
+| `backup.image.pullSecrets`                                 | Rclone image pull secrets                                                                                                                                                                                                       | `[]`                     |
+| `backup.backoffLimit`                                      | Number of retries before considering a backup as failed                                                                                                                                                                         | `2`                      |
+| `backup.successfulJobsHistoryLimit`                        | Number of successful finished jobs to retain                                                                                                                                                                                    | `3`                      |
+| `backup.failedJobsHistoryLimit`                            | Number of failed finished jobs to retain                                                                                                                                                                                        | `3`                      |
+| `backup.podLabels`                                         | Extra labels for backup pods                                                                                                                                                                                                    | `{}`                     |
+| `backup.podAnnotations`                                    | Annotations for backup pods                                                                                                                                                                                                     | `{}`                     |
+| `backup.affinity`                                          | Affinity for backup pods assignment                                                                                                                                                                                             | `{}`                     |
+| `backup.nodeSelector`                                      | Node labels for backup pods assignment                                                                                                                                                                                          | `{}`                     |
+| `backup.tolerations`                                       | Tolerations for backup pods assignment                                                                                                                                                                                          | `[]`                     |
+| `backup.priorityClassName`                                 | Priority class name of backup pods                                                                                                                                                                                              | `""`                     |
+| `backup.extraEnvVars`                                      | Array with extra environment variables for the upload container (for example, rclone options)                                                                                                                                   | `[]`                     |
+| `backup.extraVolumes`                                      | Optionally specify extra list of additional volumes for backup pods                                                                                                                                                             | `[]`                     |
+| `backup.extraVolumeMounts`                                 | Optionally specify extra list of additional volumeMounts for the upload container                                                                                                                                               | `[]`                     |
+| `backup.resourcesPreset`                                   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if backup.resources is set (backup.resources is recommended for production). | `small`                  |
+| `backup.resources`                                         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                               | `{}`                     |
+| `backup.podSecurityContext.enabled`                        | Enabled backup pods' Security Context                                                                                                                                                                                           | `true`                   |
+| `backup.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy                                                                                                                                                                                              | `Always`                 |
+| `backup.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface                                                                                                                                                                                  | `[]`                     |
+| `backup.podSecurityContext.supplementalGroups`             | Set filesystem extra groups                                                                                                                                                                                                     | `[]`                     |
+| `backup.podSecurityContext.fsGroup`                        | Set backup pods' Security Context fsGroup                                                                                                                                                                                       | `1000`                   |
+| `backup.containerSecurityContext.enabled`                  | Enabled backup containers' Security Context                                                                                                                                                                                     | `true`                   |
+| `backup.containerSecurityContext.seLinuxOptions`           | Set SELinux options in container                                                                                                                                                                                                | `{}`                     |
+| `backup.containerSecurityContext.runAsUser`                | Set backup containers' Security Context runAsUser                                                                                                                                                                               | `100`                    |
+| `backup.containerSecurityContext.runAsGroup`               | Set backup containers' Security Context runAsGroup                                                                                                                                                                              | `1000`                   |
+| `backup.containerSecurityContext.runAsNonRoot`             | Set backup containers' Security Context runAsNonRoot                                                                                                                                                                            | `true`                   |
+| `backup.containerSecurityContext.privileged`               | Set backup containers' Security Context privileged                                                                                                                                                                              | `false`                  |
+| `backup.containerSecurityContext.readOnlyRootFilesystem`   | Set backup containers' Security Context readOnlyRootFilesystem                                                                                                                                                                  | `true`                   |
+| `backup.containerSecurityContext.allowPrivilegeEscalation` | Set backup containers' Security Context allowPrivilegeEscalation                                                                                                                                                                | `false`                  |
+| `backup.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                              | `["ALL"]`                |
+| `backup.containerSecurityContext.seccompProfile.type`      | Set backup containers' Security Context seccomp profile                                                                                                                                                                         | `RuntimeDefault`         |
+| `backup.serviceAccount.create`                             | Specifies whether a ServiceAccount should be created                                                                                                                                                                            | `true`                   |
+| `backup.serviceAccount.name`                               | The name of the ServiceAccount to use.                                                                                                                                                                                          | `""`                     |
+| `backup.serviceAccount.annotations`                        | Additional Service Account annotations (evaluated as a template)                                                                                                                                                                | `{}`                     |
+| `backup.serviceAccount.automountServiceAccountToken`       | Automount service account token for the backup service account                                                                                                                                                                  | `false`                  |
+
 The above parameters map to the env variables defined in [bitnami/vault](https://github.com/bitnami/containers/tree/main/bitnami/vault). For more information please refer to the [bitnami/vault](https://github.com/bitnami/containers/tree/main/bitnami/vault) image documentation.
 
 Specify each parameter using the `--set key=value[,key=value]` argument to `helm install`. For example,
@@ -850,6 +893,43 @@ helm install my-release -f values.yaml my-repo/vault
 
 > **Tip**: You can use the default [values.yaml](https://github.com/bitnami/charts/tree/main/bitnami/vault/values.yaml)
 
+## Troubleshooting
+
+Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
+
+## Upgrading
+
+### To 2.0.0
+
+这个版本以上游 1.9.1 为基础重新整理，与 0.1.0 不兼容。升级前请先备份，并按下表修改参数：
+
+| 0.1.0 | 2.0.0 |
+|---|---|
+| `server.replicaCount` 默认 3 | 默认 1。**原来使用默认值的，必须设置 `server.replicaCount=3`**，否则会缩容到 1 个副本，集群失去多数派，无法使用 |
+| `server.persistence.size` 默认 20Gi | 默认 10Gi。**原来使用默认值的，必须设置 `server.persistence.size=20Gi`**，否则升级报错 |
+| `injector.replicaCount` 默认 2 | 默认 1 |
+| `server.tls.secretName` | `server.tls.existingSecret`，没有默认值 |
+| `restore.*` | 已删除，见[从快照恢复](#从快照恢复) |
+| `backup.vaultTokenSecretName`、`backup.vaultTokenSecretKey` | `backup.auth.existingSecret`、`backup.auth.existingSecretTokenKey` |
+| `backup.rclone.image.*` | `backup.image.*` |
+| `backup.rclone.provider`、`region`、`bucket`、`path`、`endpoint`、`forcePathStyle` | `backup.s3` 下的同名参数。`region` 默认改为空，`forcePathStyle` 默认改为 `true` |
+| `backup.rclone.credentialsSecretName` | `backup.s3.existingSecret` |
+| `backup.rclone.accessKeySecretKey`、`secretKeySecretKey` | `backup.s3.existingSecretAccessKeyIdKey`、`existingSecretSecretAccessKeyKey` |
+| `backup.rclone.transfers`、`checkers`、`retries` | 已删除，可以用 `backup.extraEnvVars` 设置 rclone 的环境变量 |
+
+- **Pod 会逐个重启**，没有配置自动解封时，每个 Pod 重启后都要手动解封，下一个 Pod 才会继续。
+- **自动恢复已删除**：它在 Vault 初始化之前执行，实际无法恢复数据。
+- **启用 TLS 的集群**：副本之间现在用 `<Pod>.<release>-server-headless.<命名空间>.svc.cluster.local` 互相连接，请先确认证书包含[要求的名称](#启用-tls)。
+- 备份不再更新 `latest.snap`，存储桶里已有的这个文件可以自行删除。
+
+### To 1.0.0
+
+This major bump changes the following security defaults:
+
+- `resourcesPreset` is changed from `none` to the minimum size working in our test suites (NOTE: `resourcesPreset` is not meant for production usage, but `resources` adapted to your use case).
+- `global.compatibility.openshift.adaptSecurityContext` is changed from `disabled` to `auto`.
+
+This could potentially break any customization or init scripts used in your deployment. If this is the case, change the default values to the previous ones.
 
 ## License
 

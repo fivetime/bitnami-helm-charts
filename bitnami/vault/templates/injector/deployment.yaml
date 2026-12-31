@@ -105,7 +105,14 @@ spec:
             - name: AGENT_INJECT_LISTEN
               value: :{{ .Values.injector.containerPorts.https }}
             - name: AGENT_INJECT_VAULT_ADDR
-              value: {{ ternary "https" "http" .Values.server.tls.enabled }}://{{ include "vault.server.fullname" . }}.{{ include "common.names.namespace" . }}.svc:{{ .Values.server.service.general.ports.http }}
+              value: {{ include "vault.server.protocol" . }}://{{ include "vault.server.fullname" . }}.{{ include "common.names.namespace" . }}.svc:{{ .Values.server.service.general.ports.http }}
+            {{- if .Values.server.tls.enabled }}
+            - name: AGENT_INJECT_VAULT_CACERT_BYTES
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vault.server.tls.secretName" . }}
+                  key: ca.crt
+            {{- end }}
             - name: AGENT_INJECT_VAULT_AUTH_PATH
               value: auth/kubernetes
             - name: AGENT_INJECT_VAULT_IMAGE

@@ -156,8 +156,9 @@ spec:
           {{- include "common.tplvalues.render" (dict "value" .Values.csiProvider.provider.extraVolumeMounts "context" $) | nindent 12 }}
           {{- end }}
         - name: agent
-          image: {{ template "vault.csi-provider.image" . }}
-          imagePullPolicy: {{ .Values.csiProvider.image.pullPolicy }}
+          # The image of the CSI provider does not contain the Vault Agent
+          image: {{ template "vault.server.image" . }}
+          imagePullPolicy: {{ .Values.server.image.pullPolicy }}
           {{- if .Values.csiProvider.agent.containerSecurityContext.enabled }}
           securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.csiProvider.agent.containerSecurityContext "context" $) | nindent 12 }}
           {{- end }}
@@ -165,6 +166,9 @@ spec:
           command: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.command "context" $) | nindent 12 }}
           {{- else if .Values.csiProvider.agent.command }}
           command: {{- include "common.tplvalues.render" (dict "value" .Values.csiProvider.agent.command "context" $) | nindent 12 }}
+          {{- else }}
+          command:
+            - vault
           {{- end }}
           {{- if .Values.diagnosticMode.enabled }}
           args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 12 }}
@@ -204,22 +208,31 @@ spec:
           livenessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.csiProvider.agent.customLivenessProbe "context" $) | nindent 12 }}
           {{- else if .Values.csiProvider.agent.livenessProbe.enabled }}
           livenessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.csiProvider.agent.livenessProbe "enabled") "context" $) | nindent 12 }}
-            tcpSocket:
-              port: tcp
+            exec:
+              command:
+                - test
+                - -S
+                - /var/run/vault/agent.sock
           {{- end }}
           {{- if .Values.csiProvider.agent.customReadinessProbe }}
           readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.csiProvider.agent.customReadinessProbe "context" $) | nindent 12 }}
           {{- else if .Values.csiProvider.agent.readinessProbe.enabled }}
           readinessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.csiProvider.agent.readinessProbe "enabled") "context" $) | nindent 12 }}
-            tcpSocket:
-              port: tcp
+            exec:
+              command:
+                - test
+                - -S
+                - /var/run/vault/agent.sock
           {{- end }}
           {{- if .Values.csiProvider.agent.customStartupProbe }}
           startupProbe: {{- include "common.tplvalues.render" (dict "value" .Values.csiProvider.agent.customStartupProbe "context" $) | nindent 12 }}
           {{- else if .Values.csiProvider.agent.startupProbe.enabled }}
           startupProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.csiProvider.agent.startupProbe "enabled") "context" $) | nindent 12 }}
-            tcpSocket:
-              port: tcp
+            exec:
+              command:
+                - test
+                - -S
+                - /var/run/vault/agent.sock
           {{- end }}
           {{- end }}
           {{- if .Values.csiProvider.agent.lifecycleHooks }}
@@ -230,6 +243,11 @@ spec:
               mountPath: /vault/config
             - name: agent-unix-socket
               mountPath: /var/run/vault
+            {{- if .Values.server.tls.enabled }}
+            - name: tls
+              mountPath: /vault/tls
+              readOnly: true
+            {{- end }}
           {{- if .Values.csiProvider.agent.extraVolumeMounts }}
           {{- include "common.tplvalues.render" (dict "value" .Values.csiProvider.agent.extraVolumeMounts "context" $) | nindent 12 }}
           {{- end }}
@@ -243,6 +261,14 @@ spec:
         - name: config
           configMap:
             name: {{ include "vault.csi-provider.configmapName" . }}
+        {{- if .Values.server.tls.enabled }}
+        - name: tls
+          secret:
+            secretName: {{ include "vault.server.tls.secretName" . }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
         - name: agent-unix-socket
           emptyDir:
             medium: Memory

@@ -21,6 +21,11 @@ global:
   imagePullSecrets: []
   defaultStorageClass: ""
   storageClass: ""
+  ## Security parameters
+  ##
+  security:
+    ## @param global.security.allowInsecureImages Allows skipping image verification
+    allowInsecureImages: false
   ## Compatibility adaptations for Kubernetes platforms
   ##
   compatibility:
@@ -101,8 +106,7 @@ image:
   ## Set to true if you would like to see extra information on logs
   ##
   debug: false
-## @param hostCNIBinDir CNI binary dir in the host machine
-## Note: Both containerd and CRI-O use /opt/cni/bin as the default CNI plugin directory
+## @param hostCNIBinDir CNI binary dir in the host machine to mount
 ##
 hostCNIBinDir: /opt/cni/bin
 ## @param hostCNINetDir CNI net.d dir in the host machine to mount
@@ -118,32 +122,22 @@ command: []
 ## @param args Override default container args (useful when using custom images)
 ##
 args: []
-## @param mode Multus CNI deployment mode. Allowed values: `thin`, `thick`. When `thick`, the chart auto-appends `-thick` to `image.tag` if it does not already include the substring (so `image.tag=v4.2.4` resolves to `v4.2.4-thick`). Set `image.tag=...-thick` explicitly to skip the auto-suffix.
+## @param mode Multus CNI deployment mode. Allowed values: `thin` or `thick`. In `thick` mode, `-thick` is appended to `image.tag` unless the tag already contains `thick` or a digest is set
 ##
 mode: thin
-## Adjacent k8s.cni.cncf.io CustomResourceDefinitions co-required by typical
-## multus + OVN-Kubernetes deployments but owned by other upstream projects.
-## The chart's primary CRD (`network-attachment-definitions.k8s.cni.cncf.io`)
-## is always installed unconditionally via the `crds/` directory. The toggles
-## below let you opt out of the adjacent ones if another component already
-## manages them. All CRDs created via these toggles carry the
-## `helm.sh/resource-policy: keep` annotation so `helm uninstall` does not wipe
-## user-created MultiNetworkPolicy / IPAMClaim instances.
+## Optional CustomResourceDefinitions of related projects. They are kept when the chart is uninstalled.
+## The CRD `network-attachment-definitions` is always installed, from the directory `crds/`
 ##
 crds:
   multiNetworkPolicy:
-    ## @param crds.multiNetworkPolicy.enabled Install the `multi-networkpolicies.k8s.cni.cncf.io` CRD (upstream project: k8snetworkplumbingwg/multi-networkpolicy). REQUIRED when OVN-Kubernetes is started with `OVN_MULTI_NETWORK_ENABLE=true` (see ovnkube.sh:1148) because it strictly couples `--enable-multi-network` with `--enable-multi-networkpolicy`, and the ovnkube-node informer fails NotFound without this CRD.
+    ## @param crds.multiNetworkPolicy.enabled Install the CRD `multi-networkpolicies.k8s.cni.cncf.io`. OVN-Kubernetes needs it when multiple networks are enabled
     ##
     enabled: true
   ipamClaim:
-    ## @param crds.ipamClaim.enabled Install the `ipamclaims.k8s.cni.cncf.io` CRD (upstream project: k8snetworkplumbingwg/ipamclaims). Required for OVN-Kubernetes persistent IPs (KubeVirt VM IP retention across reboots) when `--enable-persistent-ips` is set.
+    ## @param crds.ipamClaim.enabled Install the CRD `ipamclaims.k8s.cni.cncf.io`. OVN-Kubernetes needs it for persistent IPs
     ##
     enabled: true
-## Prometheus metrics for the multus-daemon (`mode=thick` only). multus-daemon
-## exposes its metrics on a configurable HTTP port when `metricsPort` is set in
-## the daemon-config.json. When enabled, the chart wires the port into the
-## ConfigMap, declares a containerPort on the daemonset, and creates a headless
-## Service plus an optional ServiceMonitor.
+## Prometheus metrics (`thick` mode only)
 ##
 metrics:
   ## @param metrics.enabled Expose the multus-daemon Prometheus endpoint. Requires `mode=thick`.
@@ -156,7 +150,7 @@ metrics:
     ## @param metrics.service.enabled Create a Service in front of the daemonset for the metrics port
     ##
     enabled: true
-    ## @param metrics.service.type Metrics Service type (typically `ClusterIP`)
+    ## @param metrics.service.type Metrics Service type. A `ClusterIP` Service is headless
     ##
     type: ClusterIP
     ## @param metrics.service.annotations Annotations to add to the metrics Service (e.g. for prometheus.io/scrape autoconfig)
@@ -184,30 +178,30 @@ metrics:
     ## @param metrics.serviceMonitor.metricRelabelings Prometheus metric relabel rules
     ##
     metricRelabelings: []
-## Thick mode configuration. Only used when `mode=thick`. Rendered into a ConfigMap (`<release>-daemon-config`) and mounted at `/etc/cni/net.d/multus.d/daemon-config.json` inside the multus-daemon container.
+## Configuration of the daemon (`thick` mode only)
 ## ref: https://github.com/k8snetworkplumbingwg/multus-cni/blob/master/docs/thick-plugin.md
 ##
 thick:
-  ## @param thick.hostRunDir Host directory containing the multus-daemon runtime directory. Keep this scoped so the daemon pod does not inherit unrelated host mounts through `/run`.
+  ## @param thick.hostRunDir Host directory for the socket of the daemon
   ##
   hostRunDir: /run/multus
-  ## @param thick.hostRunMountPath Container mount point for `thick.hostRunDir`. This must be the parent of `thick.daemonConfig.socketDir`, not the socket directory itself, because multus-daemon removes and recreates its socket directory during startup.
+  ## @param thick.hostRunMountPath Path inside the container to mount `thick.hostRunDir`
   ##
   hostRunMountPath: /host/run/multus
   daemonConfig:
-    ## @param thick.daemonConfig.chrootDir Container path that bind-mounts the host root. multus-daemon `chroot`s here when invoking delegate CNIs so they see the real host filesystem.
+    ## @param thick.daemonConfig.chrootDir Path inside the container to mount the root of the host. The other CNI plugins run in it
     ##
     chrootDir: /hostroot
     ## @param thick.daemonConfig.cniVersion CNI spec version recorded in the generated multus conflist
     ##
     cniVersion: "0.3.1"
-    ## @param thick.daemonConfig.logLevel multus-daemon log level (`verbose`, `debug`, `error`, `panic`)
+    ## @param thick.daemonConfig.logLevel Log level: `debug`, `verbose`, `error` or `panic`. It is `debug` when `image.debug` is set
     ##
     logLevel: verbose
     ## @param thick.daemonConfig.logToStderr Log to stderr so logs reach kubelet via the container log
     ##
     logToStderr: true
-    ## @param thick.daemonConfig.cniConfigDir CNI config dir inside the daemon container
+    ## @param thick.daemonConfig.cniConfigDir Path inside the container to mount `hostCNINetDir`
     ##
     cniConfigDir: /host/etc/cni/net.d
     ## @param thick.daemonConfig.multusAutoconfigDir Directory the daemon watches to auto-generate the multus CNI conflist
@@ -216,7 +210,7 @@ thick:
     ## @param thick.daemonConfig.multusConfigFile `auto` to generate from the default delegate, or a path to a static conflist
     ##
     multusConfigFile: auto
-    ## @param thick.daemonConfig.socketDir Unix-socket directory inside the multus-daemon container. It must be a child of `thick.hostRunMountPath` so the daemon can remove and recreate it.
+    ## @param thick.daemonConfig.socketDir Socket directory inside the container. It must be below `thick.hostRunMountPath`, because the daemon deletes and recreates it
     ##
     socketDir: /host/run/multus/socket/
 ## @param updateStrategy.type Update strategy - only really applicable for deployments with RWO PVs attached
@@ -269,7 +263,7 @@ initContainers: []
 ## @param sidecars Attach additional containers to the pod (evaluated as a template)
 ##
 sidecars: []
-## @param tolerations Tolerations for pod assignment
+## @param tolerations [array] Tolerations for pod assignment. By default the pods run on every node
 ## Ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
 ##
 tolerations:

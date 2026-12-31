@@ -68,7 +68,7 @@ helm repo update
 | Chart | 改动 |
 | --- | --- |
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |
-| [multus-cni](bitnami/multus-cni) | 增加 thick 插件模式、监控指标和相关 CRD，跟进新版本 |
+| [multus-cni](bitnami/multus-cni) | 改用官方镜像，增加 thick 模式、监控指标和相关 CRD，支持自定义 CNI 目录 |
 | [rabbitmq-cluster-operator](bitnami/rabbitmq-cluster-operator) | 改用 RabbitMQ 官方镜像 |
 | [redis](bitnami/redis) | 启动脚本兼容官方 Redis 镜像（不依赖 Bitnami 镜像里的脚本和 `openssl`） |
 | [vault](bitnami/vault) | 增加 S3 备份与恢复、TLS 支持，适配 HashiCorp 官方镜像 |

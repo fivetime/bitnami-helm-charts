@@ -38,8 +38,59 @@ Return the proper Docker Image Registry Secret Names
 
 {{/*
 Return the CNI binary directory
-Note: Both containerd and CRI-O now use /opt/cni/bin as the default CNI plugin directory
 */}}
 {{- define "multus-cni.cniBinDir" -}}
 {{- default "/opt/cni/bin" .Values.hostCNIBinDir -}}
+{{- end -}}
+
+{{/*
+Return the configuration of the daemon (thick mode)
+*/}}
+{{- define "multus-cni.daemonConfig" -}}
+{{- $config := deepCopy .Values.thick.daemonConfig -}}
+{{- $hostRunDir := trimSuffix "/" .Values.thick.hostRunDir -}}
+{{- $hostRunMountPath := trimSuffix "/" .Values.thick.hostRunMountPath -}}
+{{- $socketDir := trimSuffix "/" $config.socketDir -}}
+{{- $socketPrefix := printf "%s/" $hostRunMountPath -}}
+{{- if not (hasPrefix $socketPrefix $socketDir) -}}
+{{- fail "thick.daemonConfig.socketDir must be a child of thick.hostRunMountPath; multus-daemon removes and recreates the socket directory during startup" -}}
+{{- end -}}
+{{- $socketRelativePath := trimPrefix $socketPrefix $socketDir -}}
+{{- $_ := set $config "daemonSocketDir" (printf "%s/%s/" $hostRunDir $socketRelativePath) -}}
+{{- $cniBinDir := include "multus-cni.cniBinDir" . -}}
+{{- if and (ne $cniBinDir "/opt/cni/bin") (not $config.binDir) -}}
+{{- $_ := set $config "binDir" $cniBinDir -}}
+{{- end -}}
+{{- if .Values.image.debug -}}
+{{- $_ := set $config "logLevel" "debug" -}}
+{{- end -}}
+{{- if .Values.metrics.enabled -}}
+{{- $_ := set $config "metricsPort" (int .Values.metrics.port) -}}
+{{- end -}}
+{{- $config | toPrettyJson -}}
+{{- end -}}
+
+{{/*
+Compile all warnings into a single message.
+*/}}
+{{- define "multus-cni.validateValues" -}}
+{{- $messages := list -}}
+{{- $messages := append $messages (include "multus-cni.validateValues.mode" .) -}}
+{{- $messages := without $messages "" -}}
+{{- $message := join "\n" $messages -}}
+
+{{- if $message -}}
+{{-   printf "\nVALUES VALIDATION:\n%s" $message | fail -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Validate values of Multus CNI - mode must be "thin" or "thick"
+*/}}
+{{- define "multus-cni.validateValues.mode" -}}
+{{- if not (has .Values.mode (list "thin" "thick")) -}}
+multus-cni: mode
+    Invalid mode selected. Valid values are "thin" and "thick".
+    Please set a valid mode (--set mode="xxxx")
+{{- end -}}
 {{- end -}}

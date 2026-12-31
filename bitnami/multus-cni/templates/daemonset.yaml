@@ -22,8 +22,14 @@ spec:
   template:
     metadata:
       labels: {{- include "common.labels.standard" ( dict "customLabels" $podLabels "context" $ ) | nindent 8 }}
-      {{- if .Values.podAnnotations }}
-      annotations: {{- include "common.tplvalues.render" (dict "value" .Values.podAnnotations "context" $) | nindent 8 }}
+      {{- if or .Values.podAnnotations (eq .Values.mode "thick") }}
+      annotations:
+        {{- if eq .Values.mode "thick" }}
+        checksum/daemon-config: {{ include "multus-cni.daemonConfig" . | sha256sum }}
+        {{- end }}
+        {{- if .Values.podAnnotations }}
+        {{- include "common.tplvalues.render" (dict "value" .Values.podAnnotations "context" $) | nindent 8 }}
+        {{- end }}
       {{- end }}
     spec:
       {{- include "multus-cni.imagePullSecrets" . | nindent 6 }}
@@ -82,6 +88,8 @@ spec:
           args:
             - "--type"
             - "thin"
+            - "--dest-dir"
+            - "{{ .Values.CNIMountPath }}{{ include "multus-cni.cniBinDir" . }}"
           {{- end }}
           resources:
             requests:
@@ -166,10 +174,12 @@ spec:
           startupProbe:
             exec:
               command:
-                - pgrep
                 {{- if eq .Values.mode "thick" }}
-                - multus-daemon
+                - test
+                - -S
+                - {{ trimSuffix "/" .Values.thick.daemonConfig.socketDir }}/multus.sock
                 {{- else }}
+                - pgrep
                 - thin_entrypoint
                 {{- end }}
             initialDelaySeconds: {{ .Values.startupProbe.initialDelaySeconds }}
@@ -184,10 +194,12 @@ spec:
           livenessProbe:
             exec:
               command:
-                - pgrep
                 {{- if eq .Values.mode "thick" }}
-                - multus-daemon
+                - test
+                - -S
+                - {{ trimSuffix "/" .Values.thick.daemonConfig.socketDir }}/multus.sock
                 {{- else }}
+                - pgrep
                 - thin_entrypoint
                 {{- end }}
             initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
@@ -202,10 +214,12 @@ spec:
           readinessProbe:
             exec:
               command:
-                - pgrep
                 {{- if eq .Values.mode "thick" }}
-                - multus-daemon
+                - test
+                - -S
+                - {{ trimSuffix "/" .Values.thick.daemonConfig.socketDir }}/multus.sock
                 {{- else }}
+                - pgrep
                 - thin_entrypoint
                 {{- end }}
             initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
@@ -226,9 +240,10 @@ spec:
               subPath: tmp-dir
             {{- if eq .Values.mode "thick" }}
             - name: cni-net-dir
-              mountPath: /host/etc/cni/net.d
+              mountPath: {{ trimSuffix "/" .Values.thick.daemonConfig.cniConfigDir }}
+            # The plugins must have the same path in the container and on the host
             - name: cni-bin-dir
-              mountPath: /opt/cni/bin
+              mountPath: {{ include "multus-cni.cniBinDir" . }}
             - name: host-run
               mountPath: {{ trimSuffix "/" .Values.thick.hostRunMountPath | quote }}
             - name: host-var-lib-cni-multus
@@ -245,7 +260,7 @@ spec:
               mountPath: /etc/cni/net.d/multus.d
               readOnly: true
             - name: hostroot
-              mountPath: /hostroot
+              mountPath: {{ .Values.thick.daemonConfig.chrootDir }}
               mountPropagation: HostToContainer
             - name: multus-conf-dir
               mountPath: /etc/cni/multus/net.d

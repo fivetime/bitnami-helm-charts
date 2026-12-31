@@ -101,10 +101,10 @@ diagnosticMode:
 ## @section Redis(R) Image parameters
 ##
 
-## Bitnami Redis(R) image
-## ref: https://hub.docker.com/r/bitnami/redis/tags/
-## @param image.registry [default: REGISTRY_NAME] Redis(R) image registry
-## @param image.repository [default: REPOSITORY_NAME/redis] Redis(R) image repository
+## Official Redis(R) image
+## ref: https://hub.docker.com/_/redis/tags
+## @param image.registry [default: docker.io] Redis(R) image registry
+## @param image.repository [default: redis] Redis(R) image repository
 ## @skip image.tag Redis(R) image tag (immutable tags are recommended)
 ## @param image.digest Redis(R) image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
 ## @param image.pullPolicy Redis(R) image pull policy
@@ -113,8 +113,8 @@ diagnosticMode:
 ##
 image:
   registry: docker.io
-  repository: bitnami/redis
-  tag: 8.2.1-debian-12-r0
+  repository: redis
+  tag: 8.2.13
   digest: ""
   ## Specify a imagePullPolicy
   ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
@@ -1173,10 +1173,10 @@ sentinel:
   ## create a single Redis(R) service exposing both the Redis and Sentinel ports
   ##
   enabled: false
-  ## Bitnami Redis(R) Sentinel image version
-  ## ref: https://hub.docker.com/r/bitnami/redis-sentinel/tags/
-  ## @param sentinel.image.registry [default: REGISTRY_NAME] Redis(R) Sentinel image registry
-  ## @param sentinel.image.repository [default: REPOSITORY_NAME/redis-sentinel] Redis(R) Sentinel image repository
+  ## Official Redis(R) image, which includes Sentinel
+  ## ref: https://hub.docker.com/_/redis/tags
+  ## @param sentinel.image.registry [default: docker.io] Redis(R) Sentinel image registry
+  ## @param sentinel.image.repository [default: redis] Redis(R) Sentinel image repository
   ## @skip sentinel.image.tag Redis(R) Sentinel image tag (immutable tags are recommended)
   ## @param sentinel.image.digest Redis(R) Sentinel image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
   ## @param sentinel.image.pullPolicy Redis(R) Sentinel image pull policy
@@ -1185,8 +1185,8 @@ sentinel:
   ##
   image:
     registry: docker.io
-    repository: bitnami/redis-sentinel
-    tag: 8.2.1-debian-12-r0
+    repository: redis
+    tag: 8.2.13
     digest: ""
     ## Specify a imagePullPolicy
     ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
@@ -1776,10 +1776,10 @@ metrics:
   ## @param metrics.enabled Start a sidecar prometheus exporter to expose Redis(R) metrics
   ##
   enabled: false
-  ## Bitnami Redis(R) Exporter image
-  ## ref: https://hub.docker.com/r/bitnami/redis-exporter/tags/
-  ## @param metrics.image.registry [default: REGISTRY_NAME] Redis(R) Exporter image registry
-  ## @param metrics.image.repository [default: REPOSITORY_NAME/redis-exporter] Redis(R) Exporter image repository
+  ## Redis(R) Exporter image. The default command needs a shell, which only the tags ending in -alpine have
+  ## ref: https://hub.docker.com/r/oliver006/redis_exporter/tags
+  ## @param metrics.image.registry [default: docker.io] Redis(R) Exporter image registry
+  ## @param metrics.image.repository [default: oliver006/redis_exporter] Redis(R) Exporter image repository
   ## @skip metrics.image.tag Redis(R) Exporter image tag (immutable tags are recommended)
   ## @param metrics.image.digest Redis(R) Exporter image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
   ## @param metrics.image.pullPolicy Redis(R) Exporter image pull policy
@@ -1787,8 +1787,8 @@ metrics:
   ##
   image:
     registry: docker.io
-    repository: bitnami/redis-exporter
-    tag: 1.76.0-debian-12-r0
+    repository: oliver006/redis_exporter
+    tag: v1.101.1-alpine
     digest: ""
     pullPolicy: IfNotPresent
     ## Optionally specify an array of imagePullSecrets.
@@ -2156,8 +2156,8 @@ volumePermissions:
   enabled: false
   ## OS Shell + Utility image
   ## ref: https://hub.docker.com/r/bitnami/os-shell/tags/
-  ## @param volumePermissions.image.registry [default: REGISTRY_NAME] OS Shell + Utility image registry
-  ## @param volumePermissions.image.repository [default: REPOSITORY_NAME/os-shell] OS Shell + Utility image repository
+  ## @param volumePermissions.image.registry [default: docker.io] OS Shell + Utility image registry
+  ## @param volumePermissions.image.repository [default: bitnami/os-shell] OS Shell + Utility image repository
   ## @skip volumePermissions.image.tag OS Shell + Utility image tag (immutable tags are recommended)
   ## @param volumePermissions.image.digest OS Shell + Utility image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
   ## @param volumePermissions.image.pullPolicy OS Shell + Utility image pull policy
@@ -2166,7 +2166,7 @@ volumePermissions:
   image:
     registry: docker.io
     repository: bitnami/os-shell
-    tag: 12-debian-12-r51
+    tag: latest
     digest: ""
     pullPolicy: IfNotPresent
     ## Optionally specify an array of imagePullSecrets.
@@ -2220,8 +2220,8 @@ volumePermissions:
 kubectl:
   ## Bitnami Kubectl image version
   ## ref: https://hub.docker.com/r/bitnami/kubectl/tags/
-  ## @param kubectl.image.registry [default: REGISTRY_NAME] Kubectl image registry
-  ## @param kubectl.image.repository [default: REPOSITORY_NAME/kubectl] Kubectl image repository
+  ## @param kubectl.image.registry [default: docker.io] Kubectl image registry
+  ## @param kubectl.image.repository [default: bitnami/kubectl] Kubectl image repository
   ## @skip kubectl.image.tag Kubectl image tag (immutable tags are recommended), by default, using the current version
   ## @param kubectl.image.digest Kubectl image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
   ## @param kubectl.image.pullPolicy Kubectl image pull policy
@@ -2230,7 +2230,7 @@ kubectl:
   image:
     registry: docker.io
     repository: bitnami/kubectl
-    tag: 1.33.4-debian-12-r0
+    tag: latest
     digest: ""
     ## Specify a imagePullPolicy
     ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
@@ -2289,8 +2289,8 @@ sysctl:
   enabled: false
   ## OS Shell + Utility image
   ## ref: https://hub.docker.com/r/bitnami/os-shell/tags/
-  ## @param sysctl.image.registry [default: REGISTRY_NAME] OS Shell + Utility image registry
-  ## @param sysctl.image.repository [default: REPOSITORY_NAME/os-shell] OS Shell + Utility image repository
+  ## @param sysctl.image.registry [default: docker.io] OS Shell + Utility image registry
+  ## @param sysctl.image.repository [default: bitnami/os-shell] OS Shell + Utility image repository
   ## @skip sysctl.image.tag OS Shell + Utility image tag (immutable tags are recommended)
   ## @param sysctl.image.digest OS Shell + Utility image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag
   ## @param sysctl.image.pullPolicy OS Shell + Utility image pull policy
@@ -2299,7 +2299,7 @@ sysctl:
   image:
     registry: docker.io
     repository: bitnami/os-shell
-    tag: 12-debian-12-r51
+    tag: latest
     digest: ""
     pullPolicy: IfNotPresent
     ## Optionally specify an array of imagePullSecrets.

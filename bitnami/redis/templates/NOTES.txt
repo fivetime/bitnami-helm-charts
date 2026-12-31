@@ -2,10 +2,6 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-⚠ WARNING: Since August 28th, 2025, only a limited subset of images/charts are available for free.
-    Subscribe to Bitnami Secure Images to receive continued support and security updates.
-    More info at https://bitnami.com and https://github.com/bitnami/containers/issues/83267
-
 ** Please be patient while the chart is being deployed **
 
 {{- if .Values.diagnosticMode.enabled }}
@@ -26,13 +22,23 @@ In order to replicate the container startup scripts execute this command:
 
 For Redis:
 
-    /opt/bitnami/scripts/redis/entrypoint.sh /opt/bitnami/scripts/redis/run.sh
+{{- if and (eq .Values.architecture "replication") .Values.sentinel.enabled }}
 
-{{- if .Values.sentinel.enabled }}
+    /opt/bitnami/scripts/start-scripts/start-node.sh
 
 For Redis Sentinel:
 
-    /opt/bitnami/scripts/redis-sentinel/entrypoint.sh /opt/bitnami/scripts/redis-sentinel/run.sh
+    /opt/bitnami/scripts/start-scripts/start-sentinel.sh
+
+{{- else }}
+
+    /opt/bitnami/scripts/start-scripts/start-master.sh
+{{- if eq .Values.architecture "replication" }}
+
+For the Redis replicas:
+
+    /opt/bitnami/scripts/start-scripts/start-replica.sh
+{{- end }}
 
 {{- end }}
 {{- else }}

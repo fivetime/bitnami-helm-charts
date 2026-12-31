@@ -132,7 +132,7 @@ openstack network agent list
      --from-literal=applicationCredentialSecret=SECRET
    ```
 
-2. 创建声明，再在 Pod 里引用它。等声明变成 `Bound` 再创建 Pod，更早创建的 Pod 可能因为还不知道 DNS 而被拒绝：
+2. 创建声明，再在 Pod 里引用它。声明通常几秒内变成 `Bound`，同时创建的 Pod 最多会等 6 秒。更慢时，Pod 可能因为还不知道 DNS 而被拒绝，等声明 `Bound` 后重新创建即可：
 
    ```yaml
    apiVersion: kubetron.network.kubevirt.io/v1alpha1
@@ -504,6 +504,13 @@ CRD 随 release 安装和更新。集群里已有不是由这个 release 创建�
 | `crds.keep`    | Keep the CRDs when the release is uninstalled. Deleting them deletes all the claims and pools in the cluster | `true` |
 
 ## Upgrading
+
+### To 2.0.1
+
+只更新 kubetron 镜像到 `sha-c50e32b`，参数、CRD 和权限都没有变化。升级会逐个替换 manager 的 Pod。
+
+- Pod 使用已经绑定的声明时，端口不再需要等约 40 秒才连通。
+- Pod 和声明同时创建时，也能得到子网的 DNS 服务器。为此 webhook 最多会等 6 秒，`webhook.timeoutSeconds` 请保持默认的 10，不要调小。
 
 ### To 2.0.0
 

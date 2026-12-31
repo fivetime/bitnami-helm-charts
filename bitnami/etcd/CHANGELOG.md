@@ -1,5 +1,17 @@
 # Changelog
 
+## 12.1.2 (2026-12-31)
+
+* [bitnami/etcd] Update appVersion to 3.7.5, the version of the default image, and align the documentation with the Bitnami conventions
+
+## 12.1.1 (2026-06-10)
+
+* [bitnami/etcd] Remove the Bitnami subscription notice from the notes
+
+## 12.1.0 (2026-06-09)
+
+* [bitnami/etcd] Use the self-maintained image ghcr.io/fivetime/etcd
+
 ## 12.0.18 (2025-08-14)
 
 * [bitnami/etcd] :zap: :arrow_up: Update dependency references ([#35870](https://github.com/bitnami/charts/pull/35870))

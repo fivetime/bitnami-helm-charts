@@ -6,26 +6,26 @@ etcd is a distributed key-value store designed to securely store data across a c
 
 [Overview of Etcd](https://etcd.io/)
 
-Trademarks: The respective trademarks mentioned in the offering are owned by the respective companies, and use of them does not imply any affiliation or endorsement.
+Trademarks: This software listing is packaged by Bitnami. The respective trademarks mentioned in the offering are owned by the respective companies, and use of them does not imply any affiliation or endorsement.
 
 ## TL;DR
 
 ```console
-helm install my-release ./bitnami/etcd
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/etcd
 ```
 
-## About the container image
+## 本 fork 的改动
 
-This chart uses [`ghcr.io/fivetime/etcd`](https://github.com/fivetime/etcd/pkgs/container/etcd), a self-maintained image fully decoupled from Bitnami's distribution:
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/etcd)，除本节、"TL;DR" 和 12.1.x 的升级说明外，其余内容都来自上游。
 
-- `etcd`/`etcdctl`/`etcdutl` compiled from source (release tags synced weekly from [etcd-io/etcd](https://github.com/etcd-io/etcd))
-- Packaged on Alpine with the Bitnami (Apache-2.0) script layer vendored in [fivetime/etcd `docker/`](https://github.com/fivetime/etcd/tree/main/docker) — all chart automation (cluster bootstrap, scale up/down member management, snapshots, disaster recovery, RBAC, TLS) works unchanged
-- Multi-arch (linux/amd64 + linux/arm64), public — no pull secrets needed
-- Tags: `latest` and rolling `3` track the newest stable release; pin an exact version (e.g. `3.6.12`) via `image.tag` for reproducible deployments
+- **镜像**：etcd 和 `volumePermissions` 都改用自行维护的 [`ghcr.io/fivetime/etcd`](https://github.com/fivetime/etcd/pkgs/container/etcd)。镜像从 [etcd-io/etcd](https://github.com/etcd-io/etcd) 的正式版本源码编译，内含 Bitnami 的脚本，集群引导、扩缩容、快照、灾难恢复、RBAC 和 TLS 的用法与上游相同。支持 amd64 和 arm64，拉取不需要凭据。
+- **标签**：默认使用 `latest`，会随 etcd 的正式版本更新，包括次版本。生产环境请用 `image.tag` 固定版本，例如 `3.7.5`；启用 `volumePermissions` 时，同时固定 `volumePermissions.image.tag`。
+- **安装地址**：下文命令里的 `oci://REGISTRY_NAME/REPOSITORY_NAME/etcd` 请换成 `fivetime/etcd`。
 
 ## Introduction
 
-This chart bootstraps a [etcd](https://github.com/fivetime/etcd) deployment on a [Kubernetes](https://kubernetes.io) cluster using the [Helm](https://helm.sh) package manager.
+This chart bootstraps a [etcd](https://github.com/bitnami/containers/tree/main/bitnami/etcd) deployment on a [Kubernetes](https://kubernetes.io) cluster using the [Helm](https://helm.sh) package manager.
 
 ## Prerequisites
 
@@ -41,7 +41,7 @@ To install the chart with the release name `my-release`:
 helm install my-release oci://REGISTRY_NAME/REPOSITORY_NAME/etcd
 ```
 
-> Note: Substitute `oci://REGISTRY_NAME/REPOSITORY_NAME/etcd` with your own chart registry, or install straight from a local checkout: `helm install my-release ./bitnami/etcd`.
+> Note: You need to substitute the placeholders `REGISTRY_NAME` and `REPOSITORY_NAME` with a reference to your Helm chart registry and repository. For example, in the case of Bitnami, you need to use `REGISTRY_NAME=registry-1.docker.io` and `REPOSITORY_NAME=bitnamicharts`.
 
 These commands deploy etcd on the Kubernetes cluster in the default configuration. The [Parameters](#parameters) section lists the parameters that can be configured during installation.
 
@@ -375,51 +375,51 @@ If you encounter errors when working with persistent volumes, refer to our [trou
 
 ### etcd parameters
 
-| Name                                   | Description                                                                                                          | Value                  |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| `image.registry`                       | etcd image registry                                                                                                  | `ghcr.io`              |
-| `image.repository`                     | etcd image name                                                                                                      | `fivetime/etcd`        |
-| `image.digest`                         | etcd image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                 | `""`                   |
-| `image.pullPolicy`                     | etcd image pull policy                                                                                               | `IfNotPresent`         |
-| `image.pullSecrets`                    | etcd image pull secrets                                                                                              | `[]`                   |
-| `image.debug`                          | Enable image debug mode                                                                                              | `false`                |
-| `auth.rbac.create`                     | Switch to enable RBAC authentication                                                                                 | `true`                 |
-| `auth.rbac.allowNoneAuthentication`    | Allow to use etcd without configuring RBAC authentication                                                            | `true`                 |
-| `auth.rbac.rootPassword`               | Root user password. The root user is always `root`                                                                   | `""`                   |
-| `auth.rbac.existingSecret`             | Name of the existing secret containing credentials for the root user                                                 | `""`                   |
-| `auth.rbac.existingSecretPasswordKey`  | Name of key containing password to be retrieved from the existing secret                                             | `""`                   |
-| `auth.token.enabled`                   | Enables token authentication                                                                                         | `true`                 |
-| `auth.token.type`                      | Authentication token type. Allowed values: 'simple' or 'jwt'                                                         | `jwt`                  |
-| `auth.token.privateKey.filename`       | Name of the file containing the private key for signing the JWT token                                                | `jwt-token.pem`        |
-| `auth.token.privateKey.existingSecret` | Name of the existing secret containing the private key for signing the JWT token                                     | `""`                   |
-| `auth.token.signMethod`                | JWT token sign method                                                                                                | `RS256`                |
-| `auth.token.ttl`                       | JWT token TTL                                                                                                        | `10m`                  |
-| `auth.client.secureTransport`          | Switch to encrypt client-to-server communications using TLS certificates                                             | `false`                |
-| `auth.client.useAutoTLS`               | Switch to automatically create the TLS certificates                                                                  | `false`                |
-| `auth.client.existingSecret`           | Name of the existing secret containing the TLS certificates for client-to-server communications                      | `""`                   |
-| `auth.client.enableAuthentication`     | Switch to enable host authentication using TLS certificates. Requires existing secret                                | `false`                |
-| `auth.client.certFilename`             | Name of the file containing the client certificate                                                                   | `cert.pem`             |
-| `auth.client.certKeyFilename`          | Name of the file containing the client certificate private key                                                       | `key.pem`              |
-| `auth.client.caFilename`               | Name of the file containing the client CA certificate                                                                | `""`                   |
-| `auth.peer.secureTransport`            | Switch to encrypt server-to-server communications using TLS certificates                                             | `false`                |
-| `auth.peer.useAutoTLS`                 | Switch to automatically create the TLS certificates                                                                  | `false`                |
-| `auth.peer.existingSecret`             | Name of the existing secret containing the TLS certificates for server-to-server communications                      | `""`                   |
-| `auth.peer.enableAuthentication`       | Switch to enable host authentication using TLS certificates. Requires existing secret                                | `false`                |
-| `auth.peer.certFilename`               | Name of the file containing the peer certificate                                                                     | `cert.pem`             |
-| `auth.peer.certKeyFilename`            | Name of the file containing the peer certificate private key                                                         | `key.pem`              |
-| `auth.peer.caFilename`                 | Name of the file containing the peer CA certificate                                                                  | `""`                   |
-| `autoCompactionMode`                   | Auto compaction mode, by default periodic. Valid values: "periodic", "revision".                                     | `""`                   |
-| `autoCompactionRetention`              | Auto compaction retention for mvcc key value store in hour, by default 0, means disabled                             | `""`                   |
-| `initialClusterToken`                  | Initial cluster token. Can be used to protect etcd from cross-cluster-interaction, which might corrupt the clusters. | `etcd-cluster-k8s`     |
-| `logLevel`                             | Sets the log level for the etcd process. Allowed values: 'debug', 'info', 'warn', 'error', 'panic', 'fatal'          | `info`                 |
-| `maxProcs`                             | Limits the number of operating system threads that can execute user-level                                            | `""`                   |
-| `configuration`                        | etcd configuration. Specify content for etcd.conf.yml                                                                | `""`                   |
-| `existingConfigmap`                    | Existing ConfigMap with etcd configuration                                                                           | `""`                   |
-| `extraEnvVars`                         | Extra environment variables to be set on etcd container                                                              | `[]`                   |
-| `extraEnvVarsCM`                       | Name of existing ConfigMap containing extra env vars                                                                 | `""`                   |
-| `extraEnvVarsSecret`                   | Name of existing Secret containing extra env vars                                                                    | `""`                   |
-| `command`                              | Default container command (useful when using custom images)                                                          | `[]`                   |
-| `args`                                 | Default container args (useful when using custom images)                                                             | `[]`                   |
+| Name                                   | Description                                                                                                          | Value              |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `image.registry`                       | etcd image registry                                                                                                  | `ghcr.io`          |
+| `image.repository`                     | etcd image name                                                                                                      | `fivetime/etcd`    |
+| `image.digest`                         | etcd image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                 | `""`               |
+| `image.pullPolicy`                     | etcd image pull policy                                                                                               | `IfNotPresent`     |
+| `image.pullSecrets`                    | etcd image pull secrets                                                                                              | `[]`               |
+| `image.debug`                          | Enable image debug mode                                                                                              | `false`            |
+| `auth.rbac.create`                     | Switch to enable RBAC authentication                                                                                 | `true`             |
+| `auth.rbac.allowNoneAuthentication`    | Allow to use etcd without configuring RBAC authentication                                                            | `true`             |
+| `auth.rbac.rootPassword`               | Root user password. The root user is always `root`                                                                   | `""`               |
+| `auth.rbac.existingSecret`             | Name of the existing secret containing credentials for the root user                                                 | `""`               |
+| `auth.rbac.existingSecretPasswordKey`  | Name of key containing password to be retrieved from the existing secret                                             | `""`               |
+| `auth.token.enabled`                   | Enables token authentication                                                                                         | `true`             |
+| `auth.token.type`                      | Authentication token type. Allowed values: 'simple' or 'jwt'                                                         | `jwt`              |
+| `auth.token.privateKey.filename`       | Name of the file containing the private key for signing the JWT token                                                | `jwt-token.pem`    |
+| `auth.token.privateKey.existingSecret` | Name of the existing secret containing the private key for signing the JWT token                                     | `""`               |
+| `auth.token.signMethod`                | JWT token sign method                                                                                                | `RS256`            |
+| `auth.token.ttl`                       | JWT token TTL                                                                                                        | `10m`              |
+| `auth.client.secureTransport`          | Switch to encrypt client-to-server communications using TLS certificates                                             | `false`            |
+| `auth.client.useAutoTLS`               | Switch to automatically create the TLS certificates                                                                  | `false`            |
+| `auth.client.existingSecret`           | Name of the existing secret containing the TLS certificates for client-to-server communications                      | `""`               |
+| `auth.client.enableAuthentication`     | Switch to enable host authentication using TLS certificates. Requires existing secret                                | `false`            |
+| `auth.client.certFilename`             | Name of the file containing the client certificate                                                                   | `cert.pem`         |
+| `auth.client.certKeyFilename`          | Name of the file containing the client certificate private key                                                       | `key.pem`          |
+| `auth.client.caFilename`               | Name of the file containing the client CA certificate                                                                | `""`               |
+| `auth.peer.secureTransport`            | Switch to encrypt server-to-server communications using TLS certificates                                             | `false`            |
+| `auth.peer.useAutoTLS`                 | Switch to automatically create the TLS certificates                                                                  | `false`            |
+| `auth.peer.existingSecret`             | Name of the existing secret containing the TLS certificates for server-to-server communications                      | `""`               |
+| `auth.peer.enableAuthentication`       | Switch to enable host authentication using TLS certificates. Requires existing secret                                | `false`            |
+| `auth.peer.certFilename`               | Name of the file containing the peer certificate                                                                     | `cert.pem`         |
+| `auth.peer.certKeyFilename`            | Name of the file containing the peer certificate private key                                                         | `key.pem`          |
+| `auth.peer.caFilename`                 | Name of the file containing the peer CA certificate                                                                  | `""`               |
+| `autoCompactionMode`                   | Auto compaction mode, by default periodic. Valid values: "periodic", "revision".                                     | `""`               |
+| `autoCompactionRetention`              | Auto compaction retention for mvcc key value store in hour, by default 0, means disabled                             | `""`               |
+| `initialClusterToken`                  | Initial cluster token. Can be used to protect etcd from cross-cluster-interaction, which might corrupt the clusters. | `etcd-cluster-k8s` |
+| `logLevel`                             | Sets the log level for the etcd process. Allowed values: 'debug', 'info', 'warn', 'error', 'panic', 'fatal'          | `info`             |
+| `maxProcs`                             | Limits the number of operating system threads that can execute user-level                                            | `""`               |
+| `configuration`                        | etcd configuration. Specify content for etcd.conf.yml                                                                | `""`               |
+| `existingConfigmap`                    | Existing ConfigMap with etcd configuration                                                                           | `""`               |
+| `extraEnvVars`                         | Extra environment variables to be set on etcd container                                                              | `[]`               |
+| `extraEnvVarsCM`                       | Name of existing ConfigMap containing extra env vars                                                                 | `""`               |
+| `extraEnvVarsSecret`                   | Name of existing Secret containing extra env vars                                                                    | `""`               |
+| `command`                              | Default container command (useful when using custom images)                                                          | `[]`               |
+| `args`                                 | Default container args (useful when using custom images)                                                             | `[]`               |
 
 ### etcd statefulset parameters
 
@@ -538,16 +538,16 @@ If you encounter errors when working with persistent volumes, refer to our [trou
 
 ### Volume Permissions parameters
 
-| Name                                  | Description                                                                                                                                                                                                                                           | Value                      |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `volumePermissions.enabled`           | Enable init container that changes the owner and group of the persistent volume(s) mountpoint to `runAsUser:fsGroup`                                                                                                                                  | `false`                    |
-| `volumePermissions.image.registry`    | Init container volume-permissions image registry                                                                                                                                                                                                      | `ghcr.io`                  |
-| `volumePermissions.image.repository`  | Init container volume-permissions image name                                                                                                                                                                                                          | `fivetime/etcd`            |
-| `volumePermissions.image.digest`      | Init container volume-permissions image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                                     | `""`                       |
-| `volumePermissions.image.pullPolicy`  | Init container volume-permissions image pull policy                                                                                                                                                                                                   | `IfNotPresent`             |
-| `volumePermissions.image.pullSecrets` | Specify docker-registry secret names as an array                                                                                                                                                                                                      | `[]`                       |
-| `volumePermissions.resourcesPreset`   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if volumePermissions.resources is set (volumePermissions.resources is recommended for production). | `nano`                     |
-| `volumePermissions.resources`         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                                     | `{}`                       |
+| Name                                  | Description                                                                                                                                                                                                                                           | Value           |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `volumePermissions.enabled`           | Enable init container that changes the owner and group of the persistent volume(s) mountpoint to `runAsUser:fsGroup`                                                                                                                                  | `false`         |
+| `volumePermissions.image.registry`    | Init container volume-permissions image registry                                                                                                                                                                                                      | `ghcr.io`       |
+| `volumePermissions.image.repository`  | Init container volume-permissions image name                                                                                                                                                                                                          | `fivetime/etcd` |
+| `volumePermissions.image.digest`      | Init container volume-permissions image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                                     | `""`            |
+| `volumePermissions.image.pullPolicy`  | Init container volume-permissions image pull policy                                                                                                                                                                                                   | `IfNotPresent`  |
+| `volumePermissions.image.pullSecrets` | Specify docker-registry secret names as an array                                                                                                                                                                                                      | `[]`            |
+| `volumePermissions.resourcesPreset`   | Set container resources according to one common preset (allowed values: none, nano, micro, small, medium, large, xlarge, 2xlarge). This is ignored if volumePermissions.resources is set (volumePermissions.resources is recommended for production). | `nano`          |
+| `volumePermissions.resources`         | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                                     | `{}`            |
 
 ### Network Policy parameters
 
@@ -725,7 +725,7 @@ helm install my-release \
   --set auth.rbac.rootPassword=secretpassword oci://REGISTRY_NAME/REPOSITORY_NAME/etcd
 ```
 
-> Note: Substitute `oci://REGISTRY_NAME/REPOSITORY_NAME/etcd` with your own chart registry, or install straight from a local checkout: `helm install my-release ./bitnami/etcd`.
+> Note: You need to substitute the placeholders `REGISTRY_NAME` and `REPOSITORY_NAME` with a reference to your Helm chart registry and repository. For example, in the case of Bitnami, you need to use `REGISTRY_NAME=registry-1.docker.io` and `REPOSITORY_NAME=bitnamicharts`.
 
 The above command sets the etcd `root` account password to `secretpassword`.
 
@@ -737,7 +737,7 @@ Alternatively, a YAML file that specifies the values for the parameters can be p
 helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/etcd
 ```
 
-> Note: Substitute `oci://REGISTRY_NAME/REPOSITORY_NAME/etcd` with your own chart registry, or install straight from a local checkout: `helm install my-release ./bitnami/etcd`.
+> Note: You need to substitute the placeholders `REGISTRY_NAME` and `REPOSITORY_NAME` with a reference to your Helm chart registry and repository. For example, in the case of Bitnami, you need to use `REGISTRY_NAME=registry-1.docker.io` and `REPOSITORY_NAME=bitnamicharts`.
 > **Tip**: You can use the default [values.yaml](https://github.com/bitnami/charts/tree/main/bitnami/etcd/values.yaml)
 
 ## Troubleshooting
@@ -745,6 +745,22 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/etcd
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 12.1.2
+
+只更新了文档和 `appVersion`，参数没有变化。`appVersion` 会写进 Pod 的标签，所以升级会逐个重启 etcd 的 Pod。
+
+默认的 `latest` 标签已经是 etcd 3.7。etcd 每次只能升级一个次版本，从 3.6 升级到 3.7 之前请注意：
+
+- 所有成员必须先升级到 3.6.11 或更高版本，集群状态健康。
+- 先保存一份快照。全部成员升级到 3.7 之后，不能再直接换回 3.6 的镜像。
+- etcd 3.7 删除了所有 `--experimental-*` 参数。如果在 `extraEnvVars`（`ETCD_EXPERIMENTAL_*`）或配置文件里用过，先换成新的写法，否则 etcd 无法启动。
+
+详见 [etcd 3.7 升级指南](https://etcd.io/docs/v3.7/upgrades/upgrade_3_7/)。想留在 3.6，请设置 `image.tag`，例如 `3.6.12`。
+
+### To 12.1.0
+
+镜像从 `docker.io/bitnami/etcd` 换成 `ghcr.io/fivetime/etcd`。镜像内的路径和运行用户（1001）没有变化，已有的数据卷可以继续使用。如果设置过 `image.registry`、`image.repository` 或 `image.tag`，请一并更新。
 
 ### To 11.0.0
 
@@ -792,7 +808,7 @@ This version adds a new label `app.kubernetes.io/component=etcd` to the Stateful
     helm upgrade my-release oci://REGISTRY_NAME/REPOSITORY_NAME/etcd --set auth.rbac.rootPassword=$ETCD_ROOT_PASSWORD
     ```
 
-    > Note: Substitute `oci://REGISTRY_NAME/REPOSITORY_NAME/etcd` with your own chart registry, or install straight from a local checkout: `helm install my-release ./bitnami/etcd`.
+    > Note: You need to substitute the placeholders `REGISTRY_NAME` and `REPOSITORY_NAME` with a reference to your Helm chart registry and repository. For example, in the case of Bitnami, you need to use `REGISTRY_NAME=registry-1.docker.io` and `REPOSITORY_NAME=bitnamicharts`.
 
 ### To 8.0.0
 
@@ -863,7 +879,7 @@ helm install new-release oci://REGISTRY_NAME/REPOSITORY_NAME/etcd \
   --set startFromSnapshot.snapshotFilename=my-snapshot.db
 ```
 
-> Note: Substitute `oci://REGISTRY_NAME/REPOSITORY_NAME/etcd` with your own chart registry, or install straight from a local checkout: `helm install my-release ./bitnami/etcd`.
+> Note: You need to substitute the placeholders `REGISTRY_NAME` and `REPOSITORY_NAME` with a reference to your Helm chart registry and repository. For example, in the case of Bitnami, you need to use `REGISTRY_NAME=registry-1.docker.io` and `REPOSITORY_NAME=bitnamicharts`.
 
 ### To 1.0.0
 

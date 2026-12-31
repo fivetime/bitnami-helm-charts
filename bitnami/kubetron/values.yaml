@@ -106,7 +106,7 @@ controlPlaneName: ""
 image:
   registry: ghcr.io
   repository: fivetime/kubetron
-  tag: sha-c50e32b
+  tag: sha-b2cfe99
   digest: ""
   ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
   ##

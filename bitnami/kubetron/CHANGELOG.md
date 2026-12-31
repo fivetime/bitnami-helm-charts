@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2 (2026-12-31)
+
+* [bitnami/kubetron] Update kubetron to b2cfe99. A pod with a second interface waits until its port is bound to the node, and a slot of a pool names the node of the pod only after Neutron has accepted it
+
 ## 2.0.1 (2026-12-31)
 
 * [bitnami/kubetron] Update kubetron to c50e32b. A pod on a claim that is already bound gets its network without the delay of about 40 seconds, and a pod created together with its claim gets the DNS servers of the subnet

@@ -505,6 +505,13 @@ CRD 随 release 安装和更新。集群里已有不是由这个 release 创建�
 
 ## Upgrading
 
+### To 2.0.2
+
+只更新 kubetron 镜像到 `sha-b2cfe99`，参数、CRD 和权限都没有变化。升级会逐个替换 manager 的 Pod。
+
+- 双网卡的 Pod 会等端口绑定到所在节点后再接上第二张网卡，端口不再需要等约 30 秒才连通。
+- 从端口池取用端口时，Neutron 接受新节点后才记录节点。以前这一步失败时，端口可能很久才连通。
+
 ### To 2.0.1
 
 只更新 kubetron 镜像到 `sha-c50e32b`，参数、CRD 和权限都没有变化。升级会逐个替换 manager 的 Pod。

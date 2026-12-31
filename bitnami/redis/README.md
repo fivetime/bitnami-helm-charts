@@ -11,8 +11,53 @@ Disclaimer: Redis is a registered trademark of Redis Ltd. Any rights therein are
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/redis
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/redis -f values.yaml
 ```
+
+## 本 fork 的改动
+
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/redis)，除本节、"TL;DR" 和 23.2.0 的升级说明外，其余内容都来自上游。
+
+- **支持官方 Redis 镜像**：上游的启动脚本依赖 Bitnami 镜像里的辅助脚本和 `openssl`，换成 [`docker.io/library/redis`](https://hub.docker.com/_/redis) 会启动失败。本 chart 在缺少它们时使用内置的替代实现；使用 Bitnami 镜像时行为不变。
+- **安装地址**：下文命令里的 `oci://REGISTRY_NAME/REPOSITORY_NAME/redis` 请换成 `fivetime/redis`。
+
+> **注意**：默认参数仍与上游相同，但其中的 Bitnami 镜像标签已经从 Docker Hub 下架，直接安装会拉不到镜像。请像下面这样指定镜像。
+
+### 使用官方 Redis 镜像
+
+```yaml
+global:
+  security:
+    # 使用非 Bitnami 镜像时必须设置，否则 chart 拒绝安装
+    allowInsecureImages: true
+image:
+  repository: redis
+  tag: "8.2"
+sentinel:
+  image:
+    repository: redis
+    tag: "8.2"
+```
+
+生产环境请固定到补丁版本，例如 `8.2.13`。`sentinel.image` 只在 `sentinel.enabled=true` 时使用。
+
+启用 `metrics.enabled=true` 时，可以改用官方的 [redis_exporter](https://github.com/oliver006/redis_exporter)。它的镜像里没有 shell，所以要直接指定命令，并关闭密码文件：
+
+```yaml
+auth:
+  usePasswordFiles: false
+metrics:
+  image:
+    repository: oliver006/redis_exporter
+    tag: v1.76.0
+  command:
+    - /redis_exporter
+```
+
+`volumePermissions`、`sysctl` 和 `kubectl` 的默认镜像同样已经下架，启用这些功能时也要指定可用的镜像。
+
+首次安装哨兵模式时，第一个节点会先查找已有的主节点，最多可能等待约 100 秒才启动。可以用 `sentinel.getMasterTimeout`（默认 90 秒）缩短，并把 `helm install --timeout` 设得足够长。
 
 ## Why use Bitnami Secure Images?
 
@@ -1129,6 +1174,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/redis
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 23.2.0
+
+参数和行为都没有变化，只更新了文档，并把版本号与上游错开：本 fork 的 23.1.2 和 23.1.3 与上游同号，但内容不同（多了对官方 Redis 镜像的支持）。
 
 ### To 20.5.0
 

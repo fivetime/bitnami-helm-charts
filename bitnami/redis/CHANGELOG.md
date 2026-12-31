@@ -1,5 +1,9 @@
 # Changelog
 
+## 23.2.0 (2026-12-31)
+
+* [bitnami/redis] Document how to run on the official Redis image and use a version that differs from upstream. The support for this image was added in the 23.1.2 of this fork (2026-09-05)
+
 ## 23.1.3 (2026-09-28)
 
 * [bitnami/redis] Fix sentinel.conf generated when sentinel.externalAccess is enabled ([#36616](https://github.com/bitnami/charts/pull/36616))

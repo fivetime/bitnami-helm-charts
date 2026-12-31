@@ -1,26 +1,43 @@
-# RabbitMQ Operator Helm Chart
-# 基于 Bitnami Chart，使用 RabbitMQ 官方镜像
+# Copyright Broadcom, Inc. All Rights Reserved.
+# SPDX-License-Identifier: APACHE-2.0
+
+annotations:
+  images: |
+    - name: rabbitmq
+      image: docker.io/rabbitmq:4.2.3-management
+    - name: rabbitmq-cluster-operator
+      image: docker.io/rabbitmqoperator/cluster-operator:2.19.0
+    - name: rmq-default-credential-updater
+      image: docker.io/rabbitmqoperator/default-user-credential-updater:1.0.10
+    - name: rmq-messaging-topology-operator
+      image: ghcr.io/rabbitmq/messaging-topology-operator:1.19.3
+  licenses: Apache-2.0
+  tanzuCategory: service
 apiVersion: v2
-name: rabbitmq-operator
-description: |
-  RabbitMQ Cluster Operator 和 Messaging Topology Operator。
-  基于 Bitnami Chart 结构，使用 RabbitMQ 官方镜像。
-type: application
-version: 1.0.1
-appVersion: "2.19.0"
-kubeVersion: ">= 1.19.0-0"
-keywords:
-  - rabbitmq
-  - operator
-  - message queue
-  - AMQP
-home: https://github.com/rabbitmq/cluster-operator
-sources:
-  - https://github.com/rabbitmq/cluster-operator
-  - https://github.com/rabbitmq/messaging-topology-operator
+appVersion: 2.19.0
 dependencies:
-  - name: common
-    repository: oci://registry-1.docker.io/bitnamicharts
-    tags:
-      - bitnami-common
-    version: 2.x.x
+- name: common
+  repository: oci://registry-1.docker.io/bitnamicharts
+  tags:
+  - bitnami-common
+  version: 2.x.x
+description: The RabbitMQ Cluster Kubernetes Operator automates provisioning, management,
+  and operations of RabbitMQ clusters running on Kubernetes.
+home: https://bitnami.com
+icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/rabbitmq-cluster-operator/img/rabbitmq-cluster-operator-stack-220x234.png
+keywords:
+- rabbitmq
+- operator
+- infrastructure
+- message queue
+- AMQP
+kubeVersion: '>= 1.19.0-0'
+maintainers:
+- name: Broadcom, Inc. All Rights Reserved.
+  url: https://github.com/bitnami/charts
+name: rabbitmq-cluster-operator
+sources:
+- https://github.com/bitnami/charts/tree/main/bitnami/rabbitmq-cluster-operator
+- https://github.com/rabbitmq/cluster-operator
+- https://github.com/rabbitmq/messaging-topology-operator
+version: 4.5.0

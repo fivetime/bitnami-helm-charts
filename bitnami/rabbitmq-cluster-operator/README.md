@@ -11,25 +11,50 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/rabbitmq-cluster-operator
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/rabbitmq-cluster-operator
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/rabbitmq-cluster-operator)，除本节、"TL;DR" 和 4.5.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **镜像**：全部改用 RabbitMQ 官方镜像，不需要设置 `global.security.allowInsecureImages`。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+  | 组件 | 镜像 |
+  |---|---|
+  | Cluster Operator | `rabbitmqoperator/cluster-operator:2.19.0` |
+  | Messaging Topology Operator | `ghcr.io/rabbitmq/messaging-topology-operator:1.19.3` |
+  | RabbitMQ | `rabbitmq:4.2.3-management` |
+  | 默认用户凭据更新器 | `rabbitmqoperator/default-user-credential-updater:1.0.10` |
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
+- **CRD 和权限**：与上述版本的官方清单一致。
+- **Messaging Topology Operator 的版本**：不能低于 1.19.0，旧版本不支持本 chart 使用的启动参数。升级到 1.20 或更高版本前，请先给引用的 Secret 加上标签 `rabbitmq.com/topology-operator: "true"`，见[官方说明](https://www.rabbitmq.com/kubernetes/operator/using-topology-operator#secret-label-requirement)。
+- **安装地址**：下文命令里的 `oci://REGISTRY_NAME/REPOSITORY_NAME/rabbitmq-cluster-operator` 请换成 `fivetime/rabbitmq-cluster-operator`。
 
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+### 创建集群
+
+```yaml
+apiVersion: rabbitmq.com/v1beta1
+kind: RabbitmqCluster
+metadata:
+  name: my-rabbit
+spec:
+  replicas: 3
+---
+apiVersion: rabbitmq.com/v1beta1
+kind: Queue
+metadata:
+  name: my-queue
+spec:
+  name: my-queue
+  type: quorum
+  durable: true
+  rabbitmqClusterReference:
+    name: my-rabbit
+```
+
+没有设置 `spec.image` 时，集群使用 `rabbitmqImage` 指定的镜像。修改 `rabbitmqImage` 不会升级已有的集群，请修改集群的 `spec.image`。
 
 ## Introduction
 
@@ -610,6 +635,22 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/rabbi
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 4.5.0
+
+本 fork 之前以 `rabbitmq-operator` 的名字发布过 1.0.1，现在恢复为官方名称 `rabbitmq-cluster-operator`，旧的包不再更新。参数没有变化。Messaging Topology Operator 从 1.18.2 升级到 1.19.3，镜像改从 `ghcr.io` 下载。
+
+从 `rabbitmq-operator` 切换时，不能直接执行 `helm upgrade`，因为 Deployment 的选择器不能修改。请先卸载旧的 operator，再安装新的：
+
+```console
+helm uninstall MY_RELEASE --namespace MY_NAMESPACE --wait
+helm repo update fivetime
+helm pull fivetime/rabbitmq-cluster-operator --version 4.5.0 --untar
+kubectl apply --server-side --force-conflicts --recursive -f rabbitmq-cluster-operator/crds
+helm install MY_RELEASE fivetime/rabbitmq-cluster-operator --version 4.5.0 --namespace MY_NAMESPACE --values MY_VALUES.yaml --wait
+```
+
+卸载 operator 不会删除 CRD、集群和队列，RabbitMQ 可以继续收发消息。但在新的 operator 就绪之前，不要修改或删除 `rabbitmq.com` 的资源。
 
 ### To 4.4.0
 

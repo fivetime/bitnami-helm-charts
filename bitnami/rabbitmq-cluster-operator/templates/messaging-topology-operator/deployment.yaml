@@ -101,6 +101,7 @@ spec:
             - --metrics-bind-address=:{{ .Values.msgTopologyOperator.containerPorts.metrics }}
             - --metrics-secure=false # The handling of TLS certificates for the metrics endpoint is not implemented in the chart - feel free to open a PR if you need it
             - --health-probe-bind-address=:{{ .Values.msgTopologyOperator.containerPorts.health }}
+            - --leader-elect
           {{- end }}
           env:
             - name: OPERATOR_NAMESPACE

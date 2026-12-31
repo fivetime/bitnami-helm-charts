@@ -5471,6 +5471,49 @@ entries:
   - annotations:
       images: |
         - name: kubetron
+          image: ghcr.io/fivetime/kubetron:sha-c50e32b
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: c50e32b
+    created: "2026-12-31T13:41:37.760379855Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: kubetron gives the pods and virtual machines of Kubernetes a lasting
+      network identity in an OpenStack tenant network. A NetworkPortClaim becomes
+      a Neutron port, and a webhook connects the pod to it, so its MAC and IP addresses
+      stay the same when the pod is deleted or moves to another node.
+    digest: 129da251fb6df41fc674b3d175453a62ac28662869e2f97561a5df9f25f17390
+    home: https://github.com/fivetime/kubetron
+    icon: https://upload.wikimedia.org/wikipedia/commons/3/35/Kubernetes_logo.svg
+    keywords:
+    - kubetron
+    - neutron
+    - openstack
+    - ovn
+    - cni
+    - kubernetes
+    - networking
+    - kubevirt
+    - multus
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: kubetron
+    sources:
+    - https://github.com/fivetime/kubetron
+    - https://github.com/fivetime/bitnami-helm-charts/tree/main/bitnami/kubetron
+    type: application
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/kubetron-2.0.1/kubetron-2.0.1.tgz
+    version: 2.0.1
+  - annotations:
+      images: |
+        - name: kubetron
           image: ghcr.io/fivetime/kubetron:sha-604c67e
       licenses: Apache-2.0
       tanzuCategory: clusterUtility
@@ -11004,4 +11047,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-31T13:03:44.726657753Z"
+generated: "2026-12-31T13:41:37.760541043Z"

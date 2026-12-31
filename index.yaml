@@ -6490,6 +6490,41 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 4.3.2
+    created: "2026-12-31T08:31:10.940435645Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Multus is a CNI plugin for Kubernetes clusters. Written in Go, features
+      adding multiple network interfaces to pods.
+    digest: 2a45992e160e4ff2f6a62b0cab569cedb0a82dc47e52987d001e6e54b1142fb0
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/multus-cni/img/multus-cni-stack-220x234.png
+    keywords:
+    - multus-cni
+    - cni
+    - kubernetes
+    - networking
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: multus-cni
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/multus-cni
+    - https://github.com/k8snetworkplumbingwg/multus-cni
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/multus-cni-2.4.0/multus-cni-2.4.0.tgz
+    version: 2.4.0
+  - annotations:
+      images: |
+        - name: multus-cni
+          image: ghcr.io/k8snetworkplumbingwg/multus-cni:stable
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 4.3.2
     created: "2026-12-17T14:03:41.554366714Z"
     dependencies:
     - name: common
@@ -10877,4 +10912,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-31T08:05:13.570791222Z"
+generated: "2026-12-31T08:31:10.940627924Z"

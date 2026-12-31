@@ -149,7 +149,7 @@ webhook:
       ## @param webhook.certificate.certManager.enabled Issue the certificate with cert-manager
       ##
       enabled: false
-      ## @param webhook.certificate.certManager.issuerRef Reference to an existing Issuer or ClusterIssuer. Empty means a self-signed Issuer is created for this release
+      ## @param webhook.certificate.certManager.issuerRef Reference to an existing Issuer or ClusterIssuer. Empty means that the chart creates a CA for this release
       ## e.g:
       ## issuerRef:
       ##   name: my-issuer

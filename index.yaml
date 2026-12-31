@@ -8777,6 +8777,51 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/rabbitmq-16.0.16/rabbitmq-16.0.16.tgz
     version: 16.0.16
+  rabbitmq-cluster-operator:
+  - annotations:
+      images: |
+        - name: rabbitmq
+          image: docker.io/rabbitmq:4.2.3-management
+        - name: rabbitmq-cluster-operator
+          image: docker.io/rabbitmqoperator/cluster-operator:2.19.0
+        - name: rmq-default-credential-updater
+          image: docker.io/rabbitmqoperator/default-user-credential-updater:1.0.10
+        - name: rmq-messaging-topology-operator
+          image: ghcr.io/rabbitmq/messaging-topology-operator:1.19.3
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 2.19.0
+    created: "2026-12-31T10:16:53.370147515Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: The RabbitMQ Cluster Kubernetes Operator automates provisioning,
+      management, and operations of RabbitMQ clusters running on Kubernetes.
+    digest: af4a69b03cff90dbd157cd40e3906d3abbb58605e06a57f2915ae93bdea05bd6
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/rabbitmq-cluster-operator/img/rabbitmq-cluster-operator-stack-220x234.png
+    keywords:
+    - rabbitmq
+    - operator
+    - infrastructure
+    - message queue
+    - AMQP
+    kubeVersion: '>= 1.19.0-0'
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: rabbitmq-cluster-operator
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/rabbitmq-cluster-operator
+    - https://github.com/rabbitmq/cluster-operator
+    - https://github.com/rabbitmq/messaging-topology-operator
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/rabbitmq-cluster-operator-4.5.0/rabbitmq-cluster-operator-4.5.0.tgz
+    version: 4.5.0
   rabbitmq-operator:
   - apiVersion: v2
     appVersion: 2.19.0
@@ -10912,4 +10957,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2026-12-31T08:31:10.940627924Z"
+generated: "2026-12-31T10:16:53.37041226Z"

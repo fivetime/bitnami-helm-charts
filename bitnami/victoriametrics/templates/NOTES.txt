@@ -2,10 +2,6 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-⚠ WARNING: Since August 28th, 2025, only a limited subset of images/charts are available for free.
-    Subscribe to Bitnami Secure Images to receive continued support and security updates.
-    More info at https://bitnami.com and https://github.com/bitnami/containers/issues/83267
-
 ** Please be patient while the chart is being deployed **
 
 The following controllers have been deployed:
@@ -31,6 +27,20 @@ Check the status of the pods by running this command:
 Your VictoriaMetrics site can be accessed through the following DNS name from within your cluster:
 
     {{ include "victoriametrics.vmauth.fullname" . }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }} (port {{ .Values.vmauth.service.ports.http }})
+
+{{- if .Values.vmauth.existingSecret }}
+
+The users are defined in the Secret {{ include "victoriametrics.vmauth.secretName" . }}.
+{{- else if .Values.vmauth.auth.enabled }}
+
+Use these credentials:
+
+    echo "Username: {{ tpl .Values.vmauth.auth.username $ }}"
+    echo "Password: $(kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "victoriametrics.vmauth.fullname" . }} -o jsonpath="{.data.password}" | base64 -d)"
+{{- else }}
+
+WARNING: vmauth.auth.enabled is false. Everyone who reaches this address can read and write all metrics.
+{{- end }}
 
 To access your VictoriaMetrics site from outside the cluster follow the steps below:
 

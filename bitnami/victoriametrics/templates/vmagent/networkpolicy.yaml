@@ -35,16 +35,6 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
-    {{- if .Values.vmauth.enabled }}
-    # Allow outbound connections to victoriametrics insert controller
-    - ports:
-        - port: {{ .Values.vmauth.containerPorts.http }}
-      to:
-        - podSelector:
-            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 14 }}
-              app.kubernetes.io/part-of: victoriametrics
-              app.kubernetes.io/component: vmauth
-    {{- else }}
     # Allow outbound connections to victoriametrics insert controller
     - ports:
         - port: {{ .Values.vminsert.containerPorts.http }}
@@ -53,7 +43,6 @@ spec:
             matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 14 }}
               app.kubernetes.io/part-of: victoriametrics
               app.kubernetes.io/component: vminsert
-    {{- end }}
     {{- if .Values.vmagent.networkPolicy.extraEgress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.vmagent.networkPolicy.extraEgress "context" $ ) | nindent 4 }}
     {{- end }}

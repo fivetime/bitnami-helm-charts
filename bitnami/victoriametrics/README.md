@@ -11,25 +11,33 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/victoriametrics
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/victoriametrics \
+  --set global.security.allowInsecureImages=true \
+  --set vmselect.image.repository=bitnamilegacy/victoriametrics-vmselect \
+  --set vminsert.image.repository=bitnamilegacy/victoriametrics-vminsert \
+  --set vmstorage.image.repository=bitnamilegacy/victoriametrics-vmstorage \
+  --set vmauth.image.repository=bitnamilegacy/victoriametrics-vmauth \
+  --set vmagent.image.repository=bitnamilegacy/victoriametrics-vmagent \
+  --set vmalert.image.repository=bitnamilegacy/victoriametrics-vmalert
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/victoriametrics) 0.1.32。上游默认任何人不用登录就能读写全部指标，我们改了下面几处，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 "Upgrading" 外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **vmauth 默认要求登录**：用户名是 `admin`，密码随机生成，升级时沿用。用 `vmauth.auth.*` 修改，安装后的提示里有查看密码的命令。
+- **其他组件默认只接受同一个 release 的 Pod**：`vmselect`、`vminsert`、`vmstorage` 和 `vmagent` 自己不检查密码，能直接连上它们就等于绕过 vmauth，所以它们的 `networkPolicy.allowExternal` 默认改为 `false`。
+- **vmagent 和 vmalert 直接连接 `vminsert`、`vmselect`**，不再经过 vmauth，因此不需要密码。同时修正了 vmalert 的地址：上游把告警状态写到了查询地址，没有启用 vmauth 时还向 `vminsert` 查询。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **集群的网络插件必须支持 NetworkPolicy**，否则集群里的 Pod 仍然可以绕过 vmauth。
+- 客户端（例如 Grafana、Prometheus 的远程写入）应当访问 vmauth，并使用上面的用户名和密码。
+- 需要从其他命名空间直接访问某个组件时（例如 Prometheus 抓取它的指标、Ingress 控制器转发给它、或者向 vmagent 推送数据），用该组件的 `networkPolicy.ingressNSMatchLabels` 或 `networkPolicy.extraIngress` 放行。设了 `vmauth.enabled=false` 时也是这样。
+- 这个用户可以读写所有租户的数据。需要多个用户或更细的权限时，用 `vmauth.configOverrides.users` 替换默认用户，或者用 `vmauth.existingSecret` 提供完整的 `auth.yml`。
+- 用 `helm template` 的方式部署（例如 Argo CD）时读不到已有的 Secret，每次都会生成新密码，请设置 `vmauth.auth.password` 或 `vmauth.existingSecret`。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -316,7 +324,7 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `vmselect.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                               | `[]`                     |
 | `vmselect.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                          | `[]`                     |
 | `vmselect.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                              | `true`                   |
-| `vmselect.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                       | `true`                   |
+| `vmselect.networkPolicy.allowExternal`           | Accept connections from everywhere, not only from the pods of this release. They do not ask for a password                       | `false`                  |
 | `vmselect.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                                  | `true`                   |
 | `vmselect.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
 | `vmselect.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
@@ -468,7 +476,7 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `vminsert.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                               | `[]`                     |
 | `vminsert.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                          | `[]`                     |
 | `vminsert.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                              | `true`                   |
-| `vminsert.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                       | `true`                   |
+| `vminsert.networkPolicy.allowExternal`           | Accept connections from everywhere, not only from the pods of this release. They do not ask for a password                       | `false`                  |
 | `vminsert.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                                  | `true`                   |
 | `vminsert.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
 | `vminsert.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
@@ -596,27 +604,27 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 
 ### VictoriaMetrics Storage Traffic Exposure Parameters
 
-| Name                                              | Description                                                                                        | Value       |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------- |
-| `vmstorage.service.type`                          | VictoriaMetrics Storage service type                                                               | `ClusterIP` |
-| `vmstorage.service.ports.http`                    | VictoriaMetrics Storage service http port                                                          | `80`        |
-| `vmstorage.service.nodePorts.http`                | Node port for HTTP                                                                                 | `""`        |
-| `vmstorage.service.clusterIP`                     | VictoriaMetrics Storage service Cluster IP                                                         | `""`        |
-| `vmstorage.service.loadBalancerIP`                | VictoriaMetrics Storage service Load Balancer IP                                                   | `""`        |
-| `vmstorage.service.loadBalancerSourceRanges`      | VictoriaMetrics Storage service Load Balancer sources                                              | `[]`        |
-| `vmstorage.service.externalTrafficPolicy`         | VictoriaMetrics Storage service external traffic policy                                            | `Cluster`   |
-| `vmstorage.service.annotations`                   | Additional custom annotations for VictoriaMetrics Storage service                                  | `{}`        |
-| `vmstorage.service.extraPorts`                    | Extra ports to expose in VictoriaMetrics Storage service (normally used with the `sidecars` value) | `[]`        |
-| `vmstorage.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                   | `None`      |
-| `vmstorage.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                        | `{}`        |
-| `vmstorage.service.headless.annotations`          | Annotations for the headless service.                                                              | `{}`        |
-| `vmstorage.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                | `true`      |
-| `vmstorage.networkPolicy.allowExternal`           | Don't require server label for connections                                                         | `true`      |
-| `vmstorage.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                    | `true`      |
-| `vmstorage.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                       | `[]`        |
-| `vmstorage.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                       | `[]`        |
-| `vmstorage.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                             | `{}`        |
-| `vmstorage.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                         | `{}`        |
+| Name                                              | Description                                                                                                | Value       |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------- |
+| `vmstorage.service.type`                          | VictoriaMetrics Storage service type                                                                       | `ClusterIP` |
+| `vmstorage.service.ports.http`                    | VictoriaMetrics Storage service http port                                                                  | `80`        |
+| `vmstorage.service.nodePorts.http`                | Node port for HTTP                                                                                         | `""`        |
+| `vmstorage.service.clusterIP`                     | VictoriaMetrics Storage service Cluster IP                                                                 | `""`        |
+| `vmstorage.service.loadBalancerIP`                | VictoriaMetrics Storage service Load Balancer IP                                                           | `""`        |
+| `vmstorage.service.loadBalancerSourceRanges`      | VictoriaMetrics Storage service Load Balancer sources                                                      | `[]`        |
+| `vmstorage.service.externalTrafficPolicy`         | VictoriaMetrics Storage service external traffic policy                                                    | `Cluster`   |
+| `vmstorage.service.annotations`                   | Additional custom annotations for VictoriaMetrics Storage service                                          | `{}`        |
+| `vmstorage.service.extraPorts`                    | Extra ports to expose in VictoriaMetrics Storage service (normally used with the `sidecars` value)         | `[]`        |
+| `vmstorage.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                           | `None`      |
+| `vmstorage.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                | `{}`        |
+| `vmstorage.service.headless.annotations`          | Annotations for the headless service.                                                                      | `{}`        |
+| `vmstorage.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                        | `true`      |
+| `vmstorage.networkPolicy.allowExternal`           | Accept connections from everywhere, not only from the pods of this release. They do not ask for a password | `false`     |
+| `vmstorage.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                            | `true`      |
+| `vmstorage.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                               | `[]`        |
+| `vmstorage.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                               | `[]`        |
+| `vmstorage.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                     | `{}`        |
+| `vmstorage.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                 | `{}`        |
 
 ### VictoriaMetrics Storage Persistence Parameters
 
@@ -715,6 +723,9 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `vmauth.pdb.create`                                        | Enable/disable a Pod Disruption Budget creation                                                                                                                                                                                 | `true`                                   |
 | `vmauth.pdb.minAvailable`                                  | Minimum number/percentage of pods that should remain scheduled                                                                                                                                                                  | `""`                                     |
 | `vmauth.pdb.maxUnavailable`                                | Maximum number/percentage of pods that may be made unavailable                                                                                                                                                                  | `""`                                     |
+| `vmauth.auth.enabled`                                      | Ask for a user and password. If disabled, everyone who reaches VictoriaMetrics Auth can read and write all metrics                                                                                                              | `true`                                   |
+| `vmauth.auth.username`                                     | Name of the user                                                                                                                                                                                                                | `admin`                                  |
+| `vmauth.auth.password`                                     | Password of the user. Random if not set, and kept on upgrades                                                                                                                                                                   | `""`                                     |
 | `vmauth.configOverrides`                                   | Overwrite or add extra configuration options to the chart default                                                                                                                                                               | `{}`                                     |
 | `vmauth.existingSecret`                                    | The name of an existing Secret with configuration                                                                                                                                                                               | `""`                                     |
 | `vmauth.autoscaling.vpa.enabled`                           | Enable VPA for VictoriaMetrics Auth pods                                                                                                                                                                                        | `false`                                  |
@@ -930,32 +941,32 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 
 ### VictoriaMetrics Agent Traffic Exposure Parameters
 
-| Name                                            | Description                                                                                      | Value       |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------- |
-| `vmagent.service.type`                          | VictoriaMetrics Agent service type                                                               | `ClusterIP` |
-| `vmagent.service.ports.http`                    | VictoriaMetrics Agent service http port                                                          | `8429`      |
-| `vmagent.service.ports.graphite`                | VictoriaMetrics Agent service graphite port                                                      | `2003`      |
-| `vmagent.service.ports.opentsdb`                | VictoriaMetrics Agent service opentsdb port                                                      | `4242`      |
-| `vmagent.service.ports.influxdb`                | VictoriaMetrics Agent service influxdb port                                                      | `8089`      |
-| `vmagent.service.nodePorts.http`                | Node port for HTTP                                                                               | `""`        |
-| `vmagent.service.nodePorts.graphite`            | Node port for graphite                                                                           | `""`        |
-| `vmagent.service.nodePorts.opentsdb`            | Node port for opentsdb                                                                           | `""`        |
-| `vmagent.service.nodePorts.influxdb`            | Node port for influxdb                                                                           | `""`        |
-| `vmagent.service.clusterIP`                     | VictoriaMetrics Agent service Cluster IP                                                         | `""`        |
-| `vmagent.service.loadBalancerIP`                | VictoriaMetrics Agent service Load Balancer IP                                                   | `""`        |
-| `vmagent.service.loadBalancerSourceRanges`      | VictoriaMetrics Agent service Load Balancer sources                                              | `[]`        |
-| `vmagent.service.externalTrafficPolicy`         | VictoriaMetrics Agent service external traffic policy                                            | `Cluster`   |
-| `vmagent.service.annotations`                   | Additional custom annotations for VictoriaMetrics Agent service                                  | `{}`        |
-| `vmagent.service.extraPorts`                    | Extra ports to expose in VictoriaMetrics Agent service (normally used with the `sidecars` value) | `[]`        |
-| `vmagent.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                 | `None`      |
-| `vmagent.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                      | `{}`        |
-| `vmagent.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                              | `true`      |
-| `vmagent.networkPolicy.allowExternal`           | Don't require server label for connections                                                       | `true`      |
-| `vmagent.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                  | `true`      |
-| `vmagent.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                     | `[]`        |
-| `vmagent.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                     | `[]`        |
-| `vmagent.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                           | `{}`        |
-| `vmagent.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                       | `{}`        |
+| Name                                            | Description                                                                                                | Value       |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------- |
+| `vmagent.service.type`                          | VictoriaMetrics Agent service type                                                                         | `ClusterIP` |
+| `vmagent.service.ports.http`                    | VictoriaMetrics Agent service http port                                                                    | `8429`      |
+| `vmagent.service.ports.graphite`                | VictoriaMetrics Agent service graphite port                                                                | `2003`      |
+| `vmagent.service.ports.opentsdb`                | VictoriaMetrics Agent service opentsdb port                                                                | `4242`      |
+| `vmagent.service.ports.influxdb`                | VictoriaMetrics Agent service influxdb port                                                                | `8089`      |
+| `vmagent.service.nodePorts.http`                | Node port for HTTP                                                                                         | `""`        |
+| `vmagent.service.nodePorts.graphite`            | Node port for graphite                                                                                     | `""`        |
+| `vmagent.service.nodePorts.opentsdb`            | Node port for opentsdb                                                                                     | `""`        |
+| `vmagent.service.nodePorts.influxdb`            | Node port for influxdb                                                                                     | `""`        |
+| `vmagent.service.clusterIP`                     | VictoriaMetrics Agent service Cluster IP                                                                   | `""`        |
+| `vmagent.service.loadBalancerIP`                | VictoriaMetrics Agent service Load Balancer IP                                                             | `""`        |
+| `vmagent.service.loadBalancerSourceRanges`      | VictoriaMetrics Agent service Load Balancer sources                                                        | `[]`        |
+| `vmagent.service.externalTrafficPolicy`         | VictoriaMetrics Agent service external traffic policy                                                      | `Cluster`   |
+| `vmagent.service.annotations`                   | Additional custom annotations for VictoriaMetrics Agent service                                            | `{}`        |
+| `vmagent.service.extraPorts`                    | Extra ports to expose in VictoriaMetrics Agent service (normally used with the `sidecars` value)           | `[]`        |
+| `vmagent.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                           | `None`      |
+| `vmagent.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                | `{}`        |
+| `vmagent.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                        | `true`      |
+| `vmagent.networkPolicy.allowExternal`           | Accept connections from everywhere, not only from the pods of this release. They do not ask for a password | `false`     |
+| `vmagent.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                            | `true`      |
+| `vmagent.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                               | `[]`        |
+| `vmagent.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                               | `[]`        |
+| `vmagent.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                     | `{}`        |
+| `vmagent.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                 | `{}`        |
 
 ### VictoriaMetrics Agent Metrics Parameters
 
@@ -1156,6 +1167,15 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/victo
 ## Troubleshooting
 
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
+
+## Upgrading
+
+### To 0.2.0
+
+- **不带密码访问 vmauth 的客户端会收到 401。** 请给它们配置用户名和密码。需要先保持原样的，设 `vmauth.auth.enabled=false`。
+- **直接访问 `vmselect`、`vminsert`、`vmstorage` 或 `vmagent` 的客户端会被 NetworkPolicy 拦下。** 请改为访问 vmauth，或者按上面的说明放行。
+- 在 `vmauth.configOverrides.unauthorized_user` 里只改了部分字段的，要补上完整的 `url_map`，或者设 `vmauth.auth.enabled=false`：默认配置里已经没有 `unauthorized_user`。
+- 使用 `vmauth.existingSecret` 的不受第一条影响。
 
 ## License
 

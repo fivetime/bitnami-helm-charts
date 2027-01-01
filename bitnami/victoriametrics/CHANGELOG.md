@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 (2027-01-01)
+
+* [bitnami/victoriametrics] Ask for a password in vmauth, and accept connections to the other components only from the same release
+
 ## 0.1.31 (2025-08-19)
 
 * [bitnami/victoriametrics] Fix prometheus.io/scrape label ([#36142](https://github.com/bitnami/charts/pull/36142))

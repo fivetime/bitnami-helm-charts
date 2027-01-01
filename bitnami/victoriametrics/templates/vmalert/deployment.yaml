@@ -101,16 +101,14 @@ spec:
             - --loggerFormat={{ .Values.loggerFormat }}
             - --httpListenAddr=:{{ .Values.vmalert.containerPorts.http }}
             - --rule=/config/alert-rules.yaml
-            {{- $remoteWriteHost := ternary (include "victoriametrics.vmauth.fullname" .) (include "victoriametrics.vminsert.fullname" .) .Values.vmauth.enabled }}
-            {{- $remoteWritePort := ternary .Values.vmauth.service.ports.http .Values.vminsert.service.ports.http .Values.vmauth.enabled }}
-            - --remoteWrite.url=http://{{ $remoteWriteHost }}:{{ $remoteWritePort }}/insert/0/prometheus
-            {{- $remoteReadHost := ternary (include "victoriametrics.vmauth.fullname" .) (include "victoriametrics.vmselect.fullname" .) .Values.vmauth.enabled }}
-            {{- $remoteReadPort := ternary .Values.vmauth.service.ports.http .Values.vmselect.service.ports.http .Values.vmauth.enabled }}
-            - --remoteWrite.url=http://{{ $remoteWriteHost }}:{{ $remoteWritePort }}/select/0/prometheus
+            {{- $insertUrl := printf "http://%s:%v/insert/0/prometheus" (include "victoriametrics.vminsert.fullname" .) .Values.vminsert.service.ports.http }}
+            {{- $selectUrl := printf "http://%s:%v/select/0/prometheus" (include "victoriametrics.vmselect.fullname" .) .Values.vmselect.service.ports.http }}
+            - --remoteWrite.url={{ $insertUrl }}
+            - --remoteRead.url={{ $selectUrl }}
             {{- if .Values.vmalert.datasourceUrl }}
             - --datasource.url={{ .Values.vmalert.datasourceUrl }}
             {{- else }}
-            - --datasource.url=http://{{ $remoteWriteHost }}:{{ $remoteWritePort }}/select/0/prometheus
+            - --datasource.url={{ $selectUrl }}
             {{- end }}
             {{- if .Values.vmalert.notifierUrl }}
             - --notifier.url={{ .Values.vmalert.notifierUrl }}

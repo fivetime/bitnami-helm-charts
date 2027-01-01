@@ -593,13 +593,13 @@ vmselect:
     ## @param vmselect.networkPolicy.enabled Specifies whether a NetworkPolicy should be created
     ##
     enabled: true
-    ## @param vmselect.networkPolicy.allowExternal Don't require server label for connections
+    ## @param vmselect.networkPolicy.allowExternal Accept connections from everywhere, not only from the pods of this release. They do not ask for a password
     ## The Policy model to apply. When set to false, only pods with the correct
     ## server label will have network access to the ports server is listening
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param vmselect.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1201,13 +1201,13 @@ vminsert:
     ## @param vminsert.networkPolicy.enabled Specifies whether a NetworkPolicy should be created
     ##
     enabled: true
-    ## @param vminsert.networkPolicy.allowExternal Don't require server label for connections
+    ## @param vminsert.networkPolicy.allowExternal Accept connections from everywhere, not only from the pods of this release. They do not ask for a password
     ## The Policy model to apply. When set to false, only pods with the correct
     ## server label will have network access to the ports server is listening
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param vminsert.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1722,13 +1722,13 @@ vmstorage:
     ## @param vmstorage.networkPolicy.enabled Specifies whether a NetworkPolicy should be created
     ##
     enabled: true
-    ## @param vmstorage.networkPolicy.allowExternal Don't require server label for connections
+    ## @param vmstorage.networkPolicy.allowExternal Accept connections from everywhere, not only from the pods of this release. They do not ask for a password
     ## The Policy model to apply. When set to false, only pods with the correct
     ## server label will have network access to the ports server is listening
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param vmstorage.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -2069,6 +2069,16 @@ vmauth:
     create: true
     minAvailable: ""
     maxUnavailable: ""
+  ## User of VictoriaMetrics Auth. It can read and write all metrics
+  ## @param vmauth.auth.enabled Ask for a user and password. If disabled, everyone who reaches VictoriaMetrics Auth can read and write all metrics
+  ## @param vmauth.auth.username Name of the user
+  ## @param vmauth.auth.password Password of the user. Random if not set, and kept on upgrades
+  ## NOTE: ignored when vmauth.existingSecret is set
+  ##
+  auth:
+    enabled: true
+    username: admin
+    password: ""
   ## @param vmauth.configOverrides Overwrite or add extra configuration options to the chart default
   ## Example:
   ## configOverrides:
@@ -2964,13 +2974,13 @@ vmagent:
     ## @param vmagent.networkPolicy.enabled Specifies whether a NetworkPolicy should be created
     ##
     enabled: true
-    ## @param vmagent.networkPolicy.allowExternal Don't require server label for connections
+    ## @param vmagent.networkPolicy.allowExternal Accept connections from everywhere, not only from the pods of this release. They do not ask for a password
     ## The Policy model to apply. When set to false, only pods with the correct
     ## server label will have network access to the ports server is listening
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param vmagent.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true

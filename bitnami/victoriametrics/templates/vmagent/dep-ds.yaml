@@ -108,9 +108,7 @@ spec:
             - --httpListenAddr=:{{ .Values.vmagent.containerPorts.http }}
             - --promscrape.config=/config/scrape/scrape.yml
             - --remoteWrite.tmpDataPath=/tmpData
-            {{- $remoteHost := ternary (include "victoriametrics.vmauth.fullname" .) (include "victoriametrics.vminsert.fullname" .) .Values.vmauth.enabled }}
-            {{- $remotePort := ternary .Values.vmauth.service.ports.http .Values.vminsert.service.ports.http .Values.vmauth.enabled }}
-            - --remoteWrite.url=http://{{ $remoteHost }}:{{ $remotePort }}/insert/0/prometheus
+            - --remoteWrite.url=http://{{ include "victoriametrics.vminsert.fullname" . }}:{{ .Values.vminsert.service.ports.http }}/insert/0/prometheus
             {{- if .Values.vmagent.enableListeners.influxdb }}
             - --influxListenAddr=:{{ .Values.vmagent.containerPorts.influxdb }}
             {{- end }}

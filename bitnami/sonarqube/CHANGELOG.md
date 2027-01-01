@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.2.0 (2027-01-01)
+
+* [bitnami/sonarqube] Generate a password that SonarQube accepts and keep it on upgrades, and give the first start more time
+
 ## 8.1.17 (2025-08-26)
 
 * [bitnami/sonarqube] :zap: :arrow_up: Update dependency references ([#36191](https://github.com/bitnami/charts/pull/36191))

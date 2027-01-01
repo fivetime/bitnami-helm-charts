@@ -115,8 +115,9 @@ image:
 ## @param sonarqubeUsername SonarQube(TM) username
 ##
 sonarqubeUsername: user
-## @param sonarqubePassword SonarQube(TM) user password. Must be at least 12 characters
-## Defaults to a random 12-character alphanumeric string if not set
+## @param sonarqubePassword SonarQube(TM) user password. Must have at least 12 characters, with upper and lower case letters, digits and special characters
+## If not set, the password of the existing secret is kept, or a random one is generated
+## NOTE: SonarQube(TM) does not accept a weaker password, and the login stays user/admin. It is only used for the first start
 ##
 sonarqubePassword: ""
 ## @param provisioningFolder Directory to use for provisioning content to Sonarqube
@@ -144,7 +145,7 @@ jvmOpts: ""
 jvmCeOpts: ""
 ## @param startTimeout Timeout for the application to start in seconds
 ##
-startTimeout: 300
+startTimeout: 600
 ## @param extraProperties List of extra properties to be set in the sonar.properties file (key=value format)
 ## e.g:
 ## extraProperties:
@@ -298,12 +299,15 @@ readinessProbe:
 ## @param startupProbe.failureThreshold Failure threshold for startupProbe
 ## @param startupProbe.successThreshold Success threshold for startupProbe
 ##
+## NOTE: the first start waits for the database and prepares the data. If the container is killed before
+## that ends, it has to start over. It gets about 10 minutes, see also startTimeout
+##
 startupProbe:
-  enabled: false
+  enabled: true
   initialDelaySeconds: 30
   periodSeconds: 10
   timeoutSeconds: 1
-  failureThreshold: 15
+  failureThreshold: 60
   successThreshold: 1
 ## @param customLivenessProbe Custom livenessProbe that overrides the default one
 ##

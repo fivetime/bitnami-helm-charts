@@ -11,25 +11,27 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/sonarqube
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/sonarqube \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/sonarqube \
+  --set postgresql.image.repository=bitnamilegacy/postgresql \
+  --set sysctl.image.repository=bitnamilegacy/os-shell
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/sonarqube) 8.1.18，改了下面两处，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR"、示例密码和 8.2.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认密码**：SonarQube 要求密码至少 12 位，并且包含大写字母、小写字母、数字和特殊字符。上游生成的随机密码没有特殊字符，SonarQube 不接受，但安装仍显示成功，登录账号一直是 `user` / `admin`。现在生成的密码符合要求，升级时沿用 Secret 里已有的密码，不需要再传 `sonarqubePassword`。
+- **启动时间**：首次启动最多等待约 10 分钟。为此默认打开启动探针，并把 `startTimeout` 从 300 秒改为 600 秒。初始化没完成就被重启要从头再来，较慢的环境可能一直启动不了；还不够时，把 `startTimeout` 和 `startupProbe.failureThreshold` 一起调大。数据库没有就绪时，容器会自己退出并重试，这是正常的。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **自己设置的密码也要符合上面的要求。** 不符合时镜像不会报错，登录账号仍是 `user` / `admin`。安装后请确认 `user` / `admin` 已经不能登录。
+- 密码只在首次启动时使用。之后在 SonarQube 里改密码，Secret 不会跟着变。
+- 用 `helm template` 的方式部署（例如 Argo CD）时读不到已有的 Secret，每次都会生成新密码，请设置 `sonarqubePassword` 或 `existingSecret`。
+- 默认的 `docker.io/bitnami/sonarqube` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy/sonarqube`（不再更新），并设置 `global.security.allowInsecureImages=true`。PostgreSQL 和 os-shell 的镜像也是如此，见 "TL;DR"。
 
 ## Introduction
 
@@ -305,7 +307,7 @@ As an alternative, this chart supports using an initContainer to change the owne
 | Name                          | Description                                                                                                                                                                 | Value                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `sonarqubeUsername`           | SonarQube(TM) username                                                                                                                                                      | `user`                                                   |
-| `sonarqubePassword`           | SonarQube(TM) user password. Must be at least 12 characters                                                                                                                 | `""`                                                     |
+| `sonarqubePassword`           | SonarQube(TM) user password. Must have at least 12 characters, with upper and lower case letters, digits and special characters                                             | `""`                                                     |
 | `provisioningFolder`          | Directory to use for provisioning content to Sonarqube                                                                                                                      | `/bitnami/sonarqube-provisioning`                        |
 | `existingSecret`              | Name of existing secret containing SonarQube(TM) credentials                                                                                                                | `""`                                                     |
 | `sonarqubeEmail`              | SonarQube(TM) user email                                                                                                                                                    | `user@example.com`                                       |
@@ -313,7 +315,7 @@ As an alternative, this chart supports using an initContainer to change the owne
 | `maxHeapSize`                 | Maximum heap size for SonarQube(TM)                                                                                                                                         | `2048m`                                                  |
 | `jvmOpts`                     | Values to add to SONARQUBE_WEB_JAVA_ADD_OPTS                                                                                                                                | `""`                                                     |
 | `jvmCeOpts`                   | Values to add to SONARQUBE_CE_JAVA_ADD_OPTS                                                                                                                                 | `""`                                                     |
-| `startTimeout`                | Timeout for the application to start in seconds                                                                                                                             | `300`                                                    |
+| `startTimeout`                | Timeout for the application to start in seconds                                                                                                                             | `600`                                                    |
 | `extraProperties`             | List of extra properties to be set in the sonar.properties file (key=value format)                                                                                          | `[]`                                                     |
 | `sonarqubeSkipInstall`        | Skip wizard installation                                                                                                                                                    | `false`                                                  |
 | `sonarSecurityRealm`          | Set this to LDAP authenticate first against the external sytem. If the external system is not                                                                               | `""`                                                     |
@@ -364,11 +366,11 @@ As an alternative, this chart supports using an initContainer to change the owne
 | `readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                                                                                | `5`              |
 | `readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                                                                              | `6`              |
 | `readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                                                                              | `1`              |
-| `startupProbe.enabled`                              | Enable startupProbe on SonarQube(TM) containers                                                                                                                                                                   | `false`          |
+| `startupProbe.enabled`                              | Enable startupProbe on SonarQube(TM) containers                                                                                                                                                                   | `true`           |
 | `startupProbe.initialDelaySeconds`                  | Initial delay seconds for startupProbe                                                                                                                                                                            | `30`             |
 | `startupProbe.periodSeconds`                        | Period seconds for startupProbe                                                                                                                                                                                   | `10`             |
 | `startupProbe.timeoutSeconds`                       | Timeout seconds for startupProbe                                                                                                                                                                                  | `1`              |
-| `startupProbe.failureThreshold`                     | Failure threshold for startupProbe                                                                                                                                                                                | `15`             |
+| `startupProbe.failureThreshold`                     | Failure threshold for startupProbe                                                                                                                                                                                | `60`             |
 | `startupProbe.successThreshold`                     | Success threshold for startupProbe                                                                                                                                                                                | `1`              |
 | `customLivenessProbe`                               | Custom livenessProbe that overrides the default one                                                                                                                                                               | `{}`             |
 | `customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                                                                              | `{}`             |
@@ -642,7 +644,7 @@ Specify each parameter using the `--set key=value[,key=value]` argument to `helm
 ```console
 helm install my-release \
   --set sonarqubeUsername=admin \
-  --set sonarqubePassword=password \
+  --set sonarqubePassword='Example_Passw0rd' \
   --set postgresql.auth.password=secretpassword \
     oci://REGISTRY_NAME/REPOSITORY_NAME/sonarqube
 ```
@@ -667,6 +669,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/sonar
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 8.2.0
+
+升级会重启 SonarQube。Secret 里的密码保持不变。
+
+**从旧版本升级时，请先检查 `user` / `admin` 能不能登录。** 如果能，说明当初的随机密码没有生效：登录后马上改成符合要求的密码，并在升级时用 `sonarqubePassword` 传入同一个密码，让 Secret 与实际一致。升级本身不会修改 SonarQube 里的密码。
 
 ### To 6.1.0
 

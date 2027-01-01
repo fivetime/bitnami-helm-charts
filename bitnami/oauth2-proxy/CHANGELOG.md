@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.0.0 (2027-01-01)
+
+* [bitnami/oauth2-proxy] Generate the cookie secret instead of using a public default, and require the client credentials
+
 ## 8.0.2 (2025-08-19)
 
 * [bitnami/oauth2-proxy] :zap: :arrow_up: Update dependency references ([#36132](https://github.com/bitnami/charts/pull/36132))

@@ -11,25 +11,27 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/oauth2-proxy
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/oauth2-proxy \
+  --set configuration.clientID=CLIENT_ID \
+  --set configuration.clientSecret=CLIENT_SECRET \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/oauth2-proxy \
+  --set redis.image.repository=bitnamilegacy/redis
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/oauth2-proxy) 8.0.3，改了下面两处，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 9.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **会话密钥**：上游的默认值是公开的固定值（16 个 `X`），不改也能正常启动，知道它的人可以伪造登录会话。现在不设置就随机生成，升级时沿用；如果旧版本留下的是这个公开的值，升级时会自动换掉。
+- **客户端凭据**：`configuration.clientID` 和 `configuration.clientSecret` 不再有占位值。没有设置、也没有用 `configuration.existingSecret` 时，拒绝安装。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- 用 `helm template` 的方式部署（例如 Argo CD）时读不到已有的 Secret，每次都会生成新的会话密钥，所有用户要重新登录。请设置 `configuration.cookieSecret` 或 `configuration.existingSecret`。
+- 用 `configuration.existingSecret` 时，chart 不检查其中的值，请确认 `cookie-secret` 不是 `XXXXXXXXXXXXXXXX`。
+- 默认的 `docker.io/bitnami/oauth2-proxy` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy/oauth2-proxy`（不再更新），并设置 `global.security.allowInsecureImages=true`。Redis 的镜像也是如此，见 "TL;DR"。
 
 ## Introduction
 
@@ -226,29 +228,29 @@ The [Bitnami OAuth2 Proxy](https://github.com/bitnami/containers/tree/main/bitna
 
 ### OAuth2 Proxy configuration parameters
 
-| Name                                                    | Description                                                                                                         | Value              |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `configuration.clientID`                                | OAuth client ID                                                                                                     | `XXXXXXX`          |
-| `configuration.clientSecret`                            | OAuth client secret                                                                                                 | `XXXXXXXX`         |
-| `configuration.cookieSecret`                            | OAuth cookie secret                                                                                                 | `XXXXXXXXXXXXXXXX` |
-| `configuration.existingSecret`                          | Secret with the client ID, secret and cookie secret                                                                 | `""`               |
-| `configuration.google.enabled`                          | Enable Google service account                                                                                       | `false`            |
-| `configuration.google.useApplicationDefaultCredentials` | Use the application-default credentials (i.e. Workload Identity on GKE) instead of providing a service account JSON | `false`            |
-| `configuration.google.adminEmail`                       | Google admin email                                                                                                  | `""`               |
-| `configuration.google.groups`                           | Restrict logins to members of these google groups                                                                   | `[]`               |
-| `configuration.google.serviceAccountJson`               | Google Service account JSON                                                                                         | `""`               |
-| `configuration.google.existingSecret`                   | Existing secret containing Google Service Account                                                                   | `""`               |
-| `configuration.content`                                 | Default configuration                                                                                               | `""`               |
-| `configuration.existingConfigmap`                       | Configmap with the OAuth2 Proxy configuration                                                                       | `""`               |
-| `configuration.authenticatedEmailsFile.enabled`         | Enable authenticated emails file                                                                                    | `false`            |
-| `configuration.authenticatedEmailsFile.content`         | Restricted access list (one email per line)                                                                         | `""`               |
-| `configuration.authenticatedEmailsFile.existingSecret`  | Secret with the authenticated emails file                                                                           | `""`               |
-| `configuration.htpasswdFile.enabled`                    | Enable htpasswd file                                                                                                | `false`            |
-| `configuration.htpasswdFile.existingSecret`             | Existing secret for htpasswd file                                                                                   | `""`               |
-| `configuration.htpasswdFile.content`                    | htpasswd file entries (one row per user)                                                                            | `""`               |
-| `configuration.oidcIssuerUrl`                           | OpenID Connect issuer URL                                                                                           | `""`               |
-| `configuration.redirectUrl`                             | OAuth Redirect URL                                                                                                  | `""`               |
-| `configuration.whiteList`                               | Allowed domains for redirection after authentication. Prefix domain with a . or a *. to allow subdomains            | `""`               |
+| Name                                                    | Description                                                                                                         | Value   |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------- |
+| `configuration.clientID`                                | OAuth client ID. Required unless configuration.existingSecret is set                                                | `""`    |
+| `configuration.clientSecret`                            | OAuth client secret. Required unless configuration.existingSecret is set                                            | `""`    |
+| `configuration.cookieSecret`                            | OAuth cookie secret, with 16, 24 or 32 bytes. Random if not set, and kept on upgrades                               | `""`    |
+| `configuration.existingSecret`                          | Secret with the client ID, secret and cookie secret                                                                 | `""`    |
+| `configuration.google.enabled`                          | Enable Google service account                                                                                       | `false` |
+| `configuration.google.useApplicationDefaultCredentials` | Use the application-default credentials (i.e. Workload Identity on GKE) instead of providing a service account JSON | `false` |
+| `configuration.google.adminEmail`                       | Google admin email                                                                                                  | `""`    |
+| `configuration.google.groups`                           | Restrict logins to members of these google groups                                                                   | `[]`    |
+| `configuration.google.serviceAccountJson`               | Google Service account JSON                                                                                         | `""`    |
+| `configuration.google.existingSecret`                   | Existing secret containing Google Service Account                                                                   | `""`    |
+| `configuration.content`                                 | Default configuration                                                                                               | `""`    |
+| `configuration.existingConfigmap`                       | Configmap with the OAuth2 Proxy configuration                                                                       | `""`    |
+| `configuration.authenticatedEmailsFile.enabled`         | Enable authenticated emails file                                                                                    | `false` |
+| `configuration.authenticatedEmailsFile.content`         | Restricted access list (one email per line)                                                                         | `""`    |
+| `configuration.authenticatedEmailsFile.existingSecret`  | Secret with the authenticated emails file                                                                           | `""`    |
+| `configuration.htpasswdFile.enabled`                    | Enable htpasswd file                                                                                                | `false` |
+| `configuration.htpasswdFile.existingSecret`             | Existing secret for htpasswd file                                                                                   | `""`    |
+| `configuration.htpasswdFile.content`                    | htpasswd file entries (one row per user)                                                                            | `""`    |
+| `configuration.oidcIssuerUrl`                           | OpenID Connect issuer URL                                                                                           | `""`    |
+| `configuration.redirectUrl`                             | OAuth Redirect URL                                                                                                  | `""`    |
+| `configuration.whiteList`                               | Allowed domains for redirection after authentication. Prefix domain with a . or a *. to allow subdomains            | `""`    |
 
 ### OAuth2 Proxy deployment parameters
 
@@ -392,6 +394,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/oauth
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 9.0.0
+
+- 必须设置 `configuration.clientID` 和 `configuration.clientSecret`，或者 `configuration.existingSecret`，否则升级会被拒绝。
+- 以前没有设置 `configuration.cookieSecret` 的，升级时会换成随机值，**所有用户需要重新登录一次**。自己设置过的保持不变。
+- 在 values 里明确写了 `XXXXXXXXXXXXXXXX` 的，每次升级都会换成新的随机值，请删掉这一行。
 
 ### To 8.0.0
 

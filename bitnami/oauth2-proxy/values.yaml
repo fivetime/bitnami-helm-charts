@@ -328,18 +328,18 @@ image:
 ## Configuration section
 ##
 configuration:
-  ## @param configuration.clientID OAuth client ID
+  ## @param configuration.clientID OAuth client ID. Required unless configuration.existingSecret is set
   ##
-  clientID: "XXXXXXX"
-  ## @param configuration.clientSecret OAuth client secret
+  clientID: ""
+  ## @param configuration.clientSecret OAuth client secret. Required unless configuration.existingSecret is set
   ##
-  clientSecret: "XXXXXXXX"
-  ## Create a new secret with the following command openssl rand -base64 32 | head -c 32 | base64
+  clientSecret: ""
   ## Use an existing secret for OAuth2 credentials (see secret.yaml for required fields)
   ##
-  ## @param configuration.cookieSecret OAuth cookie secret
+  ## @param configuration.cookieSecret OAuth cookie secret, with 16, 24 or 32 bytes. Random if not set, and kept on upgrades
+  ## NOTE: whoever knows it can forge sessions. Create one with: openssl rand -base64 32 | tr -- '+/' '-_'
   ##
-  cookieSecret: "XXXXXXXXXXXXXXXX"
+  cookieSecret: ""
   ## @param configuration.existingSecret Secret with the client ID, secret and cookie secret
   ##
   existingSecret: ""

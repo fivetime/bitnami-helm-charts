@@ -137,6 +137,17 @@ Compile all warnings into a single message.
 {{- end -}}
 {{- end -}}
 
+{{/* Validate values of OAuth2 Proxy - client credentials */}}
+{{- define "oauth2-proxy.validateValues.credentials" -}}
+{{- if and (not .Values.configuration.existingSecret) (or (not .Values.configuration.clientID) (not .Values.configuration.clientSecret)) -}}
+oauth2-proxy: MissingCredentials
+    Your OAuth provider gives you a client ID and a client secret. Please set one of the following:
+
+        a) configuration.clientID and configuration.clientSecret
+        b) configuration.existingSecret, a secret with the keys client-id, client-secret and cookie-secret
+{{- end -}}
+{{- end -}}
+
 {{/* Validate values of Redis - clusterName */}}
 {{- define "oauth2-proxy.validateValues.redis" -}}
 {{- if and .Values.redis.enabled .Values.externalRedis.host -}}

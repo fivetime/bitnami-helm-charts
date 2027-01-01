@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0 (2027-01-01)
+
+* [bitnami/vault] Fix the metrics: enable the Prometheus telemetry of Vault, use an existing port and the right path in the ServiceMonitor, scrape every pod once, and render the scrape annotations. Add `server.metrics.serviceMonitor.tlsConfig`
+
 ## 2.0.0 (2026-12-31)
 
 * [bitnami/vault] Use the official HashiCorp images, add TLS for the server and scheduled backups to S3, remove the automatic restore, fix the CSI provider and align the chart with the Bitnami conventions

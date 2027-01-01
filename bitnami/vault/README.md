@@ -17,12 +17,13 @@ helm install my-release fivetime/vault
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/vault)，除本节、"TL;DR" 和 2.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/vault)，除本节、"TL;DR" 和 2.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **镜像**：Server、CSI Provider 和 Injector 改用 HashiCorp 官方镜像，不需要设置 `global.security.allowInsecureImages`。容器内的目录是 `/vault`，不是上游的 `/bitnami/vault`。
 - **多副本**：`server.replicaCount` 大于 1 时，各副本自动加入同一个 Raft 集群。
 - **TLS**：`server.tls.enabled=true` 让 8200 端口使用 HTTPS，Injector、CSI Provider 和备份任务会一起切换。
 - **备份**：`backup.enabled=true` 定时创建 Raft 快照并上传到 S3。
+- **监控**：修复上游抓不到指标的问题，见[监控](#监控)。
 - **CSI Provider**：上游的写法无法使用，这里修复了 agent 的镜像、配置和探针，并补上 provider 缺少的权限。它的两个容器需要以 root 运行（没有任何额外权限），才能在宿主机目录里创建套接字。
 - **安装地址**：下文命令里的 `my-repo/vault` 请换成 `fivetime/vault`。
 
@@ -123,6 +124,28 @@ backup:
 kubectl create job -n vault --from=cronjob/vault-backup vault-backup-manual
 kubectl logs -n vault job/vault-backup-manual --all-containers --follow
 ```
+
+### 监控
+
+`server.metrics.enabled=true` 打开 Vault 的 Prometheus 指标，路径是 `/v1/sys/metrics?format=prometheus`。**打开后，能访问 8200 端口的人不需要 token 就能读到指标**，可以用 `server.networkPolicy` 限制来源。
+
+- **Prometheus Operator**：再设置 `server.metrics.serviceMonitor.enabled=true`。每个 Pod 各抓取一次，包括还没有解封的 Pod，所以可以用 `max by (namespace, pod) (vault_core_unsealed) == 0` 告警。不要省略 `max`：新集群解封后，解封前的旧指标（值为 0，没有集群名）还会保留最多 24 小时，直接比较会误报。
+- **普通 Prometheus**：`<release>-server-active` Service 带有 `prometheus.io/*` 注解，只抓取主节点。抓取规则要支持 `prometheus.io/param_format` 注解，Prometheus 社区的 chart 默认支持。
+- **启用 TLS 时**：ServiceMonitor 用 `server.tls.existingSecret` 里的 CA 校验证书。用 `server.metrics.serviceMonitor.namespace` 把它放到其他命名空间时，那个命名空间里也要有这个 Secret，或者用 `server.metrics.serviceMonitor.tlsConfig` 另外指定。
+- **使用自己的 `server.config` 或 `server.existingConfigMap` 时**：需要自行加入以下两段，否则接口返回 `prometheus is not enabled` 或要求 token：
+
+  ```hcl
+  listener "tcp" {
+    # ...
+    telemetry {
+      unauthenticated_metrics_access = "true"
+    }
+  }
+  telemetry {
+    prometheus_retention_time = "24h"
+    disable_hostname = true
+  }
+  ```
 
 ### 从快照恢复
 
@@ -520,21 +543,22 @@ The [HashiCorp Vault](https://hub.docker.com/r/hashicorp/vault) image stores the
 
 ### Vault Server Metrics Parameters
 
-| Name                                              | Description                                                                                            | Value   |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------- |
-| `server.metrics.enabled`                          | Enable the export of Prometheus metrics                                                                | `false` |
-| `server.metrics.annotations`                      | Annotations for the server service in order to scrape metrics                                          | `{}`    |
-| `server.metrics.serviceMonitor.enabled`           | if `true`, creates a Prometheus Operator ServiceMonitor (also requires `metrics.enabled` to be `true`) | `false` |
-| `server.metrics.serviceMonitor.namespace`         | Namespace in which Prometheus is running                                                               | `""`    |
-| `server.metrics.serviceMonitor.annotations`       | Additional custom annotations for the ServiceMonitor                                                   | `{}`    |
-| `server.metrics.serviceMonitor.labels`            | Extra labels for the ServiceMonitor                                                                    | `{}`    |
-| `server.metrics.serviceMonitor.jobLabel`          | The name of the label on the target service to use as the job name in Prometheus                       | `""`    |
-| `server.metrics.serviceMonitor.honorLabels`       | honorLabels chooses the metric's labels on collisions with target labels                               | `false` |
-| `server.metrics.serviceMonitor.interval`          | Interval at which metrics should be scraped.                                                           | `""`    |
-| `server.metrics.serviceMonitor.scrapeTimeout`     | Timeout after which the scrape is ended                                                                | `""`    |
-| `server.metrics.serviceMonitor.metricRelabelings` | Specify additional relabeling of metrics                                                               | `[]`    |
-| `server.metrics.serviceMonitor.relabelings`       | Specify general relabeling                                                                             | `[]`    |
-| `server.metrics.serviceMonitor.selector`          | Prometheus instance selector labels                                                                    | `{}`    |
+| Name                                              | Description                                                                                                                                                  | Value   |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `server.metrics.enabled`                          | Enable the export of Prometheus metrics                                                                                                                      | `false` |
+| `server.metrics.annotations`                      | Annotations for the server service in order to scrape metrics                                                                                                | `{}`    |
+| `server.metrics.serviceMonitor.enabled`           | if `true`, creates a Prometheus Operator ServiceMonitor (also requires `metrics.enabled` to be `true`)                                                       | `false` |
+| `server.metrics.serviceMonitor.namespace`         | Namespace in which Prometheus is running                                                                                                                     | `""`    |
+| `server.metrics.serviceMonitor.annotations`       | Additional custom annotations for the ServiceMonitor                                                                                                         | `{}`    |
+| `server.metrics.serviceMonitor.labels`            | Extra labels for the ServiceMonitor                                                                                                                          | `{}`    |
+| `server.metrics.serviceMonitor.jobLabel`          | The name of the label on the target service to use as the job name in Prometheus                                                                             | `""`    |
+| `server.metrics.serviceMonitor.honorLabels`       | honorLabels chooses the metric's labels on collisions with target labels                                                                                     | `false` |
+| `server.metrics.serviceMonitor.interval`          | Interval at which metrics should be scraped.                                                                                                                 | `""`    |
+| `server.metrics.serviceMonitor.scrapeTimeout`     | Timeout after which the scrape is ended                                                                                                                      | `""`    |
+| `server.metrics.serviceMonitor.tlsConfig`         | TLS configuration of the scrape. By default it uses the CA of `server.tls.existingSecret`, which must then also exist in the namespace of the ServiceMonitor | `{}`    |
+| `server.metrics.serviceMonitor.metricRelabelings` | Specify additional relabeling of metrics                                                                                                                     | `[]`    |
+| `server.metrics.serviceMonitor.relabelings`       | Specify general relabeling                                                                                                                                   | `[]`    |
+| `server.metrics.serviceMonitor.selector`          | Prometheus instance selector labels                                                                                                                          | `{}`    |
 
 ### Vault CSI Provider Parameters
 
@@ -898,6 +922,12 @@ helm install my-release -f values.yaml my-repo/vault
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 2.1.0
+
+修复监控，其他功能没有变化。**升级会逐个重启 Vault 的 Pod**，没有配置自动解封时，每个 Pod 重启后都要手动解封。
+
+已经设置了 `server.metrics.enabled=true` 的，升级后才会真正输出指标。自己写了 `server.config` 的，请按[监控](#监控)补上 `telemetry`。
 
 ### To 2.0.0
 

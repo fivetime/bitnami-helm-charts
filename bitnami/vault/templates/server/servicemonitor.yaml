@@ -23,14 +23,23 @@ spec:
     matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 6 }}
       app.kubernetes.io/part-of: vault
       app.kubernetes.io/component: server
+      {{- /* Only the headless service: the other ones have the same pods, and it includes the sealed pods */}}
+      vault-internal: "true"
       {{- if .Values.server.metrics.serviceMonitor.selector }}
       {{- include "common.tplvalues.render" (dict "value" .Values.server.metrics.serviceMonitor.selector "context" $) | nindent 6 }}
       {{- end }}
   endpoints:
-    - port: http-metrics
-      path: "/metrics"
+    - port: http
+      path: "/v1/sys/metrics"
+      params:
+        format:
+          - prometheus
       {{- if .Values.server.tls.enabled }}
       scheme: https
+      {{- end }}
+      {{- if .Values.server.metrics.serviceMonitor.tlsConfig }}
+      tlsConfig: {{- include "common.tplvalues.render" ( dict "value" .Values.server.metrics.serviceMonitor.tlsConfig "context" $) | nindent 8 }}
+      {{- else if .Values.server.tls.enabled }}
       tlsConfig:
         ca:
           secret:

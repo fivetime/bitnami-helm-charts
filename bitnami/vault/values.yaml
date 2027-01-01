@@ -283,6 +283,12 @@ server:
       }
       {{- end }}
     }
+    {{- if .Values.server.metrics.enabled }}
+    telemetry {
+      prometheus_retention_time = "24h"
+      disable_hostname = true
+    }
+    {{- end }}
     storage "raft" {
       path = "{{ .Values.server.persistence.mountPath }}"
       {{- if gt (int .Values.server.replicaCount) 1 }}
@@ -871,7 +877,10 @@ server:
     ## @param server.metrics.annotations [object] Annotations for the server service in order to scrape metrics
     annotations:
       prometheus.io/scrape: "true"
-      prometheus.io/port: "{{ .Values.server.service.general.ports.http }}"
+      prometheus.io/scheme: '{{ include "vault.server.protocol" . }}'
+      prometheus.io/port: "{{ .Values.server.containerPorts.http }}"
+      prometheus.io/path: "/v1/sys/metrics"
+      prometheus.io/param_format: "prometheus"
     ## Prometheus Operator ServiceMonitor configuration
     ##
     serviceMonitor:
@@ -905,6 +914,12 @@ server:
       ## scrapeTimeout: 10s
       ##
       scrapeTimeout: ""
+      ## @param server.metrics.serviceMonitor.tlsConfig [object] TLS configuration of the scrape. By default it uses the CA of `server.tls.existingSecret`, which must then also exist in the namespace of the ServiceMonitor
+      ## e.g:
+      ## tlsConfig:
+      ##   insecureSkipVerify: true
+      ##
+      tlsConfig: {}
       ## @param server.metrics.serviceMonitor.metricRelabelings Specify additional relabeling of metrics
       ##
       metricRelabelings: []

@@ -71,7 +71,7 @@ helm repo update
 | [multus-cni](bitnami/multus-cni) | 改用官方镜像，增加 thick 模式、监控指标和相关 CRD，支持自定义 CNI 目录 |
 | [rabbitmq-cluster-operator](bitnami/rabbitmq-cluster-operator) | 改用 RabbitMQ 官方镜像，CRD 与官方版本一致（以前以 `rabbitmq-operator` 的名字发布） |
 | [redis](bitnami/redis) | 默认使用官方 Redis 镜像和 redis_exporter，启动脚本不依赖 Bitnami 镜像里的脚本和 `openssl` |
-| [vault](bitnami/vault) | 改用 HashiCorp 官方镜像，增加 TLS、Raft 集群自动加入和 S3 备份 |
+| [vault](bitnami/vault) | 改用 HashiCorp 官方镜像，增加 TLS、Raft 集群自动加入和 S3 备份，修复 Prometheus 监控 |
 | [whereabouts](bitnami/whereabouts) | 改用官方镜像，增加定时回收地址的 Deployment、token 监视进程和 Fast IPAM 的 CRD |
 
 ## 重新核对清单

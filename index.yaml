@@ -5024,6 +5024,45 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 2.9.0
+    created: "2027-01-02T07:53:48.697602084Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    - condition: cassandra.enabled
+      name: cassandra
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    description: Jaeger is a distributed tracing system. It is used for monitoring
+      and troubleshooting microservices-based distributed systems.
+    digest: c3488ab4d0824c1416c174a28e950ba2539c32fc6e8f9a4cd876e0fd9ab9d1f6
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/jaeger/img/jaeger-stack-220x234.png
+    keywords:
+    - jaeger
+    - tracing
+    - monitoring
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: jaeger
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/jaeger
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/jaeger-8.0.0/jaeger-8.0.0.tgz
+    version: 8.0.0
+  - annotations:
+      images: |
+        - name: cassandra
+          image: docker.io/bitnami/cassandra:5.0.5-debian-12-r7
+        - name: jaeger
+          image: docker.io/bitnami/jaeger:2.9.0-debian-12-r1
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 2.9.0
     created: "2027-01-02T03:43:05.136056785Z"
     dependencies:
     - name: common
@@ -5132,6 +5171,50 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/jaeger-6.0.6/jaeger-6.0.6.tgz
     version: 6.0.6
   janusgraph:
+  - annotations:
+      images: |
+        - name: janusgraph
+          image: docker.io/bitnami/janusgraph:1.1.0-debian-12-r21
+        - name: jmx-exporter
+          image: docker.io/bitnami/jmx-exporter:1.4.0-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 1.1.0
+    created: "2027-01-02T07:53:48.932578515Z"
+    dependencies:
+    - condition: storageBackend.cassandra.enabled
+      name: cassandra
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: JanusGraph is a scalable graph database optimized for storing and
+      querying graphs containing hundreds of billions of vertices and edges distributed
+      across a multi-machine cluster.
+    digest: 8efa4c09af806795c1da1b4ed538bf8435dcf0b8e3ddb355fecfb30a219b8777
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/janusgraph/img/janusgraph-stack-220x234.png
+    keywords:
+    - janusgraph
+    - graph
+    - database
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: janusgraph
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/janusgraph
+    - https://github.com/bitnami/containers/tree/main/bitnami/janusgraph
+    - https://github.com/janusgraph/janusgraph
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/janusgraph-4.0.0/janusgraph-4.0.0.tgz
+    version: 4.0.0
   - annotations:
       images: |
         - name: janusgraph
@@ -6123,6 +6206,55 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 3.9.1
+    created: "2027-01-02T07:53:49.191780459Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    - condition: cassandra.enabled
+      name: cassandra
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    description: Kong is an open source Microservice API gateway and platform designed
+      for managing microservices requests of high-availability, fault-tolerance, and
+      distributed systems.
+    digest: 505d4cc4d33b114114f1b96618813d6baed7005d48733e9a97f8e212e64da823
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/kong/img/kong-stack-220x234.png
+    keywords:
+    - kong
+    - ingress
+    - openresty
+    - controller
+    - http
+    - web
+    - www
+    - reverse proxy
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: kong
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/kong
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/kong-16.1.0/kong-16.1.0.tgz
+    version: 16.1.0
+  - annotations:
+      images: |
+        - name: kong
+          image: docker.io/bitnami/kong:3.9.1-debian-12-r10
+        - name: kong-ingress-controller
+          image: docker.io/bitnami/kong-ingress-controller:3.5.1-debian-12-r3
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 3.9.1
     created: "2027-01-02T01:27:16.712880842Z"
     dependencies:
     - condition: postgresql.enabled
@@ -7103,6 +7235,60 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/metrics-server-7.4.13/metrics-server-7.4.13.tgz
     version: 7.4.13
   milvus:
+  - annotations:
+      images: |
+        - name: attu
+          image: docker.io/bitnami/attu:2.5.12-debian-12-r0
+        - name: milvus
+          image: docker.io/bitnami/milvus:2.6.0-debian-12-r1
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+        - name: pymilvus
+          image: docker.io/bitnami/pymilvus:2.6.0-debian-12-r5
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 2.6.0
+    created: "2027-01-02T07:53:49.44569238Z"
+    dependencies:
+    - condition: etcd.enabled
+      name: etcd
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    - condition: kafka.enabled
+      name: kafka
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 32.x.x
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 17.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Milvus is a cloud-native, open-source vector database solution for
+      AI applications and similarity search. Features high scalability, hibrid search
+      and unified lambda structure.
+    digest: 9b840fc7c22878fccc8d34d430a322db58fc47155d7ee5d25f46f94262c1c39e
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/milvus/img/milvus-stack-220x234.png
+    keywords:
+    - milvus
+    - ai
+    - database
+    - infrastructure
+    - attu
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: milvus
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/milvus
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/milvus-18.0.2/milvus-18.0.2.tgz
+    version: 18.0.2
   - annotations:
       images: |
         - name: attu
@@ -13056,6 +13242,47 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 3.5.1
+    created: "2027-01-02T07:53:49.656838773Z"
+    dependencies:
+    - condition: cassandra.enabled
+      name: cassandra
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Zipkin is a distributed tracing system that helps collect and analyze
+      timing data to troubleshoot latency issues in service architectures, providing
+      visibility into service call performance.
+    digest: c5742d997c637c1146f6483aa3ec9ef0949ee196cdbad7445ef9c7a7033155af
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/zipkin/img/zipkin-stack-220x234.png
+    keywords:
+    - zipkin
+    - tracing
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: zipkin
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/zipkin
+    - https://github.com/bitnami/containers/tree/main/bitnami/zipkin
+    - https://github.com/openzipkin/zipkin
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/zipkin-2.0.0/zipkin-2.0.0.tgz
+    version: 2.0.0
+  - annotations:
+      images: |
+        - name: cassandra
+          image: docker.io/bitnami/cassandra:5.0.5-debian-12-r7
+        - name: zipkin
+          image: docker.io/bitnami/zipkin:3.5.1-debian-12-r5
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 3.5.1
     created: "2026-02-05T02:55:25.653237792Z"
     dependencies:
     - condition: cassandra.enabled
@@ -13154,4 +13381,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T07:28:52.801031313Z"
+generated: "2027-01-02T07:53:49.657408603Z"

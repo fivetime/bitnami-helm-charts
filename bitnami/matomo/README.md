@@ -11,25 +11,28 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/matomo
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/matomo \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/matomo \
+  --set mariadb.image.repository=bitnamilegacy/mariadb \
+  --set volumePermissions.image.repository=bitnamilegacy/os-shell \
+  --set metrics.image.repository=bitnamilegacy/apache-exporter \
+  --set certificates.image.repository=bitnamilegacy/os-shell
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/matomo) 11.0.1，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 11.1.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **定时任务与 Matomo 排在同一节点**：两个 CronJob 和 Matomo 使用同一个卷，默认是 `ReadWriteOnce`，只能挂在一个节点上。上游没有限制任务排到哪里，在多节点集群上任务会一直挂不上卷。现在默认要求与 Matomo 同一节点。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- `persistence.accessModes` 包含 `ReadWriteMany`，或者任务使用单独的卷时，不加这个限制。
+- 自己设置了 `cronjobs.*.affinity` 时以它为准，chart 不再添加。
+- 用 `persistence.existingClaim` 时，要给两个任务的 `persistence.existingClaim` 也填上同一个名字；如果那个卷支持多节点读写，请把 `persistence.accessModes` 设为 `[ReadWriteMany]`。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -519,6 +522,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/matom
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 11.1.0
+
+定时任务默认只在 Matomo 所在的节点上运行。Matomo 没有运行时，任务会等待。不需要改动任何参数。
 
 ### To 11.0.0
 

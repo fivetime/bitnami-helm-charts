@@ -975,6 +975,7 @@ cronjobs:
     ##
     suspend: false
     ## @param cronjobs.taskScheduler.affinity Affinity for CronJob pod assignment
+    ## If not set and the volume of Matomo is not ReadWriteMany, the pods run on the node of Matomo
     ##
     affinity: {}
     ## @param cronjobs.taskScheduler.nodeSelector Node labels for CronJob pod assignment. Evaluated as a template.
@@ -1084,6 +1085,7 @@ cronjobs:
     ##
     suspend: false
     ## @param cronjobs.archive.affinity Affinity for CronJob pod assignment
+    ## If not set and the volume of Matomo is not ReadWriteMany, the pods run on the node of Matomo
     ##
     affinity: {}
     ## @param cronjobs.archive.tolerations Tolerations for CronJob pod assignment

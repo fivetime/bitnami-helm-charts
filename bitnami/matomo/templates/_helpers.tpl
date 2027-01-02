@@ -233,3 +233,20 @@ Use: include "matomo.cronjobs.enabled" (dict "context" $ "cronjob" "archive" )
   {{- end -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+Affinity of a cron job. A ReadWriteOnce volume can be used on one node only, so the pods have to run where Matomo runs
+Use: include "matomo.cronjobs.affinity" (dict "context" $ "cronjob" "archive" )
+*/}}
+{{- define "matomo.cronjobs.affinity" -}}
+{{- $cronjob := get .context.Values.cronjobs .cronjob -}}
+{{- $defaultClaim := printf "%s-matomo" (include "common.names.fullname" .context) -}}
+{{- $claim := default $defaultClaim .context.Values.persistence.existingClaim -}}
+{{- $cronjobClaim := default $defaultClaim $cronjob.persistence.existingClaim -}}
+{{- if $cronjob.affinity -}}
+{{- include "common.tplvalues.render" (dict "value" $cronjob.affinity "context" .context) -}}
+{{- else if and .context.Values.persistence.enabled $cronjob.persistence.enabled (eq $claim $cronjobClaim) (not (has "ReadWriteMany" .context.Values.persistence.accessModes)) -}}
+{{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .context.Values.podLabels .context.Values.commonLabels) "context" .context) -}}
+podAffinity: {{- include "common.affinities.pods.hard" (dict "component" "matomo" "customLabels" $podLabels "context" .context) | nindent 2 }}
+{{- end -}}
+{{- end -}}

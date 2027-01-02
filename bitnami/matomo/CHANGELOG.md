@@ -1,5 +1,9 @@
 # Changelog
 
+## 11.1.0 (2027-01-02)
+
+* [bitnami/matomo] Run the cron jobs on the node of Matomo when they share a ReadWriteOnce volume
+
 ## 11.0.0 (2025-08-18)
 
 * [bitnami/matomo] Upgrade to MariaDB 12.0 ([#36116](https://github.com/bitnami/charts/pull/36116))

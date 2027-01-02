@@ -39,8 +39,9 @@ spec:
           automountServiceAccountToken: {{ .Values.cronjobs.archive.automountServiceAccountToken }}
           {{- include "matomo.imagePullSecrets" . | nindent 10 }}
           restartPolicy: OnFailure
-          {{- if .Values.cronjobs.archive.affinity }}
-          affinity: {{- include "common.tplvalues.render" (dict "value" .Values.cronjobs.archive.affinity "context" $) | nindent 12 }}
+          {{- $affinity := include "matomo.cronjobs.affinity" (dict "context" $ "cronjob" "archive") }}
+          {{- if $affinity }}
+          affinity: {{- $affinity | nindent 12 }}
           {{- end }}
           {{- if .Values.cronjobs.archive.nodeSelector }}
           nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.cronjobs.archive.nodeSelector "context" $) | nindent 12 }}
@@ -233,8 +234,9 @@ spec:
           {{- end }}
           automountServiceAccountToken: {{ .Values.cronjobs.taskScheduler.automountServiceAccountToken }}
           {{- include "matomo.imagePullSecrets" . | nindent 10 }}
-          {{- if .Values.cronjobs.taskScheduler.affinity }}
-          affinity: {{- include "common.tplvalues.render" (dict "value" .Values.cronjobs.taskScheduler.affinity "context" $) | nindent 12 }}
+          {{- $affinity := include "matomo.cronjobs.affinity" (dict "context" $ "cronjob" "taskScheduler") }}
+          {{- if $affinity }}
+          affinity: {{- $affinity | nindent 12 }}
           {{- end }}
           {{- if .Values.cronjobs.taskScheduler.nodeSelector }}
           nodeSelector: {{- include "common.tplvalues.render" (dict "value" .Values.cronjobs.taskScheduler.nodeSelector "context" $) | nindent 12 }}

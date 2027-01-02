@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.1.0 (2027-01-02)
+
+* [bitnami/pytorch] Do not import PyTorch in the liveness and readiness probes
+
 ## 4.3.31 (2025-08-18)
 
 * [bitnami/pytorch] :zap: :arrow_up: Update dependency references ([#36125](https://github.com/bitnami/charts/pull/36125))

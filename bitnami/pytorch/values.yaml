@@ -151,11 +151,13 @@ readinessProbe:
 ## @param startupProbe.failureThreshold Failure threshold for startupProbe
 ## @param startupProbe.successThreshold Success threshold for startupProbe
 ##
+## NOTE: this probe imports PyTorch once, which can take long with few CPUs. The other probes do not import it
+##
 startupProbe:
   enabled: true
   initialDelaySeconds: 5
   periodSeconds: 5
-  timeoutSeconds: 20
+  timeoutSeconds: 120
   successThreshold: 1
   failureThreshold: 5
 ## @param customLivenessProbe Custom livenessProbe that overrides the default one

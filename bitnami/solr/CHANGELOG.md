@@ -1,5 +1,9 @@
 # Changelog
 
+## 12.0.0 (2027-01-02)
+
+* [bitnami/solr] Remove the default users with public passwords and enable the authentication before Solr starts
+
 ## 11.0.0 (2027-01-02)
 
 * [bitnami/solr] Enable the authentication in ZooKeeper by default

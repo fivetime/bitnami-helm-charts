@@ -182,6 +182,79 @@ spec:
               mountPath: /opt/bitnami/solr/secrets
             {{- end }}
         {{- end }}
+        {{- if and .Values.cloudEnabled .Values.auth.enabled (not .Values.diagnosticMode.enabled) }}
+        - name: init-security
+          image: {{ include "solr.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+          {{- if .Values.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
+          command:
+            - /bin/bash
+            - /scripts/init-security.sh
+          env:
+            - name: BITNAMI_DEBUG
+              value: {{ ternary "true" "false" .Values.image.debug | quote }}
+            - name: SOLR_ADMIN_USERNAME
+              value: {{ .Values.auth.adminUsername | quote }}
+            {{- if .Values.usePasswordFiles }}
+            - name: SOLR_ADMIN_PASSWORD_FILE
+              value: {{ printf "/opt/bitnami/solr/secrets/pass/%s" (include "solr.secretPasswordKey" .) }}
+            {{- else }}
+            - name: SOLR_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "solr.secretName" . }}
+                  key: {{ include "solr.secretPasswordKey" . }}
+            {{- end }}
+            - name: SOLR_ZK_HOSTS
+              value: {{ include "solr.zookeeper.hosts" . | quote }}
+            {{- if (include "solr.zookeeper.auth.enabled" .) }}
+            - name: SOLR_ZK_CREDS_AND_ACLS
+              value: {{ include "solr.zookeeper.auth.javaOpts" . | quote }}
+            {{- end }}
+            {{- if .Values.extraEnvVars }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" $) | nindent 12 }}
+            {{- end }}
+          {{- if or .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
+          envFrom:
+            {{- if .Values.extraEnvVarsCM }}
+            - configMapRef:
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsCM "context" $) }}
+            {{- end }}
+            {{- if .Values.extraEnvVarsSecret }}
+            - secretRef:
+                name: {{ include "common.tplvalues.render" (dict "value" .Values.extraEnvVarsSecret "context" $) }}
+            {{- end }}
+          {{- end }}
+          {{- if .Values.resources }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- else if ne .Values.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.resourcesPreset) | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts/init-security.sh
+              subPath: init-security.sh
+            - name: empty-dir
+              mountPath: /tmp
+              subPath: init-security-tmp-dir
+            - name: empty-dir
+              mountPath: /opt/bitnami/solr/logs
+              subPath: app-logs-dir
+            {{- if .Values.usePasswordFiles }}
+            - name: solr-pass-secret
+              mountPath: /opt/bitnami/solr/secrets/pass
+            {{- end }}
+            {{- if (include "solr.zookeeper.auth.enabled" .) }}
+            - name: zookeeper-auth
+              mountPath: /opt/bitnami/solr/zookeeper-auth
+              readOnly: true
+            {{- end }}
+            {{- if .Values.extraVolumeMounts }}
+            {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) | nindent 12 }}
+            {{- end }}
+        {{- end }}
         {{- if .Values.initContainers }}
         {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" $) | nindent 8 }}
         {{- end }}

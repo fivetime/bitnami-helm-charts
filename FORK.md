@@ -92,7 +92,7 @@ helm repo update
 | [redis](bitnami/redis) | 默认使用官方 Redis 镜像和 redis_exporter，启动脚本不依赖 Bitnami 镜像里的脚本和 `openssl` |
 | [redis-cluster](bitnami/redis-cluster) | 集群总线只接受同一个 release 的节点访问 |
 | [seaweedfs](bitnami/seaweedfs) | filer、master、volume 默认只接受同一个 release 和带指定标签的 Pod 访问 |
-| [solr](bitnami/solr) | 自带的 ZooKeeper 默认需要密码，并且只接受同一个 release 的 Solr 访问 |
+| [solr](bitnami/solr) | 去掉 Solr 自带的公开密码账号，启动前就启用登录，自带的 ZooKeeper 默认需要密码并限制访问来源 |
 | [sonarqube](bitnami/sonarqube) | 修复默认密码无效，升级时保留密码，延长首次启动的等待时间 |
 | [spark](bitnami/spark) | 默认只接受同一个 release 和带指定标签的 Pod 访问 |
 | [valkey-cluster](bitnami/valkey-cluster) | 集群总线只接受同一个 release 的节点访问 |

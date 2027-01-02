@@ -23,6 +23,8 @@ helm install my-release fivetime/solr \
 
 本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/solr) 9.6.11，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 10.0.0 以后的升级说明外，其余内容都来自上游。
 
+- **去掉三个密码公开的账号**：集群模式下，Solr 自带的工具会多建 `superadmin`、`index`、`search` 三个账号，密码就是用户名，能连上 Solr 的人都能登录，`superadmin` 还能改账号和配置。现在只建管理员账号，升级时也会删掉仍在使用公开密码的这三个账号。用 `auth.adminUsername` 改过管理员名字的，还会多一个 `admin`，也一样处理。
+- **从一开始就需要登录**：上游在首次安装时先启动 Solr，再启用登录，中间有几十秒谁都能访问。现在先写好登录配置，再启动 Solr。
 - **默认限制 ZooKeeper 的访问来源**：Solr 的登录配置（`/solr/security.json`）就存在自带的 ZooKeeper 里，能连上的人可以改掉它，绕过 Solr 的密码。上游默认接受任何来源，现在只接受同一个 release 的 Solr。
 - **ZooKeeper 默认需要密码**：密码自动生成，保存在 Secret `<release>-zookeeper-solr-auth` 里，Solr 和指标采集会自动使用。上游只打开 `zookeeper.auth.client.enabled` 时，没有密码的客户端仍然能读写数据，所以还通过 `zookeeper.jvmFlags` 让 ZooKeeper 拒绝没有认证的连接。
 
@@ -579,6 +581,13 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/solr
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 12.0.0
+
+**账号 `superadmin`、`index` 和 `search` 仍在使用公开密码（与用户名相同）的，升级时会被删除。** 用它们连接的程序请先改用管理员账号，或者用管理员账号新建账号。已经改过密码的不会删除，管理员和自己新建的账号也不受影响。
+
+- 建议升级后查看账号列表，确认没有不认识的账号：旧版本运行期间，能连上 Solr 的人都可能用 `superadmin` 新建账号。
+- 从 10.0.0 或更早的版本直接升级时，ZooKeeper 的密码会自动生成，不再需要传入 `auth.zookeeper.password`。
 
 ### To 11.0.0
 

@@ -44,6 +44,102 @@ data:
     else
         info "No certificate files provided ... nothing to do ..."
     fi
+  init-security.sh: |-
+    #!/bin/bash
+    # Copyright Broadcom, Inc. All Rights Reserved.
+    # SPDX-License-Identifier: APACHE-2.0
+
+    # Sets up the authentication in ZooKeeper before Solr starts, so that it never accepts anonymous requests
+
+    set -o errexit
+    set -o nounset
+    set -o pipefail
+
+    . /opt/bitnami/scripts/liblog.sh
+    . /opt/bitnami/scripts/libsolr.sh
+    . /opt/bitnami/scripts/solr-env.sh
+
+    node="${SOLR_ZK_CHROOT}/security.json"
+    file=/tmp/security.json
+
+    zk() {
+        "${SOLR_BIN_DIR}/solr" zk "$@" -z "$SOLR_ZK_HOSTS"
+    }
+
+    upload() {
+        zk cp "file:${file}" "zk:${node}"
+    }
+
+    solr_wait_for_zookeeper
+
+    # It fails when it already exists
+    zk mkroot "$SOLR_ZK_CHROOT" || true
+    # An error here must not be taken for a missing file, as the existing users would be lost
+    nodes="$(zk ls "$SOLR_ZK_CHROOT")"
+    if grep -q 'security\.json' <<< "$nodes"; then
+        zk cp "zk:${node}" "file:${file}"
+    else
+        echo '{}' > "$file"
+    fi
+
+    if [[ "$(tr -d '[:space:]' < "$file")" =~ ^(\{\})?$ ]]; then
+        info "Creating the user ${SOLR_ADMIN_USERNAME}"
+        openssl rand 32 > /tmp/salt
+        hash="$({ cat /tmp/salt; printf '%s' "$SOLR_ADMIN_PASSWORD"; } | openssl dgst -sha256 -binary | openssl dgst -sha256 -binary | base64 -w 0)"
+        # The same permissions as the template of Solr, without its users "superadmin", "index" and "search"
+        cat > "$file" <<EOF
+    {
+      "authentication": {
+        "class": "solr.BasicAuthPlugin",
+        "blockUnknown": true,
+        "credentials": {"${SOLR_ADMIN_USERNAME}": "${hash} $(base64 -w 0 /tmp/salt)"}
+      },
+      "authorization": {
+        "class": "solr.RuleBasedAuthorizationPlugin",
+        "permissions": [
+          {"name": "security-edit", "role": "superadmin"},
+          {"name": "security-read", "role": "admin"},
+          {"name": "config-edit", "role": "admin"},
+          {"name": "config-read", "role": "admin"},
+          {"name": "collection-admin-edit", "role": "admin"},
+          {"name": "core-admin-edit", "role": "admin"},
+          {"name": "core-admin-read", "role": "admin"},
+          {"name": "read", "role": "search"},
+          {"name": "collection-admin-read", "role": "search"},
+          {"name": "update", "role": "index"},
+          {"name": "health", "role": null},
+          {"name": "metrics-read", "role": null},
+          {"name": "all", "role": "admin"}
+        ],
+        "user-role": {"${SOLR_ADMIN_USERNAME}": ["superadmin", "admin", "index", "search"]}
+      }
+    }
+    EOF
+        upload
+        exit
+    fi
+
+    # Previous versions of the chart kept the users of the template of Solr, whose password is their name
+    cp "$file" "${file}.old"
+    remove_default_user() {
+        # $1 - user, $2 - hash and salt of the public password
+        local -r entry="\"$1\"[[:space:]]*:[[:space:]]*\"${2//+/[+]}\""
+        if grep -q -z -E "$entry" "$file"; then
+            # Solr only reloads the file without a restart when the version "v" of the section changes
+            sed -i -z -E "s#${entry}##; s#\"\"[[:space:]]*:[[:space:]]*\{[[:space:]]*\"v\"[[:space:]]*:[[:space:]]*[0-9]+[[:space:]]*\}##g" "$file"
+            # Remove the commas that are left over
+            sed -i -z -E 's#,([[:space:]]*,)+#,#g; s#\{[[:space:]]*,#{#g; s#,([[:space:]]*\})#\1#g' "$file"
+        fi
+    }
+    remove_default_user search '9ch2qWOmNSeGpfcgLRXafhm5z3KeRti5qCNLn7SmK1I= aXNjZWd4YW9mMzZ0cjE1Nw=='
+    remove_default_user index 'of9xlSadImtR0MH4obzJvKSZkuE5DIJh5NOui2hWDeA= dTRuYzU4Y3F4N2hxd2sxeA=='
+    remove_default_user superadmin '9wzPajmLBIIi8BmToy8lxveDxfL6Vl/BX/Ss3xrs3XQ= OWZna2hwendocXFnODU5ZQ=='
+    # Only when the administrator has another name
+    remove_default_user admin '6clS8rTEj1x1LP/uRCxOZsLdps7Sovokru09WdJX+7A= NGMyZGFhN2lrNHFsdXZybA=='
+    if ! cmp -s "$file" "${file}.old"; then
+        warn "Removing the default users of Solr that still have a public password"
+        upload
+    fi
   setup.sh: |-
     #!/bin/bash
 

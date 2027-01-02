@@ -11,25 +11,25 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/envoy-gateway
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/envoy-gateway \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/envoy-gateway \
+  --set envoyImage.repository=bitnamilegacy/envoy \
+  --set ratelimitImage.repository=bitnamilegacy/envoy-ratelimit
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/envoy-gateway) 2.0.5，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 2.1.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **修正 ServiceAccount**：上游把控制器和证书任务的账号名写反了，控制器用的是 `<fullname>-certgen`，`serviceAccount.*` 里的名字实际给了证书任务。现在各用各的。
+- **补齐权限**：给 `serviceaccounts`、`services`、`configmaps`、`horizontalpodautoscalers` 和 `poddisruptionbudgets` 加上 `list`，与 Envoy Gateway 1.5.0 的官方清单一致。缺少时控制器会反复报 `cannot list resource`。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- Gateway API 的 CRD 和 Envoy Gateway 自己的 CRD 都在 `crds/` 目录，Helm 只能整个安装或整个跳过。集群里已经有 Gateway API 时，用 `--skip-crds` 安装，再手工安装 `crds/gateway.envoyproxy.io_*.yaml`。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -548,6 +548,20 @@ helm install my-release -f values.yaml REGISTRY_NAME/REPOSITORY_NAME/envoy-gatew
 ## Troubleshooting
 
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
+
+## Upgrading
+
+### To 2.1.0
+
+- **先删除已经完成的证书任务**：Job 创建后不能修改，不删除时升级会失败。已经生成的证书不受影响。
+
+  ```console
+  kubectl delete job --namespace NAMESPACE --selector app.kubernetes.io/instance=my-release,app.kubernetes.io/component=certgen
+  ```
+
+- 控制器的账号名从 `<fullname>-certgen` 变为 `<fullname>`。自己给旧账号绑定过权限的，请改到新账号。
+- 设置过 `serviceAccount.name` 或 `certgen.serviceAccount.name` 的，请检查：它们以前的作用是反的。
+
 
 ## License
 

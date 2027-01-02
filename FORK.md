@@ -67,6 +67,7 @@ helm repo update
 
 | Chart | 改动 |
 | --- | --- |
+| [envoy-gateway](bitnami/envoy-gateway) | 修正控制器与证书任务写反的 ServiceAccount，补齐 `list` 权限 |
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |
 | [matomo](bitnami/matomo) | 定时任务默认与 Matomo 排在同一节点 |
 | [multus-cni](bitnami/multus-cni) | 改用官方镜像，增加 thick 模式、监控指标和相关 CRD，支持自定义 CNI 目录 |

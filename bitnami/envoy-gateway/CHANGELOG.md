@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0 (2027-01-02)
+
+* [bitnami/envoy-gateway] Fix the service accounts and add the missing list permissions
+
 ## 2.0.4 (2025-08-19)
 
 * [bitnami/envoy-gateway] :zap: :arrow_up: Update dependency references ([#36146](https://github.com/bitnami/charts/pull/36146))

@@ -36,9 +36,9 @@ Create the name of the service account to use (envoy-gateway)
 */}}
 {{- define "envoy-gateway.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
-    {{- default (include "envoy-gateway.certgen.fullname" .) .Values.certgen.serviceAccount.name -}}
+    {{- default (include "common.names.fullname" .) .Values.serviceAccount.name -}}
 {{- else -}}
-    {{- default "default" .Values.certgen.serviceAccount.name -}}
+    {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
 
@@ -60,10 +60,10 @@ Return the proper Certificate Generation init-job fullname (with namespace)
 Create the name of the service account to use (Certificate Generation init-job)
 */}}
 {{- define "envoy-gateway.certgen.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create -}}
-    {{- default (include "common.names.fullname" .) .Values.serviceAccount.name -}}
+{{- if .Values.certgen.serviceAccount.create -}}
+    {{- default (include "envoy-gateway.certgen.fullname" .) .Values.certgen.serviceAccount.name -}}
 {{- else -}}
-    {{- default "default" .Values.serviceAccount.name -}}
+    {{- default "default" .Values.certgen.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
 

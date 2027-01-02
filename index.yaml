@@ -2804,6 +2804,52 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 26.0.0
+    created: "2027-01-02T03:43:04.789536237Z"
+    dependencies:
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 17.x.x
+    - condition: zookeeper.enabled
+      name: zookeeper
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 13.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Dremio is an open-source self-service data access tool that provides
+      high-performance queries for interactive analytics on data lakes.
+    digest: 4510f12b8c8597b810b32405fa074d5db0ef2323f8458998ec5e465d1aeb6605
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/dremio/img/dremio-stack-220x234.png
+    keywords:
+    - dremio
+    - data-lake
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: dremio
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/dremio
+    - https://github.com/bitnami/containers/tree/main/bitnami/dremio
+    - https://github.com/dremio/dremio-oss
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/dremio-4.0.0/dremio-4.0.0.tgz
+    version: 4.0.0
+  - annotations:
+      images: |
+        - name: dremio
+          image: docker.io/bitnami/dremio:26.0.0-debian-12-r5
+        - name: jmx-exporter
+          image: docker.io/bitnami/jmx-exporter:1.4.0-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 26.0.0
     created: "2026-02-05T02:55:25.018904173Z"
     dependencies:
     - condition: minio.enabled
@@ -4417,6 +4463,45 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 2.9.0
+    created: "2027-01-02T03:43:05.136056785Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    - condition: cassandra.enabled
+      name: cassandra
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    description: Jaeger is a distributed tracing system. It is used for monitoring
+      and troubleshooting microservices-based distributed systems.
+    digest: 2cce6b461fd770fbe0358cf20b03a3b4ef882c90bdb3f53b44e2602e48150248
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/jaeger/img/jaeger-stack-220x234.png
+    keywords:
+    - jaeger
+    - tracing
+    - monitoring
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: jaeger
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/jaeger
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/jaeger-7.0.0/jaeger-7.0.0.tgz
+    version: 7.0.0
+  - annotations:
+      images: |
+        - name: cassandra
+          image: docker.io/bitnami/cassandra:5.0.5-debian-12-r7
+        - name: jaeger
+          image: docker.io/bitnami/jaeger:2.9.0-debian-12-r1
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 2.9.0
     created: "2026-05-12T11:39:48.780363888Z"
     dependencies:
     - name: common
@@ -4486,6 +4571,50 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/jaeger-6.0.6/jaeger-6.0.6.tgz
     version: 6.0.6
   janusgraph:
+  - annotations:
+      images: |
+        - name: janusgraph
+          image: docker.io/bitnami/janusgraph:1.1.0-debian-12-r21
+        - name: jmx-exporter
+          image: docker.io/bitnami/jmx-exporter:1.4.0-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 1.1.0
+    created: "2027-01-02T03:43:05.286733135Z"
+    dependencies:
+    - condition: storageBackend.cassandra.enabled
+      name: cassandra
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: JanusGraph is a scalable graph database optimized for storing and
+      querying graphs containing hundreds of billions of vertices and edges distributed
+      across a multi-machine cluster.
+    digest: 815d398973faea727b354090e07e8a46426dbb8f962ad18c41a030d044b5df2c
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/janusgraph/img/janusgraph-stack-220x234.png
+    keywords:
+    - janusgraph
+    - graph
+    - database
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: janusgraph
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/janusgraph
+    - https://github.com/bitnami/containers/tree/main/bitnami/janusgraph
+    - https://github.com/janusgraph/janusgraph
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/janusgraph-2.0.0/janusgraph-2.0.0.tgz
+    version: 2.0.0
   - annotations:
       images: |
         - name: janusgraph
@@ -9533,6 +9662,44 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 8.2.1
+    created: "2027-01-02T03:43:05.45000441Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Redis(R) is an open source, scalable, distributed in-memory cache
+      for applications. It can be used to store and serve data in the form of strings,
+      hashes, lists, sets and sorted sets.
+    digest: a34ebf579e572329bbdacdc8d1802c7bd1dbf4f771d798fedeaa587fdeab4eaf
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/redis/img/redis-stack-220x234.png
+    keywords:
+    - redis
+    - keyvalue
+    - database
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: redis-cluster
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/redis-cluster
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/redis-cluster-13.1.0/redis-cluster-13.1.0.tgz
+    version: 13.1.0
+  - annotations:
+      images: |
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+        - name: redis-cluster
+          image: docker.io/bitnami/redis-cluster:8.2.1-debian-12-r0
+        - name: redis-exporter
+          image: docker.io/bitnami/redis-exporter:1.76.0-debian-12-r0
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 8.2.1
     created: "2026-02-05T02:55:25.513820207Z"
     dependencies:
     - name: common
@@ -9778,6 +9945,60 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 3.96.0
+    created: "2027-01-02T03:43:05.65522183Z"
+    dependencies:
+    - condition: mariadb.enabled
+      name: mariadb
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - seaweedfs-database
+      version: 22.x.x
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - seaweedfs-database
+      version: 16.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: SeaweedFS is a simple and highly scalable distributed file system.
+    digest: 065819422114fa5b0e55f36005a41e5b0da2f16a2581aeb3c1f70317bb99b470
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/seaweedfs/img/seaweedfs-stack-220x234.png
+    keywords:
+    - seaweedfs
+    - storage
+    - blob-storage
+    - file-storage
+    - object-storage
+    - s3
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: seaweedfs
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/seawwedfs
+    - https://github.com/bitnami/containers/tree/main/bitnami/seaweedfs
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/seaweedfs-7.0.0/seaweedfs-7.0.0.tgz
+    version: 7.0.0
+  - annotations:
+      images: |
+        - name: mariadb
+          image: docker.io/bitnami/mariadb:12.0.2-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+        - name: postgresql
+          image: docker.io/bitnami/postgresql:17.6.0-debian-12-r4
+        - name: seaweedfs
+          image: docker.io/bitnami/seaweedfs:3.96.0-debian-12-r2
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 3.96.0
     created: "2026-02-05T02:55:25.557232946Z"
     dependencies:
     - condition: mariadb.enabled
@@ -9819,6 +10040,46 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/seaweedfs-6.0.4/seaweedfs-6.0.4.tgz
     version: 6.0.4
   solr:
+  - annotations:
+      images: |
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+        - name: solr
+          image: docker.io/bitnami/solr:9.9.0-debian-12-r1
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 9.9.0
+    created: "2027-01-02T03:43:05.826629781Z"
+    dependencies:
+    - condition: zookeeper.enabled
+      name: zookeeper
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 13.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Apache Solr is an extremely powerful, open source enterprise search
+      platform built on Apache Lucene. It is highly reliable and flexible, scalable,
+      and designed to add value very quickly after launch.
+    digest: 6afa083f4641ac3864af8d295d4542b80fa5a15fd104360bff153fb03d151363
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/solr/img/solr-stack-220x234.png
+    keywords:
+    - solr
+    - zookeeper
+    - apache
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: solr
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/solr
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/solr-10.0.0/solr-10.0.0.tgz
+    version: 10.0.0
   - annotations:
       images: |
         - name: os-shell
@@ -10912,6 +11173,45 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 8.1.3
+    created: "2027-01-02T03:43:06.000760497Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Valkey is an open source (BSD) high-performance key/value datastore
+      that supports a variety workloads such as caching, message queues, and can act
+      as a primary database.
+    digest: 0d4dc4b7313903d1f1d555690170dcd2cc3cdfcbc41394e3ea6b18f1d2a22b57
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/valkey/img/valkey-stack-220x234.png
+    keywords:
+    - valkey
+    - keyvalue
+    - database
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: valkey-cluster
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/valkey-cluster
+    - https://github.com/bitnami/containers/tree/main/bitnami/vakey-cluster
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/valkey-cluster-3.1.0/valkey-cluster-3.1.0.tgz
+    version: 3.1.0
+  - annotations:
+      images: |
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+        - name: redis-exporter
+          image: docker.io/bitnami/redis-exporter:1.76.0-debian-12-r0
+        - name: valkey-cluster
+          image: docker.io/bitnami/valkey-cluster:8.1.3-debian-12-r3
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 8.1.3
     created: "2026-02-05T02:55:25.621840861Z"
     dependencies:
     - name: common
@@ -11662,4 +11962,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T01:27:16.942482153Z"
+generated: "2027-01-02T03:43:06.000998861Z"

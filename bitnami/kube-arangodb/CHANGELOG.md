@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.25 (2027-01-02)
+
+* [bitnami/kube-arangodb] Add the missing ArangoPlatformService CRD and its permissions, and warn about databases without a root password
+
 ## 0.1.23 (2025-08-14)
 
 * [bitnami/kube-arangodb] :zap: :arrow_up: Update dependency references ([#35874](https://github.com/bitnami/charts/pull/35874))

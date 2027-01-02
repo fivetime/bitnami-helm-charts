@@ -2,10 +2,6 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-⚠ WARNING: Since August 28th, 2025, only a limited subset of images/charts are available for free.
-    Subscribe to Bitnami Secure Images to receive continued support and security updates.
-    More info at https://bitnami.com and https://github.com/bitnami/containers/issues/83267
-
 ** Please be patient while the chart is being deployed **
 
 {{- if .Values.diagnosticMode.enabled }}
@@ -96,6 +92,13 @@ To access the dashboard site from outside the cluster follow the steps below:
   echo Password: $(kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "kube-arangodb.secretName" . }} -o jsonpath="{.data.password}" | base64 -d)
 
 {{- end }}
+
+WARNING: An ArangoDeployment without a password for root can be used by everyone who reaches it. Set one in every ArangoDeployment:
+
+  spec:
+    bootstrap:
+      passwordSecretNames:
+        root: Auto   # the operator creates a secret with a random password
 
 {{- include "common.warnings.rollingTag" .Values.image }}
 {{- include "common.warnings.rollingTag" .Values.arangodbImage }}

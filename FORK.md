@@ -69,6 +69,7 @@ helm repo update
 | --- | --- |
 | [envoy-gateway](bitnami/envoy-gateway) | 修正控制器与证书任务写反的 ServiceAccount，补齐 `list` 权限 |
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |
+| [kube-arangodb](bitnami/kube-arangodb) | 补上 `ArangoPlatformService` 的 CRD 和权限，提醒设置数据库的 root 密码 |
 | [matomo](bitnami/matomo) | 定时任务默认与 Matomo 排在同一节点 |
 | [multus-cni](bitnami/multus-cni) | 改用官方镜像，增加 thick 模式、监控指标和相关 CRD，支持自定义 CNI 目录 |
 | [oauth2-proxy](bitnami/oauth2-proxy) | 会话密钥默认随机生成，不再使用公开的固定值，没有客户端凭据时拒绝安装 |

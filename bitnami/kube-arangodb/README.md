@@ -11,25 +11,31 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/kube-arangodb
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/kube-arangodb \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/kube-arangodb \
+  --set arangodbImage.repository=bitnamilegacy/arangodb
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/kube-arangodb) 0.1.24，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 0.1.25 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **补上缺少的 CRD**：加入 `arangoplatformservices.platform.arangodb.com` 和对应的权限，与 kube-arangodb 1.3.0 的官方 chart 一致。缺少时 operator 会反复报 `failed to list *v1beta1.ArangoPlatformService`。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
+- **每个 `ArangoDeployment` 都要设置 root 的密码。** 不设置时 operator 创建的数据库可以用空密码登录 root。`auth.password` 只是 operator 管理界面的密码，与数据库无关。
 
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+```yaml
+spec:
+  bootstrap:
+    passwordSecretNames:
+      root: Auto   # 由 operator 生成随机密码，存入 Secret；也可以填已有 Secret 的名字
+```
+
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -511,6 +517,19 @@ helm install my-release -f values.yaml REGISTRY_NAME/REPOSITORY_NAME/kube-arango
 ## Troubleshooting
 
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
+
+## Upgrading
+
+### To 0.1.25
+
+Helm 升级时不会安装新的 CRD，请先手工安装：
+
+```console
+kubectl apply --server-side -f https://raw.githubusercontent.com/arangodb/kube-arangodb/1.3.0/chart/kube-arangodb/crds/platform-service.yaml
+```
+
+已有的数据库不受影响。以前没有设置 root 密码的，请登录后自己设置：`passwordSecretNames` 只在第一次创建时生效。
+
 
 ## License
 

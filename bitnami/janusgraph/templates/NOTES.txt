@@ -28,7 +28,15 @@ Access Janusgraph from within the cluster using the following URL:
 
   - {{ include "common.names.fullname" . }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.gremlin }}
 
+{{- if .Values.auth.enabled }}
+The Gremlin server requires the user "{{ .Values.auth.username }}" and its password. To get the password run:
+
+   export JANUSGRAPH_PASSWORD=$(kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "janusgraph.auth.secretName" . }} -o jsonpath="{.data.{{ include "janusgraph.auth.secretKey" . | replace "." "\\." }}}" | base64 -d)
+
+It runs the scripts that it receives, so everyone who has the password can run commands in the container.
+{{- else }}
 WARNING: The Gremlin server has no authentication and runs the scripts that it receives. Everyone who can connect to it can read and change the graph and run commands in the container.
+{{- end }}
 {{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.allowExternal) }}
 Only the pods of this namespace with this label can connect:
 
@@ -42,11 +50,19 @@ To connect to your Janusgraph cluster using Gremlin/Tinkerpop:
    kubectl run --namespace {{ include "common.names.namespace" . }} {{ include "common.names.fullname" . }}-client --rm --tty -i --restart='Never' \
    --env GREMLIN_REMOTE_PORT={{ .Values.service.ports.gremlin }} \
    --env GREMLIN_REMOTE_HOSTS={{ include "common.names.fullname" . }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }} \
+   --env HOME=/tmp --env JAVA_TOOL_OPTIONS=-Duser.home=/tmp \
+   {{- if .Values.auth.enabled }}
+   --env JANUSGRAPH_PASSWORD="$JANUSGRAPH_PASSWORD" \
+   {{- end }}
    {{ if and (.Values.networkPolicy.enabled) (not .Values.networkPolicy.allowExternal) }}--labels="{{ include "common.names.fullname" . }}-client=true"{{ end }} \
    --image {{ include "janusgraph.image" . }} -- bash
 
 2. Connect using the gremlin.sh tool:
 
+   $ cd /opt/bitnami/janusgraph
+   {{- if .Values.auth.enabled }}
+   $ yq -i '.username = "{{ .Values.auth.username }}" | .password = strenv(JANUSGRAPH_PASSWORD)' conf/remote.yaml
+   {{- end }}
    $ gremlin.sh
    gremlin> :remote connect tinkerpop.server conf/remote.yaml
    gremlin> :remote console

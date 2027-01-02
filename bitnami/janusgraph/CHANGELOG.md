@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.0 (2027-01-02)
+
+* [bitnami/janusgraph] Enable the authentication in the Gremlin server by default
+
 ## 2.0.0 (2027-01-02)
 
 * [bitnami/janusgraph] Accept connections only from labeled pods by default, and fix the label in the installation notes

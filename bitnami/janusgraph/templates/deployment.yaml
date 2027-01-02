@@ -81,6 +81,9 @@ spec:
         # Adjust volume permissions
         {{- include "janusgraph.volumePermissionsInitContainer" . | nindent 8 }}
         {{- end }}
+        {{- if .Values.auth.enabled }}
+        {{- include "janusgraph.prepareAuth" . | nindent 8 }}
+        {{- end }}
         {{- if .Values.initContainers }}
           {{- include "common.tplvalues.render" (dict "value" .Values.initContainers "context" $) | nindent 8 }}
         {{- end }}
@@ -270,6 +273,14 @@ spec:
         - name: janusgraph-properties
           configMap:
             name: {{ include "janusgraph.configmapName" . }}
+        {{- if .Values.auth.enabled }}
+        - name: auth-credentials
+          secret:
+            secretName: {{ include "janusgraph.auth.secretName" . }}
+            items:
+              - key: {{ include "janusgraph.auth.secretKey" . }}
+                path: password
+        {{- end }}
         {{- if .Values.storageBackend.usePasswordFiles }}
         - name: storage-backend-credentials
           secret:

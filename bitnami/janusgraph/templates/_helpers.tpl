@@ -195,6 +195,72 @@ Return the wait-for-storage init container
 {{- end -}}
 
 {{/*
+Return the prepare-auth init container. It adds the authentication to the default configuration of the
+Gremlin server, that the image uses as a template
+*/}}
+{{- define "janusgraph.prepareAuth" -}}
+- name: prepare-auth
+  image: {{ include "janusgraph.image" . }}
+  imagePullPolicy: {{ .Values.image.pullPolicy }}
+  {{- if .Values.containerSecurityContext.enabled }}
+  securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.containerSecurityContext "context" $) | nindent 4 }}
+  {{- end }}
+  command:
+    - /bin/bash
+  args:
+    - -ec
+    - |
+      AUTH_PASSWORD="$(< /auth/password)"
+      export AUTH_PASSWORD
+      mkdir -p /conf/gremlin-server
+      # The users are kept in a local database, which is created when the server starts
+      printf '%s\n' \
+        'gremlin.graph=org.janusgraph.core.JanusGraphFactory' \
+        'storage.backend=berkeleyje' \
+        'storage.directory=/opt/bitnami/janusgraph/conf/credentials-db' > /conf/credentials.properties
+      yq eval '
+        .authentication.authenticator = "org.janusgraph.graphdb.tinkerpop.gremlin.server.auth.JanusGraphSimpleAuthenticator" |
+        .authentication.authenticationHandler = "org.apache.tinkerpop.gremlin.server.handler.SaslAndHttpBasicAuthenticationHandler" |
+        .authentication.config.defaultUsername = strenv(AUTH_USERNAME) |
+        .authentication.config.defaultPassword = strenv(AUTH_PASSWORD) |
+        .authentication.config.credentialsDb = "/opt/bitnami/janusgraph/conf/credentials.properties"
+      ' /opt/bitnami/janusgraph/conf.default/gremlin-server/gremlin-server.yaml > /conf/gremlin-server/gremlin-server.yaml
+      chmod 600 /conf/gremlin-server/gremlin-server.yaml
+  env:
+    - name: AUTH_USERNAME
+      value: {{ .Values.auth.username | quote }}
+  resources: {{- include "common.resources.preset" (dict "type" "nano") | nindent 4 }}
+  volumeMounts:
+    - name: janusgraph-conf
+      mountPath: /conf
+    - name: auth-credentials
+      mountPath: /auth
+      readOnly: true
+{{- end -}}
+
+{{/*
+Return the name of the secret with the password of the Gremlin server
+*/}}
+{{- define "janusgraph.auth.secretName" -}}
+{{- if .Values.auth.existingSecret -}}
+{{- tpl .Values.auth.existingSecret . -}}
+{{- else -}}
+{{- include "common.names.fullname" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return the key of the password of the Gremlin server
+*/}}
+{{- define "janusgraph.auth.secretKey" -}}
+{{- if .Values.auth.existingSecret -}}
+{{- .Values.auth.existingSecretPasswordKey -}}
+{{- else -}}
+janusgraph-password
+{{- end -}}
+{{- end -}}
+
+{{/*
 Returns true if a storage backend has been configured
 */}}
 {{- define "janusgraph.storage.enabled" -}}

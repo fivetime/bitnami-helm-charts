@@ -72,6 +72,7 @@ helm repo update
 | [clickhouse](bitnami/clickhouse) | 自带的 Keeper 和副本同步端口默认只接受同一个 release 的 Pod 访问 |
 | [dremio](bitnami/dremio) | 自带的 ZooKeeper 默认只接受同一个 release 的 Dremio 访问，修复协调节点重启失败，MinIO 的数据桶默认不公开 |
 | [ejbca](bitnami/ejbca) | 默认打开启动探针，避免首次初始化被中断 |
+| [elasticsearch](bitnami/elasticsearch) | 默认只接受同一个 release 和带指定标签的 Pod 访问，启用启动探针，避免启动慢时被反复重启 |
 | [envoy-gateway](bitnami/envoy-gateway) | 修正控制器与证书任务写反的 ServiceAccount，补齐 `list` 权限，服务名固定为 `envoy-gateway` |
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |
 | [grafana-loki](bitnami/grafana-loki) | 内部端口和缓存默认只接受同一个 release 和带指定标签的 Pod 访问 |

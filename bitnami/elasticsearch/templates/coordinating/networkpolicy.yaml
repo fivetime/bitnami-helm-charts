@@ -55,6 +55,12 @@ spec:
               {{ template "common.names.fullname" . }}-client: "true"
         - podSelector:
             matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 14 }}
+        {{- if .Values.global.kibanaEnabled }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: {{ default "kibana" .Values.kibana.nameOverride }}
+        {{- end }}
         {{- if .Values.coordinating.networkPolicy.ingressNSMatchLabels }}
         - namespaceSelector:
             matchLabels:

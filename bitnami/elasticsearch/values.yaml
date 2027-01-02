@@ -591,7 +591,7 @@ master:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param master.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -719,12 +719,12 @@ master:
   ## @param master.startupProbe.failureThreshold Minimum consecutive failures for the probe to be considered failed after having succeeded
   ##
   startupProbe:
-    enabled: false
+    enabled: true
     initialDelaySeconds: 90
     periodSeconds: 10
     timeoutSeconds: 5
     successThreshold: 1
-    failureThreshold: 5
+    failureThreshold: 60
   ## @param master.livenessProbe.enabled Enable/disable the liveness probe (master-eligible nodes pod)
   ## @param master.livenessProbe.initialDelaySeconds Delay before liveness probe is initiated (master-eligible nodes pod)
   ## @param master.livenessProbe.periodSeconds How often to perform the probe (master-eligible nodes pod)
@@ -1001,7 +1001,7 @@ data:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param data.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1129,12 +1129,12 @@ data:
   ## @param data.startupProbe.failureThreshold Minimum consecutive failures for the probe to be considered failed after having succeeded
   ##
   startupProbe:
-    enabled: false
+    enabled: true
     initialDelaySeconds: 90
     periodSeconds: 10
     timeoutSeconds: 5
     successThreshold: 1
-    failureThreshold: 5
+    failureThreshold: 60
   ## @param data.livenessProbe.enabled Enable/disable the liveness probe (data nodes pod)
   ## @param data.livenessProbe.initialDelaySeconds Delay before liveness probe is initiated (data nodes pod)
   ## @param data.livenessProbe.periodSeconds How often to perform the probe (data nodes pod)
@@ -1414,7 +1414,7 @@ coordinating:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param coordinating.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1542,12 +1542,12 @@ coordinating:
   ## @param coordinating.startupProbe.failureThreshold Minimum consecutive failures for the probe to be considered failed after having succeeded
   ##
   startupProbe:
-    enabled: false
+    enabled: true
     initialDelaySeconds: 90
     periodSeconds: 10
     timeoutSeconds: 5
     successThreshold: 1
-    failureThreshold: 5
+    failureThreshold: 60
   ## @param coordinating.livenessProbe.enabled Enable/disable the liveness probe (coordinating-only nodes pod)
   ## @param coordinating.livenessProbe.initialDelaySeconds Delay before liveness probe is initiated (coordinating-only nodes pod)
   ## @param coordinating.livenessProbe.periodSeconds How often to perform the probe (coordinating-only nodes pod)
@@ -1781,7 +1781,7 @@ ingest:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param ingest.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1909,12 +1909,12 @@ ingest:
   ## @param ingest.startupProbe.failureThreshold Minimum consecutive failures for the probe to be considered failed after having succeeded
   ##
   startupProbe:
-    enabled: false
+    enabled: true
     initialDelaySeconds: 90
     periodSeconds: 10
     timeoutSeconds: 5
     successThreshold: 1
-    failureThreshold: 5
+    failureThreshold: 60
   ## @param ingest.livenessProbe.enabled Enable/disable the liveness probe (ingest-only nodes pod)
   ## @param ingest.livenessProbe.initialDelaySeconds Delay before liveness probe is initiated (ingest-only nodes pod)
   ## @param ingest.livenessProbe.periodSeconds How often to perform the probe (ingest-only nodes pod)
@@ -2738,6 +2738,15 @@ sysctlImage:
 ## @param kibana.elasticsearch.port Port to connect Kibana and ES instance. Used to generate the URL
 ##
 kibana:
+  ## Kibana has no login when the security of Elasticsearch is disabled
+  ## @param kibana.networkPolicy.allowExternal Accept connections to Kibana from any source. When set to false, only the pods with the label `<kibana fullname>-client: "true"` are accepted
+  ##
+  networkPolicy:
+    allowExternal: false
+  ## @param kibana.podLabels [object] Extra labels of the Kibana pods. The network policy of the Kibana chart selects the pods by the default one
+  ##
+  podLabels:
+    app.kubernetes.io/component: server
   elasticsearch:
     hosts:
       - '{{ include "elasticsearch.service.name" . }}'

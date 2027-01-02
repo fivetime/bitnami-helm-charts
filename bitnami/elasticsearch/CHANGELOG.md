@@ -1,5 +1,9 @@
 # Changelog
 
+## 23.0.0 (2027-01-02)
+
+* [bitnami/elasticsearch] Accept connections only from the same release and from labeled pods by default, and enable the startup probes
+
 ## 22.1.6 (2025-08-14)
 
 * [bitnami/elasticsearch] :zap: :arrow_up: Update dependency references ([#35863](https://github.com/bitnami/charts/pull/35863))

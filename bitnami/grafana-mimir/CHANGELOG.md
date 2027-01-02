@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.0.0 (2027-01-02)
+
+* [bitnami/grafana-mimir] Keep the MinIO buckets private and stop the old MinIO pod before starting the new one
+
 ## 3.0.18 (2025-08-14)
 
 * [bitnami/grafana-mimir] :zap: :arrow_up: Update dependency references ([#35954](https://github.com/bitnami/charts/pull/35954))

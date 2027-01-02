@@ -207,6 +207,28 @@ Create the name of the service account to use
 {{- end -}}
 
 {{/*
+Return the secret with the passwords between the components of the release
+*/}}
+{{- define "clickhouse.internalAuth.secretName" -}}
+{{- if .Values.internalAuth.existingSecret -}}
+    {{- tpl .Values.internalAuth.existingSecret . -}}
+{{- else -}}
+    {{- printf "%s-internal-auth" (include "common.names.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return an environment variable with one of those passwords
+*/}}
+{{- define "clickhouse.internalAuth.env" -}}
+- name: {{ .name }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "clickhouse.internalAuth.secretName" .context }}
+      key: {{ .key }}
+{{- end -}}
+
+{{/*
 Compile all warnings into a single message.
 */}}
 {{- define "clickhouse.validateValues" -}}

@@ -118,6 +118,9 @@ spec:
             {{- end }}
             - name: CLICKHOUSE_KEEPER_RAFT_PORT
               value: {{ .Values.keeper.containerPorts.raft | quote }}
+            {{- if .Values.internalAuth.enabled }}
+            {{- include "clickhouse.internalAuth.env" (dict "name" "CLICKHOUSE_KEEPER_PASSWORD" "key" "keeper-password" "context" $) | nindent 12 }}
+            {{- end }}
             {{- if .Values.keeper.extraEnvVars }}
             {{- include "common.tplvalues.render" (dict "value" .Values.keeper.extraEnvVars "context" .) | nindent 12 }}
             {{- end }}
@@ -188,7 +191,7 @@ spec:
               mountPath: /bitnami/clickhouse-keeper/etc/keeper_config.xml
               subPath: keeper_config.xml
             {{- end }}
-            {{- if or .Values.keeper.configdFiles (gt (int .Values.keeper.replicaCount) 1) .Values.keeper.existingConfigdConfigmap }}
+            {{- if or .Values.keeper.configdFiles (gt (int .Values.keeper.replicaCount) 1) .Values.keeper.existingConfigdConfigmap .Values.internalAuth.enabled }}
             - name: configd-configuration
               mountPath: /bitnami/clickhouse-keeper/etc/keeper_config.d
             {{- end }}
@@ -230,10 +233,21 @@ spec:
           configMap:
             name: {{ template "clickhouse.keeper.configmapName" . }}
         {{- end }}
-        {{- if or .Values.keeper.configdFiles (gt (int .Values.keeper.replicaCount) 1) .Values.keeper.existingConfigdConfigmap }}
+        {{- if or .Values.keeper.configdFiles (gt (int .Values.keeper.replicaCount) 1) .Values.keeper.existingConfigdConfigmap .Values.internalAuth.enabled }}
         - name: configd-configuration
-          configMap:
-            name: {{ template "clickhouse.keeper.configd.configmapName" . }}
+          projected:
+            sources:
+              {{- if or .Values.keeper.configdFiles (gt (int .Values.keeper.replicaCount) 1) .Values.keeper.existingConfigdConfigmap }}
+              - configMap:
+                  name: {{ template "clickhouse.keeper.configd.configmapName" . }}
+              {{- end }}
+              {{- if .Values.internalAuth.enabled }}
+              - configMap:
+                  name: {{ printf "%s-internal-auth" (include "common.names.fullname" .) }}
+                  items:
+                    - key: keeper.xml
+                      path: internal-auth.xml
+              {{- end }}
         {{- end }}
         {{- if or .Values.keeper.usersdFiles .Values.keeper.existingUsersdConfigmap .Values.keeper.existingUsersdSecret }}
         - name: usersd-configuration-configuration

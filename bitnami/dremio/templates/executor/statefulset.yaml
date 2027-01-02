@@ -142,6 +142,9 @@ spec:
               value: {{ ternary "true" "false" (or $.Values.dremio.image.debug $.Values.diagnosticMode.enabled) | quote }}
             - name: DREMIO_JAVA_SERVER_EXTRA_OPTS
               value: |
+                {{- if include "dremio.zookeeper.auth.enabled" $ }}
+                -Djava.security.auth.login.config=/opt/bitnami/dremio/zookeeper-auth/jaas.conf
+                {{- end }}
                 {{- if and (not $.Values.minio.enabled) $.Values.externalS3.disableCertChecking }}
                 -Dcom.amazonaws.sdk.disableCertChecking=true
                 {{- end }}
@@ -218,6 +221,11 @@ spec:
           lifecycle: {{- include "common.tplvalues.render" (dict "value" $executorValues.lifecycleHooks "context" $) | nindent 12 }}
           {{- end }}
           volumeMounts:
+            {{- if include "dremio.zookeeper.auth.enabled" $ }}
+            - name: zookeeper-auth
+              mountPath: /opt/bitnami/dremio/zookeeper-auth
+              readOnly: true
+            {{- end }}
             - name: data
               mountPath: {{ $executorValues.persistence.mountPath }}
               {{- if $executorValues.persistence.subPath }}
@@ -315,6 +323,14 @@ spec:
       volumes:
         - name: empty-dir
           emptyDir: {}
+        {{- if include "dremio.zookeeper.auth.enabled" $ }}
+        - name: zookeeper-auth
+          secret:
+            secretName: {{ include "dremio.zookeeper.auth.secretName" $ }}
+            items:
+              - key: jaas.conf
+                path: jaas.conf
+        {{- end }}
         - name: input-dremio-conf-cm
           configMap:
             name: {{ include "dremio.executor.dremio-conf.configmapName" (dict "context" $ "executorValues" $executorValues "engine" $engine.name) }}

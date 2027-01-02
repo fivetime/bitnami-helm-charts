@@ -28,7 +28,8 @@ helm install my-release fivetime/dremio \
 
 本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/dremio) 3.1.0，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 4.0.0 以后的升级说明外，其余内容都来自上游。
 
-- **默认限制 ZooKeeper 的访问来源**：自带的 ZooKeeper 没有认证，Dremio 的各个节点靠它互相发现。上游默认接受任何来源，现在只接受同一个 release 的 Dremio。
+- **ZooKeeper 默认需要登录**：Dremio 的各个节点靠自带的 ZooKeeper 互相发现，上游不需要登录。现在密码自动生成，保存在 Secret `<release>-zookeeper-dremio-auth` 里，Dremio 会自动使用。
+- **默认限制 ZooKeeper 的访问来源**：上游默认接受任何来源，现在只接受同一个 release 的 Dremio。
 - **修复协调节点重启后起不来**：Kubernetes 挂载数据卷时会给目录加上组权限，而 Dremio 要求 `security` 目录只有属主能访问，主节点的 Pod 重建一次就无法启动。现在启动前会先修正这个目录的权限，已经受影响的数据也能恢复。
 - **修复安装后可能无法登录**：Dremio 要求密码同时含有字母和数字，而上游自动生成的密码有时不含数字，用户会创建失败，初始化任务却显示成功。现在生成的密码一定同时含有两者；创建失败时，任务会报错并显示原因。
 - **MinIO 的数据桶默认不公开**：上游把数据桶设为匿名可读，能连上自带 MinIO 的人不用登录就能列出和下载里面的数据。Dremio 自己用密码访问，不受影响。
@@ -39,7 +40,9 @@ helm install my-release fivetime/dremio \
 - **自己设置密码时，至少要 8 位，并且同时含有字母和数字**，包括 `dremio.auth.existingSecret` 里的密码。
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
 - 自己设置 `zookeeper.networkPolicy.extraIngress` 时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Dremio 连不上 ZooKeeper。改了 `zookeeper.containerPorts.client` 的，也要改规则里的端口。
-- 没有默认启用 ZooKeeper 的认证。使用外部 ZooKeeper 时，请自己限制它的来源。
+- **改 ZooKeeper 的密码后要自己重启**：只改密码时 Pod 不会自动重启，请重启 ZooKeeper 和 Dremio 的全部 Pod。
+- 自己设置 `zookeeper.jvmFlags` 时，请保留默认的两个参数，否则没有密码的程序也能连接 ZooKeeper。
+- 使用外部 ZooKeeper 时，chart 不会设置登录，请自己限制它的来源。
 - 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
@@ -1324,15 +1327,22 @@ There are cases where you may want to deploy extra objects, such a ConfigMap con
 
 ### Zookeeper subchart parameters
 
-| Name                                    | Description                                                                                                                                                                                                | Value   |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `zookeeper.enabled`                     | Deploy Zookeeper subchart                                                                                                                                                                                  | `true`  |
-| `zookeeper.replicaCount`                | Number of Zookeeper instances                                                                                                                                                                              | `1`     |
-| `zookeeper.containerPorts.client`       | Zookeeper container port                                                                                                                                                                                   | `2181`  |
-| `zookeeper.networkPolicy.allowExternal` | Accept connections to ZooKeeper from everywhere                                                                                                                                                            | `false` |
-| `zookeeper.networkPolicy.extraIngress`  | Ingress rules of ZooKeeper. Keep the default one when adding others                                                                                                                                        | `[]`    |
-| `zookeeper.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `micro` |
-| `zookeeper.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`    |
+| Name                                    | Description                                                                                                                                                                                                | Value                                                                         |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `zookeeperAuth.createSecret`            | Create the secret set in `zookeeper.auth.client.existingSecret`                                                                                                                                            | `true`                                                                        |
+| `zookeeperAuth.password`                | Password of ZooKeeper. Generated when it is empty. Only letters and numbers are recommended                                                                                                                | `""`                                                                          |
+| `zookeeper.enabled`                     | Deploy Zookeeper subchart                                                                                                                                                                                  | `true`                                                                        |
+| `zookeeper.replicaCount`                | Number of Zookeeper instances                                                                                                                                                                              | `1`                                                                           |
+| `zookeeper.containerPorts.client`       | Zookeeper container port                                                                                                                                                                                   | `2181`                                                                        |
+| `zookeeper.auth.client.enabled`         | Require authentication from the clients of ZooKeeper                                                                                                                                                       | `true`                                                                        |
+| `zookeeper.auth.client.clientUser`      | User for Dremio. It must be the same as `zookeeper.auth.client.serverUsers`                                                                                                                                | `dremio`                                                                      |
+| `zookeeper.auth.client.serverUsers`     | User to create in ZooKeeper                                                                                                                                                                                | `dremio`                                                                      |
+| `zookeeper.auth.client.existingSecret`  | Secret with the credentials, see `zookeeperAuth.createSecret`                                                                                                                                              | `{{ .Release.Name }}-zookeeper-dremio-auth`                                   |
+| `zookeeper.jvmFlags`                    | JVM flags for ZooKeeper. Without the default ones, clients without credentials still have access                                                                                                           | `-Dzookeeper.enforce.auth.enabled=true -Dzookeeper.enforce.auth.schemes=sasl` |
+| `zookeeper.networkPolicy.allowExternal` | Accept connections to ZooKeeper from everywhere                                                                                                                                                            | `false`                                                                       |
+| `zookeeper.networkPolicy.extraIngress`  | Ingress rules of ZooKeeper. Keep the default one when adding others                                                                                                                                        | `[]`                                                                          |
+| `zookeeper.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `micro`                                                                       |
+| `zookeeper.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                                                                          |
 
 Specify each parameter using the `--set key=value[,key=value]` argument to `helm install`.
 
@@ -1348,6 +1358,14 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/dremi
 ## Troubleshooting
 
 ## Upgrading
+
+### To 5.0.0
+
+**自带的 ZooKeeper 需要登录。** 密码自动生成，直接升级即可，Dremio 里的数据不变。
+
+**升级时 Dremio 会中断几分钟**，正在执行的查询会失败，请安排在空闲时升级。新旧 Pod 替换期间，还没更新的节点连不上已更新的 ZooKeeper，全部更新后自动恢复。
+
+有其他程序直接连接这个 ZooKeeper 的，要先改成用 SASL 登录。需要保持原样时，设置 `zookeeper.auth.client.enabled=false`，并把 `zookeeper.jvmFlags` 设为空。
 
 ### To 4.1.1
 

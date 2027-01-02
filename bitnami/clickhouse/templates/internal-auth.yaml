@@ -1,0 +1,57 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- if .Values.internalAuth.enabled }}
+{{- /* In its own ConfigMap, so that it is also used with existingConfigdConfigmap and keeper.existingConfigdConfigmap */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-internal-auth" (include "common.names.fullname" .) }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/part-of: clickhouse
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+data:
+  clickhouse.xml: |
+    <clickhouse>
+        <interserver_http_credentials>
+            <user>interserver</user>
+            <password from_env="CLICKHOUSE_INTERSERVER_PASSWORD"></password>
+        </interserver_http_credentials>
+        {{- if .Values.keeper.enabled }}
+        <zookeeper>
+            <password from_env="CLICKHOUSE_KEEPER_PASSWORD"></password>
+        </zookeeper>
+        {{- end }}
+    </clickhouse>
+  {{- if .Values.keeper.enabled }}
+  keeper.xml: |
+    <clickhouse>
+        <keeper_server>
+            <client_password from_env="CLICKHOUSE_KEEPER_PASSWORD"></client_password>
+        </keeper_server>
+    </clickhouse>
+  {{- end }}
+{{- if not .Values.internalAuth.existingSecret }}
+{{- $secretName := include "clickhouse.internalAuth.secretName" . }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+    app.kubernetes.io/part-of: clickhouse
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+type: Opaque
+data:
+  keeper-password: {{ include "common.secrets.passwords.manage" (dict "secret" $secretName "key" "keeper-password" "length" 24 "providedValues" (list "internalAuth.keeperPassword") "honorProvidedValues" true "failOnNew" false "context" $) }}
+  interserver-password: {{ include "common.secrets.passwords.manage" (dict "secret" $secretName "key" "interserver-password" "length" 24 "providedValues" (list "internalAuth.interserverPassword") "honorProvidedValues" true "failOnNew" false "context" $) }}
+{{- end }}
+{{- end }}

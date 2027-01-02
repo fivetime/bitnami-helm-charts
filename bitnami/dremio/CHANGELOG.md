@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0 (2027-01-02)
+
+* [bitnami/dremio] Require a login to access the bundled ZooKeeper
+
 ## 4.1.1 (2027-01-02)
 
 * [bitnami/dremio] Generate passwords that Dremio accepts and make the bootstrap job fail when the user is not created

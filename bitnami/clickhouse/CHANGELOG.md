@@ -1,5 +1,9 @@
 # Changelog
 
+## 11.0.0 (2027-01-02)
+
+* [bitnami/clickhouse] Require a password to access ClickHouse Keeper and the port for replication
+
 ## 10.0.0 (2027-01-02)
 
 * [bitnami/clickhouse] Restrict the access to ClickHouse Keeper and to the replication port by default

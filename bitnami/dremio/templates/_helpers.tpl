@@ -436,6 +436,22 @@ Return the S3 secret access key inside the secret
 {{- end -}}
 
 {{/*
+Return true if Dremio has to authenticate in the bundled ZooKeeper
+*/}}
+{{- define "dremio.zookeeper.auth.enabled" -}}
+{{- if and .Values.zookeeper.enabled .Values.zookeeper.auth.client.enabled -}}
+    {{- true -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return the secret with the credentials of ZooKeeper
+*/}}
+{{- define "dremio.zookeeper.auth.secretName" -}}
+{{- tpl .Values.zookeeper.auth.client.existingSecret . -}}
+{{- end -}}
+
+{{/*
 Return Zookeeper fullname
 */}}
 {{- define "dremio.zookeeper.fullname" -}}

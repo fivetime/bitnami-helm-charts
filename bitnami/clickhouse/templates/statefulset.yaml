@@ -151,6 +151,12 @@ spec:
                   name: {{ include "clickhouse.secretName" $ }}
                   key: {{ include "clickhouse.secretKey" $ }}
             {{- end }}
+            {{- if $.Values.internalAuth.enabled }}
+            {{- include "clickhouse.internalAuth.env" (dict "name" "CLICKHOUSE_INTERSERVER_PASSWORD" "key" "interserver-password" "context" $) | nindent 12 }}
+            {{- if $.Values.keeper.enabled }}
+            {{- include "clickhouse.internalAuth.env" (dict "name" "CLICKHOUSE_KEEPER_PASSWORD" "key" "keeper-password" "context" $) | nindent 12 }}
+            {{- end }}
+            {{- end }}
             {{- if $.Values.extraEnvVars }}
             {{- include "common.tplvalues.render" (dict "value" $.Values.extraEnvVars "context" $) | nindent 12 }}
             {{- end }}
@@ -284,8 +290,17 @@ spec:
             name: {{ template "clickhouse.configmapName" $ }}
         {{- end }}
         - name: configd-configuration
-          configMap:
-            name: {{ template "clickhouse.configd.configmapName" $ }}
+          projected:
+            sources:
+              - configMap:
+                  name: {{ template "clickhouse.configd.configmapName" $ }}
+              {{- if $.Values.internalAuth.enabled }}
+              - configMap:
+                  name: {{ printf "%s-internal-auth" (include "common.names.fullname" $) }}
+                  items:
+                    - key: clickhouse.xml
+                      path: internal-auth.xml
+              {{- end }}
         {{- if or $.Values.usersdFiles $.Values.existingUsersdConfigmap $.Values.existingUsersdSecret }}
         - name: usersd-configuration-configuration
           projected:

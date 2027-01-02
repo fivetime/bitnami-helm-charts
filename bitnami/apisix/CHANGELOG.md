@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.0.0 (2027-01-02)
+
+* [bitnami/apisix] Require a login to access the bundled etcd, and support etcd.auth.rbac.existingSecret
+
 ## 7.0.0 (2027-01-02)
 
 * [bitnami/apisix] Accept connections to etcd only from APISIX by default

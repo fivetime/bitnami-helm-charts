@@ -22,15 +22,18 @@ helm install my-release fivetime/apisix \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/apisix) 6.0.2，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/apisix) 6.0.2，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 以后的升级说明外，其余内容都来自上游。
 
-- **默认限制 etcd 的访问来源**：APISIX 的路由、消费者凭据和插件配置都存在自带的 etcd 里，改动会自动生效。这个 etcd 没有认证，能连上的人可以绕过 Admin API 直接改配置。上游默认接受任何来源，现在只接受同一个 release 的 APISIX 和 etcd 自己。
+- **自带的 etcd 默认需要登录**：APISIX 的路由、消费者凭据和插件配置都存在 etcd 里，改动会自动生效，能连上的人可以绕过 Admin API 直接改配置。上游默认不需要登录，并注明数据面在开启后不能工作；用 APISIX 3.13 实测可以正常工作。密码自动生成，保存在 Secret `<release>-etcd` 的 `etcd-root-password` 里。
+- **默认限制 etcd 的访问来源**：上游默认接受任何来源，现在只接受同一个 release 的 APISIX 和 etcd 自己。
+- **支持 `etcd.auth.rbac.existingSecret`**：上游设置后，APISIX 仍然去读默认的 Secret，无法启动。
 
 使用时请注意：
 
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
 - **只能挡住其他命名空间的访问**：能在同一个命名空间里创建 Pod 的人，给 Pod 打上被放行的标签就能连接。不信任的程序请放到其他命名空间。
-- 没有默认启用 etcd 的认证，因为上游注明 APISIX 的数据面在启用后不能正常工作。
+- **安装后不能通过参数改 etcd 的密码，也不能只改参数关闭登录**：登录状态和密码保存在 etcd 的数据里，改参数会让 APISIX 连不上 etcd。关闭的步骤见 "To 8.0.0"。
+- **密码会明文传输**：APISIX 和 etcd 之间默认用 HTTP。
 - 自己设置 `etcd.networkPolicy.extraIngress` 时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 APISIX 连不上 etcd。改了 `etcd.containerPorts.client` 的，也要改规则里的端口。
 - 使用外部 etcd 时，请自己限制它的来源。
 - 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
@@ -914,18 +917,20 @@ As an alternative, use one of the preset configurations for pod affinity, pod an
 
 ### etcd sub-chart parameters
 
-| Name                               | Description                                                                                                                                                                                                | Value   |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `etcd.networkPolicy.allowExternal` | Accept connections to etcd from everywhere                                                                                                                                                                 | `false` |
-| `etcd.networkPolicy.extraIngress`  | Ingress rules of etcd. Keep the default one when adding others                                                                                                                                             | `[]`    |
-| `etcd.enabled`                     | Deploy etcd sub-chart                                                                                                                                                                                      | `true`  |
-| `etcd.replicaCount`                | Number of etcd replicas                                                                                                                                                                                    | `3`     |
-| `etcd.containerPorts.client`       | Container port for etcd                                                                                                                                                                                    | `2379`  |
-| `etcd.auth.rbac.create`            | Switch to enable RBAC authentication                                                                                                                                                                       | `false` |
-| `etcd.auth.rbac.rootPassword`      | etcd root password                                                                                                                                                                                         | `""`    |
-| `etcd.auth.client.secureTransport` | use TLS for client-to-server communications                                                                                                                                                                | `false` |
-| `etcd.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `micro` |
-| `etcd.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`    |
+| Name                                       | Description                                                                                                                                                                                                | Value   |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `etcd.networkPolicy.allowExternal`         | Accept connections to etcd from everywhere                                                                                                                                                                 | `false` |
+| `etcd.networkPolicy.extraIngress`          | Ingress rules of etcd. Keep the default one when adding others                                                                                                                                             | `[]`    |
+| `etcd.enabled`                             | Deploy etcd sub-chart                                                                                                                                                                                      | `true`  |
+| `etcd.replicaCount`                        | Number of etcd replicas                                                                                                                                                                                    | `3`     |
+| `etcd.containerPorts.client`               | Container port for etcd                                                                                                                                                                                    | `2379`  |
+| `etcd.auth.rbac.create`                    | Switch to enable RBAC authentication                                                                                                                                                                       | `true`  |
+| `etcd.auth.rbac.rootPassword`              | etcd root password. Generated on new installations when it is empty. It is required to upgrade a release that did not have it                                                                              | `""`    |
+| `etcd.auth.rbac.existingSecret`            | Name of a secret containing the etcd root password                                                                                                                                                         | `""`    |
+| `etcd.auth.rbac.existingSecretPasswordKey` | Key inside the secret containing the etcd root password. The default one is etcd-root-password                                                                                                             | `""`    |
+| `etcd.auth.client.secureTransport`         | use TLS for client-to-server communications                                                                                                                                                                | `false` |
+| `etcd.resourcesPreset`                     | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `micro` |
+| `etcd.resources`                           | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`    |
 
 The above parameters map to the env variables defined in [bitnami/apisix](https://github.com/bitnami/containers/tree/main/bitnami/apisix). For more information please refer to the [bitnami/apisix](https://github.com/bitnami/containers/tree/main/bitnami/apisix) image documentation.
 
@@ -954,6 +959,32 @@ helm install my-release -f values.yaml my-repo/apisix
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 8.0.0
+
+**自带的 etcd 需要登录。** 已有的部署升级时，必须选择下面的一种做法，否则升级会报错，原来的部署不受影响：
+
+- **开启登录（推荐）**：第一次升级时自己定一个密码，并临时关闭 etcd 的升级前任务，否则它会一直等待还没创建的 Secret：
+
+  ```console
+  helm upgrade my-release fivetime/apisix --version 8.0.0 \
+    --set etcd.auth.rbac.rootPassword=NEW_PASSWORD \
+    --set etcd.preUpgradeJob.enabled=false
+  ```
+
+  以后升级时，这两个参数都不用再传。这次升级不要同时减少 `etcd.replicaCount`。
+
+- **暂时保持原样**：设置 `etcd.auth.rbac.create=false`。
+
+缺少密码时，报错里的参数名是 `auth.rbac.rootPassword`，实际要设置的是 `etcd.auth.rbac.rootPassword`。
+
+**升级期间，新的 APISIX Pod 会先启动失败并自动重试**，等全部 etcd 更新完、登录开启后才能就绪。这段时间由旧的 Pod 继续转发，但修改路由可能失败，请不要在升级时改路由。
+
+**退回 7.0.0，或者以后要关闭登录时，要先在 etcd 里关闭登录**，再执行 `helm rollback` 或设置 `etcd.auth.rbac.create=false`：
+
+```console
+kubectl exec my-release-etcd-0 -- bash -c 'etcdctl --user "root:$(cat $ETCD_ROOT_PASSWORD_FILE)" auth disable'
+```
 
 ### To 7.0.0
 

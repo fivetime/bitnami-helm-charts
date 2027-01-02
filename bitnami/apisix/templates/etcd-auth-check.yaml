@@ -1,0 +1,14 @@
+{{- /*
+Copyright Broadcom, Inc. All Rights Reserved.
+SPDX-License-Identifier: APACHE-2.0
+*/}}
+
+{{- /*
+The pre-upgrade job of etcd runs before the other resources are created. It would wait forever for
+the secret of etcd in the upgrade that enables the authentication
+*/}}
+{{- if and .Release.IsUpgrade .Values.etcd.enabled .Values.etcd.auth.rbac.create (not .Values.etcd.auth.rbac.existingSecret) .Values.etcd.preUpgradeJob.enabled }}
+{{- if not (lookup "v1" "Secret" (include "common.names.namespace" .) (include "apisix.etcd.secretName" .)) }}
+{{- fail "\netcd.preUpgradeJob.enabled:\n    This upgrade enables the authentication of etcd. Disable the pre-upgrade job of etcd only for this upgrade\n    (--set etcd.preUpgradeJob.enabled=false), or keep etcd without authentication (--set etcd.auth.rbac.create=false)\n" }}
+{{- end }}
+{{- end }}

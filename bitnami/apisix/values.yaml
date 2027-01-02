@@ -2487,7 +2487,7 @@ externalEtcd:
 ##
 etcd:
   ## etcd Network Policy parameters
-  ## etcd has no authentication by default, so only the pods of this release have access
+  ## Only the pods of this release have access
   ## @param etcd.networkPolicy.allowExternal Accept connections to etcd from everywhere
   ## @param etcd.networkPolicy.extraIngress [array] Ingress rules of etcd. Keep the default one when adding others
   ## The default rule also admits the jobs of etcd, such as the one that runs before the upgrades
@@ -2517,15 +2517,17 @@ etcd:
   containerPorts:
     client: 2379
   ## @param etcd.auth.rbac.create Switch to enable RBAC authentication
-  ## @param etcd.auth.rbac.rootPassword etcd root password
+  ## @param etcd.auth.rbac.rootPassword etcd root password. Generated on new installations when it is empty. It is required to upgrade a release that did not have it
+  ## @param etcd.auth.rbac.existingSecret Name of a secret containing the etcd root password
+  ## @param etcd.auth.rbac.existingSecretPasswordKey Key inside the secret containing the etcd root password. The default one is etcd-root-password
   ## @param etcd.auth.client.secureTransport use TLS for client-to-server communications
   ##
   auth:
     rbac:
-      ## Currently the data_plane is not working with etcd credentials enabled. This should be
-      ## changed when this is fixed by APISIX
-      create: false
+      create: true
       rootPassword: ""
+      existingSecret: ""
+      existingSecretPasswordKey: ""
     client:
       secureTransport: false
   ## @param etcd.resourcesPreset Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production).

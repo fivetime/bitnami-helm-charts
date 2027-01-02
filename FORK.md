@@ -68,7 +68,7 @@ helm repo update
 | Chart | 改动 |
 | --- | --- |
 | [airflow](bitnami/airflow) | 网页组件默认只运行 1 个进程，放宽 worker 的就绪检查，避免默认规格下不能就绪 |
-| [apisix](bitnami/apisix) | 自带的 etcd 默认只接受同一个 release 的 APISIX 访问 |
+| [apisix](bitnami/apisix) | 自带的 etcd 默认需要登录，并且只接受同一个 release 的 APISIX 访问 |
 | [chainloop](bitnami/chainloop) | 默认改为标准模式，开发模式的 Vault 和 Dex 以及自带的 PostgreSQL 限制访问来源 |
 | [clickhouse](bitnami/clickhouse) | 自带的 Keeper 和副本同步端口默认需要密码，并且只接受同一个 release 的 Pod 访问 |
 | [dremio](bitnami/dremio) | 自带的 ZooKeeper 默认需要登录，并且只接受同一个 release 的 Dremio 访问，修复协调节点重启失败和安装后可能无法登录，MinIO 的数据桶默认不公开 |

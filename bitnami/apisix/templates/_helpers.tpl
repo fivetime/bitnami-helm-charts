@@ -615,7 +615,7 @@ Return the path to the CA cert file.
 */}}
 {{- define "apisix.etcd.secretName" -}}
 {{- if .Values.etcd.enabled -}}
-    {{- print (include "apisix.etcd.fullname" .) -}}
+    {{- default (include "apisix.etcd.fullname" .) .Values.etcd.auth.rbac.existingSecret -}}
 {{- else if .Values.externalEtcd.existingSecret -}}
     {{- print .Values.externalEtcd.existingSecret -}}
 {{- else -}}
@@ -628,7 +628,11 @@ Return the path to the CA cert file.
 */}}
 {{- define "apisix.etcd.secretPasswordKey" -}}
 {{- if .Values.etcd.enabled -}}
-    {{- print "etcd-root-password" -}}
+    {{- if .Values.etcd.auth.rbac.existingSecret -}}
+        {{- default "etcd-root-password" .Values.etcd.auth.rbac.existingSecretPasswordKey -}}
+    {{- else -}}
+        {{- print "etcd-root-password" -}}
+    {{- end -}}
 {{- else -}}
     {{- print .Values.externalEtcd.existingSecretPasswordKey -}}
 {{- end -}}

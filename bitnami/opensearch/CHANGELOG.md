@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.0 (2027-01-02)
+
+* [bitnami/opensearch] Accept connections only from the same release and from labeled pods by default, and enable the startup probes
+
 ## 2.0.10 (2025-08-20)
 
 * [bitnami/opensearch] :zap: :arrow_up: Update dependency references ([#36148](https://github.com/bitnami/charts/pull/36148))

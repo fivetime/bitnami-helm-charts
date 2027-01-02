@@ -16,6 +16,10 @@ metadata:
   annotations: {{- include "common.tplvalues.render" ( dict "value" $annotations "context" . ) | nindent 4 }}
 spec:
   template:
+    metadata:
+      # The network policies of OpenSearch accept the pods with these labels
+      labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" . ) | nindent 8 }}
+        app.kubernetes.io/component: snapshots
     spec:
       {{- include "opensearch.imagePullSecrets" . | nindent 6 }}
       automountServiceAccountToken: false

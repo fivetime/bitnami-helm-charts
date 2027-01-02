@@ -560,13 +560,11 @@ master:
     ## @param master.networkPolicy.enabled Specifies whether a NetworkPolicy should be created for Master Server
     ##
     enabled: true
-    ## @param master.networkPolicy.allowExternal Don't require server label for connections
-    ## The Policy model to apply. When set to false, only pods with the correct
-    ## server label will have network access to the ports server is listening
-    ## on. When true, server will accept connections from any source
-    ## (with the correct destination port).
+    ## @param master.networkPolicy.allowExternal Accept connections from everywhere. Anyone who connects can read, write and delete files, as there is no authentication by default
+    ## When set to false, only the pods of this release and the pods of the same namespace with the label
+    ## "<fullname>-client: true" have access
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param master.networkPolicy.allowExternalEgress Allow the Master Server pods to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1255,13 +1253,11 @@ volume:
     ## @param volume.networkPolicy.enabled Specifies whether a NetworkPolicy should be created for Volume Server
     ##
     enabled: true
-    ## @param volume.networkPolicy.allowExternal Don't require server label for connections
-    ## The Policy model to apply. When set to false, only pods with the correct
-    ## server label will have network access to the ports server is listening
-    ## on. When true, server will accept connections from any source
-    ## (with the correct destination port).
+    ## @param volume.networkPolicy.allowExternal Accept connections from everywhere. Anyone who connects can read, write and delete files, as there is no authentication by default
+    ## When set to false, only the pods of this release and the pods of the same namespace with the label
+    ## "<fullname>-client: true" have access
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param volume.networkPolicy.allowExternalEgress Allow the Volume Server pods to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1969,13 +1965,11 @@ filer:
     ## @param filer.networkPolicy.enabled Specifies whether a NetworkPolicy should be created for Filer Server
     ##
     enabled: true
-    ## @param filer.networkPolicy.allowExternal Don't require server label for connections
-    ## The Policy model to apply. When set to false, only pods with the correct
-    ## server label will have network access to the ports server is listening
-    ## on. When true, server will accept connections from any source
-    ## (with the correct destination port).
+    ## @param filer.networkPolicy.allowExternal Accept connections from everywhere. Anyone who connects can read, write and delete files, as there is no authentication by default
+    ## When set to false, only the pods of this release and the pods of the same namespace with the label
+    ## "<fullname>-client: true" have access
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param filer.networkPolicy.allowExternalEgress Allow the Filer Server pods to access any range of port and all destinations.
     ##
     allowExternalEgress: true

@@ -11,25 +11,31 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/seaweedfs
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/seaweedfs \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/seaweedfs \
+  --set mariadb.image.repository=bitnamilegacy/mariadb \
+  --set volumePermissions.image.repository=bitnamilegacy/os-shell
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/seaweedfs) 6.0.4，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制访问来源**：SeaweedFS 默认没有认证，能连上 filer、master 或 volume 的人就能读取、写入和删除文件，而上游默认接受任何来源。现在这三个组件的 `networkPolicy.allowExternal` 默认为 `false`，只接受同一个 release 的 Pod，以及同一命名空间里带下面标签的 Pod：
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+```yaml
+<fullname>-client: "true"
+```
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
+使用时请注意：
 
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- 从其他命名空间访问时，用 `*.networkPolicy.ingressNSMatchLabels` 放行；Ingress 控制器和 Prometheus 也属于这种情况。从集群外面访问时，用 `*.networkPolicy.extraIngress` 按地址放行。
+- **S3 和 WebDAV 接口没有改。** 它们默认不启用；启用后默认接受任何来源，并且可以读写 filer 里的文件。S3 请同时设置 `s3.auth.enabled=true`；WebDAV 没有登录功能，请设置 `webdav.networkPolicy.allowExternal=false`。
+- 没有默认启用 JWT（`security.enabled`），因为打开 filer 的 JWT 后，普通的 HTTP 客户端不能再写入。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -407,43 +413,43 @@ If you encounter errors when working with persistent volumes, refer to our [trou
 
 ### Master Server Traffic Exposure Parameters
 
-| Name                                           | Description                                                                                                                      | Value                    |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `master.service.type`                          | Master Server service type                                                                                                       | `ClusterIP`              |
-| `master.service.ports.http`                    | Master Server service HTTP port                                                                                                  | `9333`                   |
-| `master.service.ports.grpc`                    | Master Server service GRPC port                                                                                                  | `19333`                  |
-| `master.service.nodePorts.http`                | Node port for HTTP                                                                                                               | `""`                     |
-| `master.service.nodePorts.grpc`                | Node port for GRPC                                                                                                               | `""`                     |
-| `master.service.clusterIP`                     | Master Server service Cluster IP                                                                                                 | `""`                     |
-| `master.service.loadBalancerIP`                | Master Server service Load Balancer IP                                                                                           | `""`                     |
-| `master.service.loadBalancerSourceRanges`      | Master Server service Load Balancer sources                                                                                      | `[]`                     |
-| `master.service.externalTrafficPolicy`         | Master Server service external traffic policy                                                                                    | `Cluster`                |
-| `master.service.annotations`                   | Additional custom annotations for Master Server service                                                                          | `{}`                     |
-| `master.service.extraPorts`                    | Extra ports to expose in Master Server service (normally used with the `sidecars` value)                                         | `[]`                     |
-| `master.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                                                 | `None`                   |
-| `master.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                      | `{}`                     |
-| `master.service.headless.annotations`          | Annotations for the headless service.                                                                                            | `{}`                     |
-| `master.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created for Master Server                                                            | `true`                   |
-| `master.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                       | `true`                   |
-| `master.networkPolicy.allowExternalEgress`     | Allow the Master Server pods to access any range of port and all destinations.                                                   | `true`                   |
-| `master.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
-| `master.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                               | `[]`                     |
-| `master.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                           | `{}`                     |
-| `master.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                       | `{}`                     |
-| `master.ingress.enabled`                       | Enable ingress record generation for Master Server                                                                               | `false`                  |
-| `master.ingress.pathType`                      | Ingress path type                                                                                                                | `ImplementationSpecific` |
-| `master.ingress.apiVersion`                    | Force Ingress API version (automatically detected if not set)                                                                    | `""`                     |
-| `master.ingress.hostname`                      | Default host for the ingress record                                                                                              | `master.seaweedfs.local` |
-| `master.ingress.ingressClassName`              | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                    | `""`                     |
-| `master.ingress.path`                          | Default path for the ingress record                                                                                              | `/`                      |
-| `master.ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations. | `{}`                     |
-| `master.ingress.tls`                           | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                    | `false`                  |
-| `master.ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                     | `false`                  |
-| `master.ingress.extraHosts`                    | An array with additional hostname(s) to be covered with the ingress record                                                       | `[]`                     |
-| `master.ingress.extraPaths`                    | An array with additional arbitrary paths that may need to be added to the ingress under the main host                            | `[]`                     |
-| `master.ingress.extraTls`                      | TLS configuration for additional hostname(s) to be covered with this ingress record                                              | `[]`                     |
-| `master.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                               | `[]`                     |
-| `master.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                          | `[]`                     |
+| Name                                           | Description                                                                                                                        | Value                    |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `master.service.type`                          | Master Server service type                                                                                                         | `ClusterIP`              |
+| `master.service.ports.http`                    | Master Server service HTTP port                                                                                                    | `9333`                   |
+| `master.service.ports.grpc`                    | Master Server service GRPC port                                                                                                    | `19333`                  |
+| `master.service.nodePorts.http`                | Node port for HTTP                                                                                                                 | `""`                     |
+| `master.service.nodePorts.grpc`                | Node port for GRPC                                                                                                                 | `""`                     |
+| `master.service.clusterIP`                     | Master Server service Cluster IP                                                                                                   | `""`                     |
+| `master.service.loadBalancerIP`                | Master Server service Load Balancer IP                                                                                             | `""`                     |
+| `master.service.loadBalancerSourceRanges`      | Master Server service Load Balancer sources                                                                                        | `[]`                     |
+| `master.service.externalTrafficPolicy`         | Master Server service external traffic policy                                                                                      | `Cluster`                |
+| `master.service.annotations`                   | Additional custom annotations for Master Server service                                                                            | `{}`                     |
+| `master.service.extraPorts`                    | Extra ports to expose in Master Server service (normally used with the `sidecars` value)                                           | `[]`                     |
+| `master.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                                                   | `None`                   |
+| `master.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                        | `{}`                     |
+| `master.service.headless.annotations`          | Annotations for the headless service.                                                                                              | `{}`                     |
+| `master.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created for Master Server                                                              | `true`                   |
+| `master.networkPolicy.allowExternal`           | Accept connections from everywhere. Anyone who connects can read, write and delete files, as there is no authentication by default | `false`                  |
+| `master.networkPolicy.allowExternalEgress`     | Allow the Master Server pods to access any range of port and all destinations.                                                     | `true`                   |
+| `master.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                       | `[]`                     |
+| `master.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                                 | `[]`                     |
+| `master.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                             | `{}`                     |
+| `master.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                         | `{}`                     |
+| `master.ingress.enabled`                       | Enable ingress record generation for Master Server                                                                                 | `false`                  |
+| `master.ingress.pathType`                      | Ingress path type                                                                                                                  | `ImplementationSpecific` |
+| `master.ingress.apiVersion`                    | Force Ingress API version (automatically detected if not set)                                                                      | `""`                     |
+| `master.ingress.hostname`                      | Default host for the ingress record                                                                                                | `master.seaweedfs.local` |
+| `master.ingress.ingressClassName`              | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                      | `""`                     |
+| `master.ingress.path`                          | Default path for the ingress record                                                                                                | `/`                      |
+| `master.ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.   | `{}`                     |
+| `master.ingress.tls`                           | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                      | `false`                  |
+| `master.ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                       | `false`                  |
+| `master.ingress.extraHosts`                    | An array with additional hostname(s) to be covered with the ingress record                                                         | `[]`                     |
+| `master.ingress.extraPaths`                    | An array with additional arbitrary paths that may need to be added to the ingress under the main host                              | `[]`                     |
+| `master.ingress.extraTls`                      | TLS configuration for additional hostname(s) to be covered with this ingress record                                                | `[]`                     |
+| `master.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                                 | `[]`                     |
+| `master.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                            | `[]`                     |
 
 ### Master Server Persistence Parameters
 
@@ -584,43 +590,43 @@ If you encounter errors when working with persistent volumes, refer to our [trou
 
 ### Volume Server Traffic Exposure Parameters
 
-| Name                                           | Description                                                                                                                      | Value                    |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `volume.service.type`                          | Volume Server service type                                                                                                       | `ClusterIP`              |
-| `volume.service.ports.http`                    | Volume Server service HTTP port                                                                                                  | `8080`                   |
-| `volume.service.ports.grpc`                    | Volume Server service GRPC port                                                                                                  | `18080`                  |
-| `volume.service.nodePorts.http`                | Node port for HTTP                                                                                                               | `""`                     |
-| `volume.service.nodePorts.grpc`                | Node port for GRPC                                                                                                               | `""`                     |
-| `volume.service.clusterIP`                     | Volume Server service Cluster IP                                                                                                 | `""`                     |
-| `volume.service.loadBalancerIP`                | Volume Server service Load Balancer IP                                                                                           | `""`                     |
-| `volume.service.loadBalancerSourceRanges`      | Volume Server service Load Balancer sources                                                                                      | `[]`                     |
-| `volume.service.externalTrafficPolicy`         | Volume Server service external traffic policy                                                                                    | `Cluster`                |
-| `volume.service.annotations`                   | Additional custom annotations for Volume Server service                                                                          | `{}`                     |
-| `volume.service.extraPorts`                    | Extra ports to expose in Volume Server service (normally used with the `sidecars` value)                                         | `[]`                     |
-| `volume.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                                                 | `None`                   |
-| `volume.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                      | `{}`                     |
-| `volume.service.headless.annotations`          | Annotations for the headless service.                                                                                            | `{}`                     |
-| `volume.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created for Volume Server                                                            | `true`                   |
-| `volume.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                       | `true`                   |
-| `volume.networkPolicy.allowExternalEgress`     | Allow the Volume Server pods to access any range of port and all destinations.                                                   | `true`                   |
-| `volume.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
-| `volume.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                               | `[]`                     |
-| `volume.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                           | `{}`                     |
-| `volume.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                       | `{}`                     |
-| `volume.ingress.enabled`                       | Enable ingress record generation for Volume Server                                                                               | `false`                  |
-| `volume.ingress.pathType`                      | Ingress path type                                                                                                                | `ImplementationSpecific` |
-| `volume.ingress.apiVersion`                    | Force Ingress API version (automatically detected if not set)                                                                    | `""`                     |
-| `volume.ingress.hostname`                      | Default host for the ingress record                                                                                              | `volume.seaweedfs.local` |
-| `volume.ingress.ingressClassName`              | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                    | `""`                     |
-| `volume.ingress.path`                          | Default path for the ingress record                                                                                              | `/`                      |
-| `volume.ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations. | `{}`                     |
-| `volume.ingress.tls`                           | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                    | `false`                  |
-| `volume.ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                     | `false`                  |
-| `volume.ingress.extraHosts`                    | An array with additional hostname(s) to be covered with the ingress record                                                       | `[]`                     |
-| `volume.ingress.extraPaths`                    | An array with additional arbitrary paths that may need to be added to the ingress under the main host                            | `[]`                     |
-| `volume.ingress.extraTls`                      | TLS configuration for additional hostname(s) to be covered with this ingress record                                              | `[]`                     |
-| `volume.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                               | `[]`                     |
-| `volume.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                          | `[]`                     |
+| Name                                           | Description                                                                                                                        | Value                    |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `volume.service.type`                          | Volume Server service type                                                                                                         | `ClusterIP`              |
+| `volume.service.ports.http`                    | Volume Server service HTTP port                                                                                                    | `8080`                   |
+| `volume.service.ports.grpc`                    | Volume Server service GRPC port                                                                                                    | `18080`                  |
+| `volume.service.nodePorts.http`                | Node port for HTTP                                                                                                                 | `""`                     |
+| `volume.service.nodePorts.grpc`                | Node port for GRPC                                                                                                                 | `""`                     |
+| `volume.service.clusterIP`                     | Volume Server service Cluster IP                                                                                                   | `""`                     |
+| `volume.service.loadBalancerIP`                | Volume Server service Load Balancer IP                                                                                             | `""`                     |
+| `volume.service.loadBalancerSourceRanges`      | Volume Server service Load Balancer sources                                                                                        | `[]`                     |
+| `volume.service.externalTrafficPolicy`         | Volume Server service external traffic policy                                                                                      | `Cluster`                |
+| `volume.service.annotations`                   | Additional custom annotations for Volume Server service                                                                            | `{}`                     |
+| `volume.service.extraPorts`                    | Extra ports to expose in Volume Server service (normally used with the `sidecars` value)                                           | `[]`                     |
+| `volume.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                                                   | `None`                   |
+| `volume.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                        | `{}`                     |
+| `volume.service.headless.annotations`          | Annotations for the headless service.                                                                                              | `{}`                     |
+| `volume.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created for Volume Server                                                              | `true`                   |
+| `volume.networkPolicy.allowExternal`           | Accept connections from everywhere. Anyone who connects can read, write and delete files, as there is no authentication by default | `false`                  |
+| `volume.networkPolicy.allowExternalEgress`     | Allow the Volume Server pods to access any range of port and all destinations.                                                     | `true`                   |
+| `volume.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                       | `[]`                     |
+| `volume.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                                 | `[]`                     |
+| `volume.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                             | `{}`                     |
+| `volume.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                         | `{}`                     |
+| `volume.ingress.enabled`                       | Enable ingress record generation for Volume Server                                                                                 | `false`                  |
+| `volume.ingress.pathType`                      | Ingress path type                                                                                                                  | `ImplementationSpecific` |
+| `volume.ingress.apiVersion`                    | Force Ingress API version (automatically detected if not set)                                                                      | `""`                     |
+| `volume.ingress.hostname`                      | Default host for the ingress record                                                                                                | `volume.seaweedfs.local` |
+| `volume.ingress.ingressClassName`              | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                      | `""`                     |
+| `volume.ingress.path`                          | Default path for the ingress record                                                                                                | `/`                      |
+| `volume.ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.   | `{}`                     |
+| `volume.ingress.tls`                           | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                      | `false`                  |
+| `volume.ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                       | `false`                  |
+| `volume.ingress.extraHosts`                    | An array with additional hostname(s) to be covered with the ingress record                                                         | `[]`                     |
+| `volume.ingress.extraPaths`                    | An array with additional arbitrary paths that may need to be added to the ingress under the main host                              | `[]`                     |
+| `volume.ingress.extraTls`                      | TLS configuration for additional hostname(s) to be covered with this ingress record                                                | `[]`                     |
+| `volume.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                                 | `[]`                     |
+| `volume.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                            | `[]`                     |
 
 ### Volume Server Persistence Parameters
 
@@ -767,43 +773,43 @@ enabled = false
 
 ### Filer Server Traffic Exposure Parameters
 
-| Name                                          | Description                                                                                                                      | Value                    |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `filer.service.type`                          | Filer Server service type                                                                                                        | `ClusterIP`              |
-| `filer.service.ports.http`                    | Filer Server service HTTP port                                                                                                   | `8888`                   |
-| `filer.service.ports.grpc`                    | Filer Server service GRPC port                                                                                                   | `18888`                  |
-| `filer.service.nodePorts.http`                | Node port for HTTP                                                                                                               | `""`                     |
-| `filer.service.nodePorts.grpc`                | Node port for GRPC                                                                                                               | `""`                     |
-| `filer.service.clusterIP`                     | Filer Server service Cluster IP                                                                                                  | `""`                     |
-| `filer.service.loadBalancerIP`                | Filer Server service Load Balancer IP                                                                                            | `""`                     |
-| `filer.service.loadBalancerSourceRanges`      | Filer Server service Load Balancer sources                                                                                       | `[]`                     |
-| `filer.service.externalTrafficPolicy`         | Filer Server service external traffic policy                                                                                     | `Cluster`                |
-| `filer.service.annotations`                   | Additional custom annotations for Filer Server service                                                                           | `{}`                     |
-| `filer.service.extraPorts`                    | Extra ports to expose in Filer Server service (normally used with the `sidecars` value)                                          | `[]`                     |
-| `filer.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                                                 | `None`                   |
-| `filer.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                      | `{}`                     |
-| `filer.service.headless.annotations`          | Annotations for the headless service.                                                                                            | `{}`                     |
-| `filer.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created for Filer Server                                                             | `true`                   |
-| `filer.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                       | `true`                   |
-| `filer.networkPolicy.allowExternalEgress`     | Allow the Filer Server pods to access any range of port and all destinations.                                                    | `true`                   |
-| `filer.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
-| `filer.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                               | `[]`                     |
-| `filer.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                           | `{}`                     |
-| `filer.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                       | `{}`                     |
-| `filer.ingress.enabled`                       | Enable ingress record generation for Filer Server                                                                                | `false`                  |
-| `filer.ingress.pathType`                      | Ingress path type                                                                                                                | `ImplementationSpecific` |
-| `filer.ingress.apiVersion`                    | Force Ingress API version (automatically detected if not set)                                                                    | `""`                     |
-| `filer.ingress.hostname`                      | Default host for the ingress record                                                                                              | `filer.seaweedfs.local`  |
-| `filer.ingress.ingressClassName`              | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                    | `""`                     |
-| `filer.ingress.path`                          | Default path for the ingress record                                                                                              | `/`                      |
-| `filer.ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations. | `{}`                     |
-| `filer.ingress.tls`                           | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                    | `false`                  |
-| `filer.ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                     | `false`                  |
-| `filer.ingress.extraHosts`                    | An array with additional hostname(s) to be covered with the ingress record                                                       | `[]`                     |
-| `filer.ingress.extraPaths`                    | An array with additional arbitrary paths that may need to be added to the ingress under the main host                            | `[]`                     |
-| `filer.ingress.extraTls`                      | TLS configuration for additional hostname(s) to be covered with this ingress record                                              | `[]`                     |
-| `filer.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                               | `[]`                     |
-| `filer.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                          | `[]`                     |
+| Name                                          | Description                                                                                                                        | Value                    |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `filer.service.type`                          | Filer Server service type                                                                                                          | `ClusterIP`              |
+| `filer.service.ports.http`                    | Filer Server service HTTP port                                                                                                     | `8888`                   |
+| `filer.service.ports.grpc`                    | Filer Server service GRPC port                                                                                                     | `18888`                  |
+| `filer.service.nodePorts.http`                | Node port for HTTP                                                                                                                 | `""`                     |
+| `filer.service.nodePorts.grpc`                | Node port for GRPC                                                                                                                 | `""`                     |
+| `filer.service.clusterIP`                     | Filer Server service Cluster IP                                                                                                    | `""`                     |
+| `filer.service.loadBalancerIP`                | Filer Server service Load Balancer IP                                                                                              | `""`                     |
+| `filer.service.loadBalancerSourceRanges`      | Filer Server service Load Balancer sources                                                                                         | `[]`                     |
+| `filer.service.externalTrafficPolicy`         | Filer Server service external traffic policy                                                                                       | `Cluster`                |
+| `filer.service.annotations`                   | Additional custom annotations for Filer Server service                                                                             | `{}`                     |
+| `filer.service.extraPorts`                    | Extra ports to expose in Filer Server service (normally used with the `sidecars` value)                                            | `[]`                     |
+| `filer.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                                                   | `None`                   |
+| `filer.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                        | `{}`                     |
+| `filer.service.headless.annotations`          | Annotations for the headless service.                                                                                              | `{}`                     |
+| `filer.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created for Filer Server                                                               | `true`                   |
+| `filer.networkPolicy.allowExternal`           | Accept connections from everywhere. Anyone who connects can read, write and delete files, as there is no authentication by default | `false`                  |
+| `filer.networkPolicy.allowExternalEgress`     | Allow the Filer Server pods to access any range of port and all destinations.                                                      | `true`                   |
+| `filer.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                       | `[]`                     |
+| `filer.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy (ignored if allowExternalEgress=true)                                                 | `[]`                     |
+| `filer.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                             | `{}`                     |
+| `filer.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                         | `{}`                     |
+| `filer.ingress.enabled`                       | Enable ingress record generation for Filer Server                                                                                  | `false`                  |
+| `filer.ingress.pathType`                      | Ingress path type                                                                                                                  | `ImplementationSpecific` |
+| `filer.ingress.apiVersion`                    | Force Ingress API version (automatically detected if not set)                                                                      | `""`                     |
+| `filer.ingress.hostname`                      | Default host for the ingress record                                                                                                | `filer.seaweedfs.local`  |
+| `filer.ingress.ingressClassName`              | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                      | `""`                     |
+| `filer.ingress.path`                          | Default path for the ingress record                                                                                                | `/`                      |
+| `filer.ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.   | `{}`                     |
+| `filer.ingress.tls`                           | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                      | `false`                  |
+| `filer.ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                       | `false`                  |
+| `filer.ingress.extraHosts`                    | An array with additional hostname(s) to be covered with the ingress record                                                         | `[]`                     |
+| `filer.ingress.extraPaths`                    | An array with additional arbitrary paths that may need to be added to the ingress under the main host                              | `[]`                     |
+| `filer.ingress.extraTls`                      | TLS configuration for additional hostname(s) to be covered with this ingress record                                                | `[]`                     |
+| `filer.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                                 | `[]`                     |
+| `filer.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                            | `[]`                     |
 
 ### Filer Server Persistence Parameters
 
@@ -1344,6 +1350,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/seawe
 > **Tip**: You can use the default [values.yaml](https://github.com/bitnami/charts/blob/main/template/seaweedfs/values.yaml)
 
 ## Upgrading
+
+### To 7.0.0
+
+**从 release 以外直接连接 filer、master 或 volume 的客户端会被拦下。** 升级前请给它们加上标签，或者按[本 fork 的改动](#本-fork-的改动)里的说明放行。需要保持原样的，把 `filer`、`master` 和 `volume` 的 `networkPolicy.allowExternal` 设为 `true`，这时任何能连上的人都可以读写和删除文件。
 
 ### To 6.0.0
 

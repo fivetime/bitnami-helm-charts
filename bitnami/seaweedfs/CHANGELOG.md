@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.0 (2027-01-02)
+
+* [bitnami/seaweedfs] Accept connections to the master, volume and filer servers only from the same release and from labeled pods by default
+
 ## 6.0.4 (2025-12-02)
 
 * [bitnami/seaweedfs] Fix volume-permissions initContainer ([#36397](https://github.com/bitnami/charts/pull/36397))

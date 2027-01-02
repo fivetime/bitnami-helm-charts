@@ -968,6 +968,44 @@ cassandra:
     password: ""
     existingSecret: ""
   replicaCount: 1
+  ## @param cassandra.lifecycleHooks [object] LifecycleHooks of the Cassandra containers. The default postStart hook disables the default superuser of Cassandra, whose password is public. The default preStop hook is the one of the Cassandra chart
+  ##
+  lifecycleHooks:
+    postStart:
+      exec:
+        command:
+          - bash
+          - -ec
+          - |
+            # Run in the background: Cassandra needs some time to accept connections, and the container is not started until the hook ends
+            (
+              . /opt/bitnami/scripts/libbitnami.sh
+              . /opt/bitnami/scripts/libcassandra.sh
+              . /opt/bitnami/scripts/cassandra-env.sh
+              # Nothing to do when the default user is the one in use, as its password was already changed
+              [[ "$DB_USER" == "cassandra" ]] && exit 0
+              cql="ALTER ROLE cassandra WITH PASSWORD = '$(generate_random_string -t alphanumeric -c 32)' AND SUPERUSER = false AND LOGIN = false;"
+              until echo "$cql" | cassandra_execute; do sleep 10; done
+              info "The default user cassandra is disabled"
+            ) >/proc/1/fd/1 2>&1 </dev/null &
+    preStop:
+      exec:
+        command:
+          - bash
+          - -ec
+          - '{{ ternary "nodetool drain" "nodetool decommission" .Values.persistence.enabled }}'
+  ## @param cassandra.networkPolicy.allowExternal Accept connections to Cassandra from any source. When set to false, only the pods of the same release and the pods with the label `<cassandra fullname>-client: "true"` are accepted
+  ## @param cassandra.networkPolicy.extraIngress [array] Extra ingress rules for Cassandra. The default rule accepts the other pods of the release
+  ##
+  networkPolicy:
+    allowExternal: false
+    extraIngress:
+      - ports:
+          - port: 9042
+        from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: '{{ .Release.Name }}'
   ## External Cassandra configuration
   ## All of these values are only used when cassandra.enabled is set to false
   ## @param cassandra.external.hosts List of Cassandra hosts

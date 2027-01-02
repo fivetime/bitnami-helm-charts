@@ -21,12 +21,15 @@ helm install my-release fivetime/kong \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/kong) 15.4.23，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 16.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/kong) 15.4.23，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 16.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **管理接口默认只能在 Pod 内访问**：Kong 的管理接口（8001、8444）没有认证，能连上的人可以随意修改路由和插件。上游没有设置监听地址，镜像默认监听所有地址，NetworkPolicy 也放行了这两个端口。现在没有设置 `service.exposeAdmin=true` 时，只监听 `127.0.0.1`，NetworkPolicy 也不放行。
+- **停用自带 Cassandra 的默认账号**：上游会新建一个管理员，但出厂的超级用户 `cassandra`（密码也是 `cassandra`）还能登录。现在 Cassandra 每次启动后都会停用它。
+- **默认限制自带 Cassandra 的访问来源**：上游默认接受任何来源。现在只接受同一个 release 的 Pod，以及同一命名空间里带标签 `<Cassandra 的 fullname>-client: "true"` 的 Pod。
 
 使用时请注意：
 
+- Cassandra 刚启动时，默认账号要等几秒到几十秒才会停用，日志里出现 `The default user cassandra is disabled` 就是已经停用。自己设置 `cassandra.lifecycleHooks.postStart` 会替换掉这个处理；设置 `cassandra.networkPolicy.extraIngress` 会替换掉默认规则，请把 `values.yaml` 里的默认规则一起写上。改了 `cassandra.containerPorts.cql` 的，也要改规则里的端口。
 - **安装时不要加 `--wait`**（`helm install --atomic` 也一样）：数据库由安装后才运行的任务初始化，而加了 `--wait` 的 Helm 会先等 Kong 就绪，两边互相等待，直到超时。
 - 临时使用管理接口时，用 `kubectl port-forward` 连接 Pod 的 8001 端口。Kong Ingress Controller 与 Kong 在同一个 Pod 里，不受影响。
 - 设置 `service.exposeAdmin=true` 后，任何能连上的人都可以修改网关。请同时设置 `networkPolicy.allowExternal=false` 来限制来源；这也会限制代理端口，需要用 `networkPolicy.extraIngress` 放行正常的访问。
@@ -517,6 +520,9 @@ As an alternative, you can use of the preset configurations for pod affinity, po
 | `cassandra.dbUser.password`                    | Password for `cassandra.dbUser.user`. Randomly generated if empty                                                                                                                                          | `""`    |
 | `cassandra.dbUser.existingSecret`              | Name of existing secret to use for Cassandra credentials                                                                                                                                                   | `""`    |
 | `cassandra.replicaCount`                       | Number of Cassandra replicas                                                                                                                                                                               | `1`     |
+| `cassandra.lifecycleHooks`                     | LifecycleHooks of the Cassandra containers. The default postStart hook disables the default superuser of Cassandra, whose password is public. The default preStop hook is the one of the Cassandra chart   | `{}`    |
+| `cassandra.networkPolicy.allowExternal`        | Accept connections to Cassandra from any source. When set to false, only the pods of the same release and the pods with the label `<cassandra fullname>-client: "true"` are accepted                       | `false` |
+| `cassandra.networkPolicy.extraIngress`         | Extra ingress rules for Cassandra. The default rule accepts the other pods of the release                                                                                                                  | `[]`    |
 | `cassandra.external.hosts`                     | List of Cassandra hosts                                                                                                                                                                                    | `[]`    |
 | `cassandra.external.port`                      | Cassandra port number                                                                                                                                                                                      | `9042`  |
 | `cassandra.external.user`                      | Username of the external cassandra installation                                                                                                                                                            | `""`    |
@@ -574,6 +580,14 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/kong
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 16.1.0
+
+只影响设置了 `cassandra.enabled=true` 的部署，其他部署不需要改动。Kong 从 3.4 起已经不支持 Cassandra，新部署请用 PostgreSQL。
+
+**从 release 以外直接连接自带 Cassandra 的程序会被拦下，包括采集指标的 Prometheus；用默认账号 `cassandra` 登录的也会被拒绝。** 升级前请给客户端加上标签 `<Cassandra 的 fullname>-client: "true"`，或者用 `cassandra.networkPolicy.ingressNSMatchLabels` 放行，并改用 chart 建的账号。
+
+升级时 Cassandra 会重启。以前能连上它的程序都可能用默认账号读写数据或新建账号，升级后请用 `LIST ROLES;` 检查一遍。
 
 ### To 16.0.0
 

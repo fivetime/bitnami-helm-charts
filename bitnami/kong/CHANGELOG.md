@@ -1,5 +1,9 @@
 # Changelog
 
+## 16.1.0 (2027-01-02)
+
+* [bitnami/kong] Disable the default superuser of Cassandra and accept connections to it only from the same release and from labeled pods by default (only when cassandra.enabled is set)
+
 ## 16.0.0 (2027-01-02)
 
 * [bitnami/kong] Do not expose the Admin API to other pods unless service.exposeAdmin is set

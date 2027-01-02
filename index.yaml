@@ -4320,6 +4320,70 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 3.5.3
+    created: "2027-01-02T08:04:17.088176119Z"
+    dependencies:
+    - alias: grafanaalloy
+      condition: grafanaalloy.enabled
+      name: grafana-alloy
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 1.x.x
+    - alias: memcachedchunks
+      condition: memcachedchunks.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedfrontend
+      condition: memcachedfrontend.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedindexqueries
+      condition: memcachedindexqueries.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedindexwrites
+      condition: memcachedindexwrites.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Grafana Loki is a horizontally scalable, highly available, and multi-tenant
+      log aggregation system. It provides real-time long tailing and full persistence
+      to object storage.
+    digest: 33b2c611fb978b4906e920fa3f5a24577fd259ed599bafd2cc5458fe057f9c01
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/grafana-loki/img/grafana-loki-stack-220x234.png
+    keywords:
+    - grafana
+    - tracing
+    - metrics
+    - infrastructure
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: grafana-loki
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/grafana-loki
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/grafana-loki-7.0.0/grafana-loki-7.0.0.tgz
+    version: 7.0.0
+  - annotations:
+      images: |
+        - name: grafana-loki
+          image: docker.io/bitnami/grafana-loki:3.5.3-debian-12-r2
+        - name: nginx
+          image: docker.io/bitnami/nginx:1.29.1-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 3.5.3
     created: "2026-02-05T02:55:25.114073798Z"
     dependencies:
     - alias: grafanaalloy
@@ -9100,6 +9164,42 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 3.2.0
+    created: "2027-01-02T08:04:17.314252608Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: OpenSearch is a scalable open-source solution for search, analytics,
+      and observability. Features full-text queries, natural language processing,
+      custom dictionaries, amongst others.
+    digest: 018bd39b2a5c5efda4e0943a2db778281fe0c1796d9074c9e031dc7d50599a66
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/opensearch/img/opensearch-stack-220x234.png
+    keywords:
+    - opensearch
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: opensearch
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/opensearch
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/opensearch-3.0.0/opensearch-3.0.0.tgz
+    version: 3.0.0
+  - annotations:
+      images: |
+        - name: opensearch
+          image: docker.io/bitnami/opensearch:3.2.0-debian-12-r0
+        - name: opensearch-dashboards
+          image: docker.io/bitnami/opensearch-dashboards:3.2.0-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 3.2.0
     created: "2026-02-05T02:55:25.445334977Z"
     dependencies:
     - name: common
@@ -11301,6 +11401,46 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 9.9.0
+    created: "2027-01-02T08:04:17.53044495Z"
+    dependencies:
+    - condition: zookeeper.enabled
+      name: zookeeper
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 13.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Apache Solr is an extremely powerful, open source enterprise search
+      platform built on Apache Lucene. It is highly reliable and flexible, scalable,
+      and designed to add value very quickly after launch.
+    digest: 466131fc162dee4c21e8989355b6d7ff8cbad66a490e3b7172de2aec9168c903
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/solr/img/solr-stack-220x234.png
+    keywords:
+    - solr
+    - zookeeper
+    - apache
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: solr
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/solr
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/solr-12.0.1/solr-12.0.1.tgz
+    version: 12.0.1
+  - annotations:
+      images: |
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+        - name: solr
+          image: docker.io/bitnami/solr:9.9.0-debian-12-r1
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 9.9.0
     created: "2027-01-02T07:28:52.800771449Z"
     dependencies:
     - condition: zookeeper.enabled
@@ -13381,4 +13521,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T07:53:49.657408603Z"
+generated: "2027-01-02T08:04:17.530644129Z"

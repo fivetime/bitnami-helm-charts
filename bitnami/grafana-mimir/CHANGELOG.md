@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.0.0 (2027-01-02)
+
+* [bitnami/grafana-mimir] Require a login in the gateway by default, and fix the password check
+
 ## 5.0.0 (2027-01-02)
 
 * [bitnami/grafana-mimir] Restrict the access to the internal ports and the cache

@@ -137,6 +137,22 @@ Get the Loki configuration configmap.
 {{- end -}}
 
 {{/*
+Return the password of the gateway, encoded in base64. It is stored in the values because two secrets need the same generated password.
+*/}}
+{{- define "grafana-loki.gateway.password" -}}
+{{- if not (hasKey .Values.gateway.auth "managedPassword") -}}
+    {{- $password := "" -}}
+    {{- if .Values.gateway.auth.existingSecret -}}
+        {{- $password = .Values.gateway.auth.password | toString | b64enc -}}
+    {{- else -}}
+        {{- $password = include "common.secrets.passwords.manage" (dict "secret" (include "grafana-loki.gateway.fullname" .) "key" "password" "providedValues" (list "gateway.auth.password") "honorProvidedValues" true "failOnNew" (empty .Values.gateway.auth.password) "context" $) | trimAll "\"" -}}
+    {{- end -}}
+    {{- $_ := set .Values.gateway.auth "managedPassword" $password -}}
+{{- end -}}
+{{- .Values.gateway.auth.managedPassword -}}
+{{- end -}}
+
+{{/*
 Get the gateway configuration secret.
 */}}
 {{- define "grafana-loki.gateway.secretName" -}}
@@ -269,11 +285,21 @@ Compile all warnings into a single message.
 {{- $messages := append $messages (include "grafana-loki.validateValues.memcachedIndexWrites" .) -}}
 {{- $messages := append $messages (include "grafana-loki.validateValues.memcachedIndexQueries" .) -}}
 {{- $messages := append $messages (include "grafana-loki.validateValues.memcachedFrontend" .) -}}
+{{- $messages := append $messages (include "grafana-loki.validateValues.alloyPassword" .) -}}
 {{- $messages := without $messages "" -}}
 {{- $message := join "\n" $messages -}}
 
 {{- if $message -}}
 {{-   printf "\nVALUES VALIDATION:\n%s" $message -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Validate values of Grafana Loki - Password of Grafana Alloy */}}
+{{- define "grafana-loki.validateValues.alloyPassword" -}}
+{{- if and .Values.gateway.enabled .Values.gateway.auth.enabled .Values.gateway.auth.existingSecret (not .Values.gateway.auth.password) .Values.grafanaalloy.enabled .Values.grafanaalloy.alloy.createSecret -}}
+grafana-loki: Password of Grafana Alloy
+    Grafana Alloy cannot read the password in the secret of the gateway, so Loki rejects its logs.
+    Please set the same password in the values (--set gateway.auth.password=PASSWORD)
 {{- end -}}
 {{- end -}}
 

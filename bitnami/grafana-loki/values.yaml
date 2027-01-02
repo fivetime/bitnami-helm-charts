@@ -786,13 +786,13 @@ gateway:
   ## @param gateway.replicaCount Number of Gateway replicas to deploy
   ##
   replicaCount: 1
-  ## @param gateway.auth.enabled Enable basic auth
+  ## @param gateway.auth.enabled Require a username and a password in the gateway
   ## @param gateway.auth.username Basic auth username
-  ## @param gateway.auth.password Basic auth password
-  ## @param gateway.auth.existingSecret Name of a secret containing the Basic auth password
+  ## @param gateway.auth.password Basic auth password. Generated on new installations when it is empty. It is required to upgrade a release that did not have it
+  ## @param gateway.auth.existingSecret Name of a secret containing the Basic auth credentials, in the key htpasswd. Set gateway.auth.password as well when Grafana Alloy is enabled
   ##
   auth:
-    enabled: false
+    enabled: true
     username: "user"
     password: ""
     existingSecret: ""

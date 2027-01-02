@@ -27,13 +27,17 @@ helm install my-release fivetime/grafana-loki \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/grafana-loki) 6.0.8，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/grafana-loki) 6.0.8，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **默认限制各组件和缓存的访问来源**：Loki 的组件和 Memcached 都没有登录功能，能连上的人可以读写日志和缓存，还可以提交删除日志的请求。上游默认接受任何来源，现在只接受同一个 release 的 Pod，以及同一命名空间里带指定标签的 Pod。
+- **网关（gateway）默认需要登录**：上游默认不用登录，能连上的人可以读写全部日志。现在用户名是 `user`，密码自动生成，保存在 Secret `<fullname>-gateway` 的 `password` 里，自带的 Alloy 会自动使用。校验密码的方式也换了：网关每个请求都要校验一次，上游用的 bcrypt 很慢，在网关默认的 CPU 限制下，每个请求要等半秒以上。
+- **修复开启登录但没有设置密码时，密码为空的问题**。
 
 使用时请注意：
 
-- **网关（gateway）仍然接受任何来源，默认也不需要登录**：能连上的人可以写入和查询全部日志。建议设置 `gateway.auth.enabled=true`，并用 `gateway.auth.password` 或 `gateway.auth.existingSecret` 指定密码，然后在采集程序和 Grafana 里填上用户名（默认 `user`）和密码。不需要从其他命名空间访问时，把 `gateway.networkPolicy.allowExternal` 设为 `false`。
+- **网关（gateway）仍然接受任何来源**，但需要用户名和密码。不需要从其他命名空间访问时，把 `gateway.networkPolicy.allowExternal` 设为 `false`。
+- **用 `gateway.auth.existingSecret` 提供密码时**，Secret 里要有 `htpasswd`，内容是一行 `用户名:密码`，密码写成 nginx 支持的格式，例如 `{PLAIN}密码`。不要用 bcrypt，原因见上面。自带的 Alloy 读不到这个 Secret，还要把同一个密码写进 `gateway.auth.password`。
+- **密码会明文传输**：网关默认用 HTTP。
 - 所有写入和查询都应该经过网关。网关不转发删除日志的请求，需要删除时请直接连接 compactor。
 - 需要直接连接某个组件时，用它的 `networkPolicy.ingressNSMatchLabels` 放行；Prometheus 在其他命名空间、需要采集各组件的指标时，也要给每个组件都设置。从集群外面访问时，用 `extraIngress` 按地址放行。
 - 自己设置 `memcachedchunks.networkPolicy.extraIngress` 等参数时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Loki 连不上缓存。
@@ -389,10 +393,10 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `gateway.extraArgs`                                         | Additional container args (will be concatenated to args, unless diagnosticMode is enabled)                                                                                                                                        | `[]`                    |
 | `gateway.verboseLogging`                                    | Show the gateway access_log                                                                                                                                                                                                       | `false`                 |
 | `gateway.replicaCount`                                      | Number of Gateway replicas to deploy                                                                                                                                                                                              | `1`                     |
-| `gateway.auth.enabled`                                      | Enable basic auth                                                                                                                                                                                                                 | `false`                 |
+| `gateway.auth.enabled`                                      | Require a username and a password in the gateway                                                                                                                                                                                  | `true`                  |
 | `gateway.auth.username`                                     | Basic auth username                                                                                                                                                                                                               | `user`                  |
-| `gateway.auth.password`                                     | Basic auth password                                                                                                                                                                                                               | `""`                    |
-| `gateway.auth.existingSecret`                               | Name of a secret containing the Basic auth password                                                                                                                                                                               | `""`                    |
+| `gateway.auth.password`                                     | Basic auth password. Generated on new installations when it is empty. It is required to upgrade a release that did not have it                                                                                                    | `""`                    |
+| `gateway.auth.existingSecret`                               | Name of a secret containing the Basic auth credentials, in the key htpasswd. Set gateway.auth.password as well when Grafana Alloy is enabled                                                                                      | `""`                    |
 | `gateway.livenessProbe.enabled`                             | Enable livenessProbe on Gateway nodes                                                                                                                                                                                             | `true`                  |
 | `gateway.livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                                                                           | `10`                    |
 | `gateway.livenessProbe.periodSeconds`                       | Period seconds for livenessProbe                                                                                                                                                                                                  | `10`                    |
@@ -1558,6 +1562,20 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/grafa
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 8.0.0
+
+**网关默认需要登录，没有用户名和密码的程序会被拒绝，包括自己部署的采集程序和 Grafana。** 已有的部署升级时，必须选择下面的一种做法，否则升级会报错，提示缺少 `gateway.auth.password`：
+
+- **开启登录（推荐）**：第一次升级时自己定一个密码，以后升级会沿用，不用再传。升级后在自己部署的采集程序和 Grafana 里填上用户名（默认 `user`）和密码：
+
+  ```console
+  helm upgrade my-release fivetime/grafana-loki --version 8.0.0 --set gateway.auth.password=NEW_PASSWORD
+  ```
+
+- **暂时保持原样**：设置 `gateway.auth.enabled=false`。
+
+自带的 Alloy 会自动换成新密码。在它重新加载配置之前，写入会被拒绝并自动重试。
 
 ### To 7.0.0
 

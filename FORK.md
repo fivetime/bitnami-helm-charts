@@ -76,8 +76,8 @@ helm repo update
 | [elasticsearch](bitnami/elasticsearch) | 默认只接受同一个 release 和带指定标签的 Pod 访问，启用启动探针，避免启动慢时被反复重启，自动生成的节点证书有效期改为 10 年 |
 | [envoy-gateway](bitnami/envoy-gateway) | 修正控制器与证书任务写反的 ServiceAccount，补齐 `list` 权限，服务名固定为 `envoy-gateway` |
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |
-| [grafana-loki](bitnami/grafana-loki) | 内部端口和缓存默认只接受同一个 release 和带指定标签的 Pod 访问 |
-| [grafana-mimir](bitnami/grafana-mimir) | 内部端口和缓存默认只接受同一个 release 的 Pod 访问，MinIO 的数据桶默认不公开 |
+| [grafana-loki](bitnami/grafana-loki) | 内部端口和缓存默认只接受同一个 release 和带指定标签的 Pod 访问，网关默认需要登录 |
+| [grafana-mimir](bitnami/grafana-mimir) | 内部端口和缓存默认只接受同一个 release 的 Pod 访问，网关默认需要登录并修复了密码校验，MinIO 的数据桶默认不公开 |
 | [grafana-tempo](bitnami/grafana-tempo) | 查询接口、内部端口和缓存默认只接受同一个 release 的 Pod 访问 |
 | [harbor](bitnami/harbor) | 自带的 Redis、任务服务和 Trivy 默认只接受同一个 release 的 Harbor 访问，修复升级时卡住 |
 | [jaeger](bitnami/jaeger) | 查询界面默认只接受同一个 release 和带指定标签的 Pod 访问，修正它的 NetworkPolicy，停用自带 Cassandra 的默认账号并限制来源 |

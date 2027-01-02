@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.0.0 (2027-01-02)
+
+* [bitnami/grafana-loki] Require a login in the gateway by default
+
 ## 7.0.0 (2027-01-02)
 
 * [bitnami/grafana-loki] Accept connections to the components and to Memcached only from the same release and from labeled pods by default

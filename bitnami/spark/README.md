@@ -11,25 +11,29 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/spark
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/spark \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/spark
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/spark) 10.0.4，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 11.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制访问来源**：Spark 默认没有认证，能连上 master 的人就能在 worker 上运行任意代码，而上游默认接受任何来源。现在 `master.networkPolicy.allowExternal` 和 `worker.networkPolicy.allowExternal` 默认为 `false`，只接受同一个 release 的 Pod，以及同一命名空间里带下面标签的 Pod：
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+```yaml
+<fullname>-master: "true"   # 提交任务、打开 master 界面
+<fullname>-worker: "true"   # 连接 worker 和 executor
+```
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
+使用时请注意：
 
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- 从其他命名空间访问时，用 `*.networkPolicy.ingressNSMatchLabels` 放行；Ingress 控制器也属于这种情况。从集群外面访问时，用 `*.networkPolicy.extraIngress` 按地址放行。
+- 没有改为默认打开 `security.rpc.authenticationEnabled`，因为打开后不能再向集群提交任务，见 [SPARK-25078](https://issues.apache.org/jira/browse/SPARK-25078)。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -307,7 +311,7 @@ As an alternative, you can use the preset configurations for pod affinity, pod a
 | `master.customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                                                                                            | `{}`             |
 | `master.customStartupProbe`                                | Custom startupProbe that overrides the default one                                                                                                                                                                              | `{}`             |
 | `master.networkPolicy.enabled`                             | Specifies whether a NetworkPolicy should be created                                                                                                                                                                             | `true`           |
-| `master.networkPolicy.allowExternal`                       | Don't require client label for connections                                                                                                                                                                                      | `true`           |
+| `master.networkPolicy.allowExternal`                       | Accept connections from everywhere. Anyone who connects can run code in the workers, as there is no authentication by default                                                                                                   | `false`          |
 | `master.networkPolicy.allowExternalEgress`                 | Allow the pod to access any range of port and all destinations.                                                                                                                                                                 | `true`           |
 | `master.networkPolicy.extraIngress`                        | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                    | `[]`             |
 | `master.networkPolicy.extraEgress`                         | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                    | `[]`             |
@@ -403,7 +407,7 @@ As an alternative, you can use the preset configurations for pod affinity, pod a
 | `worker.customReadinessProbe`                              | Custom readinessProbe that overrides the default one                                                                                                                                                                            | `{}`             |
 | `worker.customStartupProbe`                                | Custom startupProbe that overrides the default one                                                                                                                                                                              | `{}`             |
 | `worker.networkPolicy.enabled`                             | Specifies whether a NetworkPolicy should be created                                                                                                                                                                             | `true`           |
-| `worker.networkPolicy.allowExternal`                       | Don't require client label for connections                                                                                                                                                                                      | `true`           |
+| `worker.networkPolicy.allowExternal`                       | Accept connections from everywhere. Anyone who connects can run code in the workers, as there is no authentication by default                                                                                                   | `false`          |
 | `worker.networkPolicy.allowExternalEgress`                 | Allow the pod to access any range of port and all destinations.                                                                                                                                                                 | `true`           |
 | `worker.networkPolicy.extraIngress`                        | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                    | `[]`             |
 | `worker.networkPolicy.extraEgress`                         | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                    | `[]`             |
@@ -526,6 +530,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/spark
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 11.0.0
+
+**从 release 以外连接 Spark 的客户端会被拦下。** 升级前请给它们加上标签，或者按[本 fork 的改动](#本-fork-的改动)里的说明放行。需要保持原样的，把 `master.networkPolicy.allowExternal` 和 `worker.networkPolicy.allowExternal` 设为 `true`，这时任何能连上的人都可以运行代码。
 
 ### To 9.3.0
 

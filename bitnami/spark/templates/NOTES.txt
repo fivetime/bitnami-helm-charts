@@ -2,10 +2,6 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-⚠ WARNING: Since August 28th, 2025, only a limited subset of images/charts are available for free.
-    Subscribe to Bitnami Secure Images to receive continued support and security updates.
-    More info at https://bitnami.com and https://github.com/bitnami/containers/issues/83267
-
 ** Please be patient while the chart is being deployed **
 
 {{- if .Values.diagnosticMode.enabled }}
@@ -58,6 +54,16 @@ In order to replicate the container startup scripts execute this command:
 {{- end }}
 
 2. Submit an application to the cluster:
+{{- if and .Values.master.networkPolicy.enabled .Values.master.networkPolicy.allowExternal (not .Values.security.rpc.authenticationEnabled) }}
+
+  WARNING: master.networkPolicy.allowExternal is true. Everyone who reaches the master can run code in the workers.
+{{- else if and .Values.master.networkPolicy.enabled (not .Values.master.networkPolicy.allowExternal) }}
+
+  Only the pods of this release, and the pods of this namespace with these labels, can connect to the cluster:
+
+    {{ include "common.names.fullname" . }}-master: "true"
+    {{ include "common.names.fullname" . }}-worker: "true"
+{{- end }}
 
   To submit an application to the cluster the spark-submit script must be used. That script can be
   obtained at https://github.com/apache/spark/tree/master/bin. Also you can use kubectl run.
@@ -73,6 +79,7 @@ In order to replicate the container startup scripts execute this command:
   export SUBMIT_IP=$(kubectl get nodes --namespace {{ include "common.names.namespace" . }} -o jsonpath="{.items[0].status.addresses[0].address}")
 
   kubectl run --namespace {{ include "common.names.namespace" . }} {{ printf "%s-client" (include "common.names.fullname" .) }} --rm --tty -i --restart='Never' \
+    --labels="{{ include "common.names.fullname" . }}-master=true,{{ include "common.names.fullname" . }}-worker=true" \
     --image {{ template "spark.image" . }} \
     -- spark-submit --master spark://$SUBMIT_IP:$SUBMIT_PORT \
     --class org.apache.spark.examples.SparkPi \
@@ -83,6 +90,7 @@ In order to replicate the container startup scripts execute this command:
   export SUBMIT_IP=$(kubectl get --namespace {{ include "common.names.namespace" . }} svc {{ printf "%s-master-svc" (include "common.names.fullname" .) }} -o jsonpath="{.status.loadBalancer.ingress[0]['ip', 'hostname'] }")
 
   kubectl run --namespace {{ include "common.names.namespace" . }} {{ printf "%s-client" (include "common.names.fullname" .) }} --rm --tty -i --restart='Never' \
+    --labels="{{ include "common.names.fullname" . }}-master=true,{{ include "common.names.fullname" . }}-worker=true" \
     --image {{ template "spark.image" . }} \
     -- spark-submit --master spark://$SUBMIT_IP:{{ .Values.service.ports.cluster }} \
     --deploy-mode cluster \

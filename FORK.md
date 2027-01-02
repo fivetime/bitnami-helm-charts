@@ -69,10 +69,11 @@ helm repo update
 | --- | --- |
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |
 | [multus-cni](bitnami/multus-cni) | 改用官方镜像，增加 thick 模式、监控指标和相关 CRD，支持自定义 CNI 目录 |
-| [rabbitmq-cluster-operator](bitnami/rabbitmq-cluster-operator) | 改用 RabbitMQ 官方镜像，CRD 与官方版本一致（以前以 `rabbitmq-operator` 的名字发布） |
 | [oauth2-proxy](bitnami/oauth2-proxy) | 会话密钥默认随机生成，不再使用公开的固定值，没有客户端凭据时拒绝安装 |
-| [sonarqube](bitnami/sonarqube) | 修复默认密码无效，升级时保留密码，延长首次启动的等待时间 |
+| [rabbitmq-cluster-operator](bitnami/rabbitmq-cluster-operator) | 改用 RabbitMQ 官方镜像，CRD 与官方版本一致（以前以 `rabbitmq-operator` 的名字发布） |
 | [redis](bitnami/redis) | 默认使用官方 Redis 镜像和 redis_exporter，启动脚本不依赖 Bitnami 镜像里的脚本和 `openssl` |
+| [sonarqube](bitnami/sonarqube) | 修复默认密码无效，升级时保留密码，延长首次启动的等待时间 |
+| [spark](bitnami/spark) | 默认只接受同一个 release 和带指定标签的 Pod 访问 |
 | [vault](bitnami/vault) | 改用 HashiCorp 官方镜像，增加 TLS、Raft 集群自动加入和 S3 备份，修复 Prometheus 监控 |
 | [victoriametrics](bitnami/victoriametrics) | vmauth 默认要求登录，其他组件默认只接受同一个 release 的访问，修正 vmalert 的地址 |
 | [whereabouts](bitnami/whereabouts) | 改用官方镜像，增加定时回收地址的 Deployment、token 监视进程和 Fast IPAM 的 CRD |

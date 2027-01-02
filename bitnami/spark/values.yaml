@@ -399,13 +399,11 @@ master:
     ## @param master.networkPolicy.enabled Specifies whether a NetworkPolicy should be created
     ##
     enabled: true
-    ## @param master.networkPolicy.allowExternal Don't require client label for connections
-    ## The Policy model to apply. When set to false, only pods with the correct
-    ## client label will have network access to the ports the application is listening
-    ## on. When true, the app will accept connections from any source
-    ## (with the correct destination port).
+    ## @param master.networkPolicy.allowExternal Accept connections from everywhere. Anyone who connects can run code in the workers, as there is no authentication by default
+    ## When set to false, only the pods of this release and the pods of the same namespace with the label
+    ## "<fullname>-master: true" have access
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param master.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -768,13 +766,11 @@ worker:
     ## @param worker.networkPolicy.enabled Specifies whether a NetworkPolicy should be created
     ##
     enabled: true
-    ## @param worker.networkPolicy.allowExternal Don't require client label for connections
-    ## The Policy model to apply. When set to false, only pods with the correct
-    ## client label will have network access to the ports the application is listening
-    ## on. When true, the app will accept connections from any source
-    ## (with the correct destination port).
+    ## @param worker.networkPolicy.allowExternal Accept connections from everywhere. Anyone who connects can run code in the workers, as there is no authentication by default
+    ## When set to false, only the pods of this release and the pods of the same namespace with the label
+    ## "<fullname>-worker: true" have access
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param worker.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true

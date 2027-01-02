@@ -1,5 +1,9 @@
 # Changelog
 
+## 11.0.0 (2027-01-02)
+
+* [bitnami/spark] Accept connections only from the same release and from labeled pods by default
+
 ## 10.0.3 (2025-08-07)
 
 * [bitnami/spark] :zap: :arrow_up: Update dependency references ([#35680](https://github.com/bitnami/charts/pull/35680))

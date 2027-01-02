@@ -34,6 +34,7 @@ helm install my-release fivetime/jaeger \
 使用时请注意：
 
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- **访问限制只能挡住其他命名空间和没有标签的程序**：能在同一个命名空间里创建 Pod 的人，可以给 Pod 打上标签。不信任的程序请放到其他命名空间。
 - 从其他命名空间访问时，用 `query.networkPolicy.ingressNSMatchLabels` 放行；Ingress 控制器、Grafana 和 Prometheus 也属于这种情况。从集群外面访问时，用 `query.networkPolicy.extraIngress` 按地址放行。
 - collector 仍然接受任何来源，这样应用才能上报数据。
 - 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。

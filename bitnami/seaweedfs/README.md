@@ -32,6 +32,7 @@ helm install my-release fivetime/seaweedfs \
 使用时请注意：
 
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- **访问限制只能挡住其他命名空间和没有标签的程序**：能在同一个命名空间里创建 Pod 的人，可以给 Pod 打上标签。不信任的程序请放到其他命名空间。
 - 从其他命名空间访问时，用 `*.networkPolicy.ingressNSMatchLabels` 放行；Ingress 控制器和 Prometheus 也属于这种情况。从集群外面访问时，用 `*.networkPolicy.extraIngress` 按地址放行。
 - **S3 和 WebDAV 接口没有改。** 它们默认不启用；启用后默认接受任何来源，并且可以读写 filer 里的文件。S3 请同时设置 `s3.auth.enabled=true`；WebDAV 没有登录功能，请设置 `webdav.networkPolicy.allowExternal=false`。
 - 没有默认启用 JWT（`security.enabled`），因为打开 filer 的 JWT 后，普通的 HTTP 客户端不能再写入。

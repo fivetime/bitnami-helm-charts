@@ -385,12 +385,15 @@ containerSecurityContext:
 ## @param startupProbe.failureThreshold Minimum consecutive failures for the probe
 ## @param startupProbe.successThreshold Minimum consecutive successes for the probe
 ##
+## NOTE: the first start creates the database and can take long. If the container is killed before that ends,
+## it may not start again with the same data, so it gets about 30 minutes
+##
 startupProbe:
-  enabled: false
-  initialDelaySeconds: 500
+  enabled: true
+  initialDelaySeconds: 60
   periodSeconds: 10
   timeoutSeconds: 5
-  failureThreshold: 6
+  failureThreshold: 180
   successThreshold: 1
 ## EJBCA pod extra options for liveness probe
 ## ref: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes

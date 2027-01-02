@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.1.0 (2027-01-02)
+
+* [bitnami/ejbca] Enable the startup probe, so that the first start is not interrupted
+
 ## 19.0.0 (2025-08-18)
 
 * [bitnami/ejbca] Upgrade to MariaDB 12.0 ([#36114](https://github.com/bitnami/charts/pull/36114))

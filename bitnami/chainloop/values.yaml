@@ -36,7 +36,7 @@ global:
 
 ## @param development Deploys Chainloop pre-configured FOR DEVELOPMENT ONLY. It includes a Vault instance in development mode and pre-configured authentication certificates and passphrases
 ##
-development: true
+development: false
 
 ## @section Common parameters
 ##
@@ -1706,6 +1706,21 @@ postgresql:
     password: "chainlooppwd"
     database: "chainloop-cp"
     existingSecret: ""
+  primary:
+    ## The default password is public, so only Chainloop has access
+    ## @param postgresql.primary.networkPolicy.allowExternal Accept connections to PostgreSQL from everywhere
+    ## @param postgresql.primary.networkPolicy.extraIngress [array] Ingress rules of PostgreSQL. Keep the default one when adding others
+    ##
+    networkPolicy:
+      allowExternal: false
+      extraIngress:
+        - ports:
+            - port: 5432
+          from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: "{{ .Release.Name }}"
+                  app.kubernetes.io/component: controlplane
 
 # Vault server running in development mode --set development=true
 # IMPORTANT: This is not meant to run in production
@@ -1718,8 +1733,24 @@ postgresql:
 ## @param vault.server.extraEnvVars[0].value The value of the root token. Default: notasecret
 ## @param vault.server.extraEnvVars[1].name Address to listen on development mode
 ## @param vault.server.extraEnvVars[1].value The address to listen on. Default: [::]:8200
+## @param vault.server.networkPolicy.allowExternal Accept connections to Vault from everywhere
+## @param vault.server.networkPolicy.extraIngress [array] Ingress rules of Vault. Keep the default one when adding others
 vault:
   server:
+    networkPolicy:
+      allowExternal: false
+      extraIngress:
+        - ports:
+            - port: 8200
+          from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: "{{ .Release.Name }}"
+                  app.kubernetes.io/component: controlplane
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: "{{ .Release.Name }}"
+                  app.kubernetes.io/component: cas
     args: [
       "server",
       "-dev"
@@ -1956,7 +1987,7 @@ dex:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param dex.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true

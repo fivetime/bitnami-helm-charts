@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.0 (2027-01-02)
+
+* [bitnami/chainloop] Use the standard mode by default, and restrict the access to PostgreSQL, Vault and Dex
+
 ## 4.0.75 (2025-08-27)
 
 * [bitnami/chainloop] :zap: :arrow_up: Update dependency references ([#36212](https://github.com/bitnami/charts/pull/36212))

@@ -11,25 +11,38 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/chainloop
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/chainloop \
+  --set global.security.allowInsecureImages=true \
+  --set controlplane.image.repository=bitnamilegacy/chainloop-control-plane \
+  --set controlplane.migration.image.repository=bitnamilegacy/chainloop-control-plane-migrations \
+  --set cas.image.repository=bitnamilegacy/chainloop-artifact-cas \
+  --set postgresql.image.repository=bitnamilegacy/postgresql \
+  --set postgresql.auth.password=<数据库密码> \
+  --set secretsBackend.vault.address=<Vault 地址> \
+  --set secretsBackend.vault.token=<Vault token> \
+  --set controlplane.auth.oidc.url=<OIDC 地址> \
+  --set controlplane.auth.oidc.clientID=<客户端 ID> \
+  --set controlplane.auth.oidc.clientSecret=<客户端密钥> \
+  --set-file casJWTPrivateKey=private.ec.key \
+  --set-file casJWTPublicKey=public.pem
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/chainloop) 4.0.76，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 5.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认改为标准模式**（`development=false`）：上游默认是开发模式，会部署一个 root token 公开（`notasecret`）、数据只在内存里的 Vault，和两个密码公开的登录账号，签名私钥也直接写在模板里。现在需要自己提供登录服务（OIDC）、密钥存储和签名密钥，缺少签名密钥时会直接报错。
+- **开发模式只能主动开启**：用 `--set development=true`，只适合试用。此时 Vault 和 Dex 只接受同一个 release 的访问，可以用 `kubectl port-forward` 打开登录页面。
+- **自带的 PostgreSQL 只接受 Chainloop 的控制面访问**：它的默认密码是公开的固定值（`chainlooppwd`）。全新安装时仍然应该用 `postgresql.auth.password` 设置自己的密码。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- **只能挡住其他命名空间的访问**：能在同一个命名空间里创建 Pod 的人，给 Pod 打上被放行的标签就能连接。
+- 签名密钥的生成方法见 [Generate a ECDSA Key-pair](#generate-a-ecdsa-key-pair)。上面的命令会把密钥写进 shell 历史，正式使用时请放进加密保存的 values 文件。
+- 自己设置 `postgresql.primary.networkPolicy.extraIngress` 或 `vault.server.networkPolicy.extraIngress` 时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Chainloop 连不上它们。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -504,7 +517,7 @@ chainloop config save \
 | `global.imagePullSecrets`                             | Global Docker registry secret names as an array                                                                                                                                                                                                                                                                                                                     | `[]`    |
 | `global.security.allowInsecureImages`                 | Allows skipping image verification                                                                                                                                                                                                                                                                                                                                  | `false` |
 | `global.compatibility.openshift.adaptSecurityContext` | Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation) | `auto`  |
-| `development`                                         | Deploys Chainloop pre-configured FOR DEVELOPMENT ONLY. It includes a Vault instance in development mode and pre-configured authentication certificates and passphrases                                                                                                                                                                                              | `true`  |
+| `development`                                         | Deploys Chainloop pre-configured FOR DEVELOPMENT ONLY. It includes a Vault instance in development mode and pre-configured authentication certificates and passphrases                                                                                                                                                                                              | `false` |
 
 ### Common parameters
 
@@ -907,6 +920,8 @@ chainloop config save \
 | `postgresql.auth.password`                              | Password for the custom user to create                                                                                                                                                                                    | `chainlooppwd`                                                                           |
 | `postgresql.auth.database`                              | Name for a custom database to create                                                                                                                                                                                      | `chainloop-cp`                                                                           |
 | `postgresql.auth.existingSecret`                        | Name of existing secret to use for PostgreSQL credentials                                                                                                                                                                 | `""`                                                                                     |
+| `postgresql.primary.networkPolicy.allowExternal`        | Accept connections to PostgreSQL from everywhere                                                                                                                                                                          | `false`                                                                                  |
+| `postgresql.primary.networkPolicy.extraIngress`         | Ingress rules of PostgreSQL. Keep the default one when adding others                                                                                                                                                      | `[]`                                                                                     |
 | `vault.server.args`                                     | Arguments to pass to the vault server. This is useful for setting the server in development mode                                                                                                                          | `["server","-dev"]`                                                                      |
 | `vault.server.config`                                   | Configuration for the vault server. Small override of default Bitnami configuration                                                                                                                                       | `storage "inmem" {}
 disable_mlock = true
@@ -916,6 +931,8 @@ service_registration "kubernetes" {}` |
 | `vault.server.extraEnvVars[0].value`                    | The value of the root token. Default: notasecret                                                                                                                                                                          | `notasecret`                                                                             |
 | `vault.server.extraEnvVars[1].name`                     | Address to listen on development mode                                                                                                                                                                                     | `VAULT_DEV_LISTEN_ADDRESS`                                                               |
 | `vault.server.extraEnvVars[1].value`                    | The address to listen on. Default: [::]:8200                                                                                                                                                                              | `[::]:8200`                                                                              |
+| `vault.server.networkPolicy.allowExternal`              | Accept connections to Vault from everywhere                                                                                                                                                                               | `false`                                                                                  |
+| `vault.server.networkPolicy.extraIngress`               | Ingress rules of Vault. Keep the default one when adding others                                                                                                                                                           | `[]`                                                                                     |
 | `dex.image.registry`                                    | Dex image registry                                                                                                                                                                                                        | `REGISTRY_NAME`                                                                          |
 | `dex.image.repository`                                  | Dex image repository                                                                                                                                                                                                      | `REPOSITORY_NAME/dex`                                                                    |
 | `dex.image.pullPolicy`                                  | Dex image pull policy                                                                                                                                                                                                     | `IfNotPresent`                                                                           |
@@ -974,7 +991,7 @@ service_registration "kubernetes" {}` |
 | `dex.service.sessionAffinity`                           | Session Affinity for Kubernetes service, can be "None" or "ClientIP"                                                                                                                                                      | `None`                                                                                   |
 | `dex.service.sessionAffinityConfig`                     | Additional settings for the sessionAffinity                                                                                                                                                                               | `{}`                                                                                     |
 | `dex.networkPolicy.enabled`                             | Specifies whether a NetworkPolicy should be created                                                                                                                                                                       | `true`                                                                                   |
-| `dex.networkPolicy.allowExternal`                       | Don't require server label for connections                                                                                                                                                                                | `true`                                                                                   |
+| `dex.networkPolicy.allowExternal`                       | Don't require server label for connections                                                                                                                                                                                | `false`                                                                                  |
 | `dex.networkPolicy.allowExternalEgress`                 | Allow the pod to access any range of port and all destinations.                                                                                                                                                           | `true`                                                                                   |
 | `dex.networkPolicy.kubeAPIServerPorts`                  | List of possible endpoints to kube-apiserver (limit to your cluster settings to increase security)                                                                                                                        | `[]`                                                                                     |
 | `dex.networkPolicy.extraIngress`                        | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                              | `[]`                                                                                     |
@@ -1042,6 +1059,15 @@ service_registration "kubernetes" {}` |
 | `dex.pdb.maxUnavailable`                                | Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `dex.pdb.minAvailable` and `dex.pdb.maxUnavailable` are empty.                                                                    | `""`                                                                                     |
 
 ## Upgrading
+
+### To 5.0.0
+
+**默认不再是开发模式。** 升级前请确认自己用的是哪一种：
+
+- 已经设置 `development=false` 的，不需要改动参数。
+- 没有设置过的，现在用的就是开发模式，里面的口令和私钥都是公开的。要正式使用，请按标准模式提供 OIDC、密钥存储和签名密钥；开发模式的 Vault 数据只在内存里，不会保留。只想继续试用的，升级时加 `--set development=true`。
+
+直接连接自带 PostgreSQL 的其他程序会被拦下，需要时请给同一命名空间里的 Pod 加上标签 `<release>-postgresql-client: "true"`，或者用 `postgresql.primary.networkPolicy.ingressNSMatchLabels` 放行。**升级已有的数据库时不要改密码**，否则连不上。
 
 ### To 3.0.0
 

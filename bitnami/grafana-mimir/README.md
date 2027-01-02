@@ -28,13 +28,20 @@ helm install my-release fivetime/grafana-mimir \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/grafana-mimir) 3.0.19，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 4.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/grafana-mimir) 3.0.19，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 4.0.0 以后的升级说明外，其余内容都来自上游。
 
+- **默认限制各组件和缓存的访问来源**：Mimir 的组件和 Memcached 都没有登录功能，能连上的人可以读写监控数据和缓存。上游默认接受任何来源，现在只接受同一个 release 的 Pod，以及同一命名空间里带指定标签的 Pod。
 - **MinIO 的数据桶默认不公开**：上游把数据桶设为匿名可读，能连上自带 MinIO 的人不用登录就能列出和下载里面的数据。Mimir 自己用密码访问，不受影响。
 - **更新时先停旧的 MinIO，再启动新的**：它的数据卷默认只能挂在一个节点上，上游的滚动更新可能会一直卡住。更新时 MinIO 会短暂中断。
 
 使用时请注意：
 
+- **网关（gateway）仍然接受任何来源，默认也不需要登录**：能连上的人可以写入和查询全部监控数据。建议设置 `gateway.auth.enabled=true`，并用 `gateway.auth.password` 或 `gateway.auth.existingSecret` 指定密码，然后在 Prometheus 和 Grafana 里填上用户名（默认 `user`）和密码。不需要从其他命名空间访问时，把 `gateway.networkPolicy.allowExternal` 设为 `false`。
+- **网关不检查租户编号**：请求头 `X-Scope-OrgID` 由客户端填写，能访问网关的人可以读写任意租户的数据。需要隔离租户时，请在网关前面自己校验并改写这个请求头。
+- 所有写入和查询都应该经过网关。需要直接连接某个组件时，用它的 `networkPolicy.ingressNSMatchLabels` 放行；Prometheus 在其他命名空间、需要采集各组件的指标时，也要给每个组件都设置。从集群外面访问时，用 `extraIngress` 按地址放行。
+- 自己设置 `memcachedchunks.networkPolicy.extraIngress` 等参数时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Mimir 连不上缓存。
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- **访问限制只能挡住其他命名空间和没有标签的程序**：能在同一个命名空间里创建 Pod 的人，可以给 Pod 打上标签，也可以挂载这个命名空间里的密钥。不信任的程序请放到其他命名空间。
 - 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
@@ -305,7 +312,7 @@ externalMemcachedChunks.port=11211
 | `alertmanager.service.extraPorts`                    | Extra ports to expose in the Alertmanager service                                                              | `[]`        |
 | `alertmanager.service.headless.annotations`          | Annotations for the headless service.                                                                          | `{}`        |
 | `alertmanager.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                            | `true`      |
-| `alertmanager.networkPolicy.allowExternal`           | Don't require server label for connections                                                                     | `true`      |
+| `alertmanager.networkPolicy.allowExternal`           | Don't require server label for connections                                                                     | `false`     |
 | `alertmanager.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                | `true`      |
 | `alertmanager.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                   | `[]`        |
 | `alertmanager.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                                   | `[]`        |
@@ -416,7 +423,7 @@ externalMemcachedChunks.port=11211
 | `compactor.service.annotations`                   | Additional custom annotations for Compactor service              | `{}`        |
 | `compactor.service.extraPorts`                    | Extra ports to expose in the Compactor service                   | `[]`        |
 | `compactor.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created              | `true`      |
-| `compactor.networkPolicy.allowExternal`           | Don't require server label for connections                       | `true`      |
+| `compactor.networkPolicy.allowExternal`           | Don't require server label for connections                       | `false`     |
 | `compactor.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `compactor.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `compactor.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -518,7 +525,7 @@ externalMemcachedChunks.port=11211
 | `distributor.service.extraPorts`                    | Extra ports to expose in the Distributor service                 | `[]`        |
 | `distributor.service.headless.annotations`          | Annotations for the headless service.                            | `{}`        |
 | `distributor.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created              | `true`      |
-| `distributor.networkPolicy.allowExternal`           | Don't require server label for connections                       | `true`      |
+| `distributor.networkPolicy.allowExternal`           | Don't require server label for connections                       | `false`     |
 | `distributor.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `distributor.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `distributor.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -751,7 +758,7 @@ externalMemcachedChunks.port=11211
 | `ingester.service.extraPorts`                                         | Extra ports to expose in the Ingester service                                                                                                                                                                                                         | `[]`             |
 | `ingester.service.headless.annotations`                               | Annotations for the headless service.                                                                                                                                                                                                                 | `{}`             |
 | `ingester.networkPolicy.enabled`                                      | Specifies whether a NetworkPolicy should be created                                                                                                                                                                                                   | `true`           |
-| `ingester.networkPolicy.allowExternal`                                | Don't require server label for connections                                                                                                                                                                                                            | `true`           |
+| `ingester.networkPolicy.allowExternal`                                | Don't require server label for connections                                                                                                                                                                                                            | `false`          |
 | `ingester.networkPolicy.allowExternalEgress`                          | Allow the pod to access any range of port and all destinations.                                                                                                                                                                                       | `true`           |
 | `ingester.networkPolicy.extraIngress`                                 | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                                          | `[]`             |
 | `ingester.networkPolicy.extraEgress`                                  | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                                          | `[]`             |
@@ -849,7 +856,7 @@ externalMemcachedChunks.port=11211
 | `overridesExporter.service.extraPorts`                    | Extra ports to expose in the Overrides Export service            | `[]`        |
 | `overridesExporter.service.headless.annotations`          | Annotations for the headless service.                            | `{}`        |
 | `overridesExporter.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created              | `true`      |
-| `overridesExporter.networkPolicy.allowExternal`           | Don't require server label for connections                       | `true`      |
+| `overridesExporter.networkPolicy.allowExternal`           | Don't require server label for connections                       | `false`     |
 | `overridesExporter.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `overridesExporter.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `overridesExporter.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -951,7 +958,7 @@ externalMemcachedChunks.port=11211
 | `querier.service.extraPorts`                    | Extra ports to expose in the Querier service                     | `[]`        |
 | `querier.service.headless.annotations`          | Annotations for the headless service.                            | `{}`        |
 | `querier.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created              | `true`      |
-| `querier.networkPolicy.allowExternal`           | Don't require server label for connections                       | `true`      |
+| `querier.networkPolicy.allowExternal`           | Don't require server label for connections                       | `false`     |
 | `querier.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `querier.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `querier.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -1053,7 +1060,7 @@ externalMemcachedChunks.port=11211
 | `queryFrontend.service.extraPorts`                                 | Extra ports to expose in the Query Frontend service                                                                                                                                                                                             | `[]`             |
 | `queryFrontend.service.headless.annotations`                       | Annotations for the headless service.                                                                                                                                                                                                           | `{}`             |
 | `queryFrontend.networkPolicy.enabled`                              | Specifies whether a NetworkPolicy should be created                                                                                                                                                                                             | `true`           |
-| `queryFrontend.networkPolicy.allowExternal`                        | Don't require server label for connections                                                                                                                                                                                                      | `true`           |
+| `queryFrontend.networkPolicy.allowExternal`                        | Don't require server label for connections                                                                                                                                                                                                      | `false`          |
 | `queryFrontend.networkPolicy.allowExternalEgress`                  | Allow the pod to access any range of port and all destinations.                                                                                                                                                                                 | `true`           |
 | `queryFrontend.networkPolicy.extraIngress`                         | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                                    | `[]`             |
 | `queryFrontend.networkPolicy.extraEgress`                          | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                                    | `[]`             |
@@ -1151,7 +1158,7 @@ externalMemcachedChunks.port=11211
 | `queryScheduler.service.extraPorts`                    | Extra ports to expose in the Query Scheduler service             | `[]`        |
 | `queryScheduler.service.headless.annotations`          | Annotations for the headless service.                            | `{}`        |
 | `queryScheduler.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created              | `true`      |
-| `queryScheduler.networkPolicy.allowExternal`           | Don't require server label for connections                       | `true`      |
+| `queryScheduler.networkPolicy.allowExternal`           | Don't require server label for connections                       | `false`     |
 | `queryScheduler.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `queryScheduler.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `queryScheduler.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -1262,7 +1269,7 @@ externalMemcachedChunks.port=11211
 | `storeGateway.service.extraPorts`                    | Extra ports to expose in the Store Gateway service               | `[]`        |
 | `storeGateway.service.headless.annotations`          | Annotations for the headless service.                            | `{}`        |
 | `storeGateway.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created              | `true`      |
-| `storeGateway.networkPolicy.allowExternal`           | Don't require server label for connections                       | `true`      |
+| `storeGateway.networkPolicy.allowExternal`           | Don't require server label for connections                       | `false`     |
 | `storeGateway.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `storeGateway.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `storeGateway.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -1376,7 +1383,7 @@ externalMemcachedChunks.port=11211
 | `ruler.service.annotations`                   | Additional custom annotations for Ruler service                                                                | `{}`        |
 | `ruler.service.extraPorts`                    | Extra ports to expose in the Ruler service                                                                     | `[]`        |
 | `ruler.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                            | `true`      |
-| `ruler.networkPolicy.allowExternal`           | Don't require server label for connections                                                                     | `true`      |
+| `ruler.networkPolicy.allowExternal`           | Don't require server label for connections                                                                     | `false`     |
 | `ruler.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                | `true`      |
 | `ruler.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                   | `[]`        |
 | `ruler.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                                   | `[]`        |
@@ -1452,17 +1459,19 @@ externalMemcachedChunks.port=11211
 
 ### Memcached Sub-chart Parameters (Chunks)
 
-| Name                                      | Description                                                                                                                                                                                                | Value                       |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `memcachedchunks.enabled`                 | Deploy memcached sub-chart                                                                                                                                                                                 | `true`                      |
-| `memcachedchunks.image.registry`          | Memcached image registry                                                                                                                                                                                   | `REGISTRY_NAME`             |
-| `memcachedchunks.image.repository`        | Memcached image repository                                                                                                                                                                                 | `REPOSITORY_NAME/memcached` |
-| `memcachedchunks.image.digest`            | Memcached image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                  | `""`                        |
-| `memcachedchunks.nameOverride`            | override the subchart name                                                                                                                                                                                 | `""`                        |
-| `memcachedchunks.architecture`            | Memcached architecture                                                                                                                                                                                     | `high-availability`         |
-| `memcachedchunks.service.ports.memcached` | Memcached service port                                                                                                                                                                                     | `11211`                     |
-| `memcachedchunks.resourcesPreset`         | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`                      |
-| `memcachedchunks.resources`               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                        |
+| Name                                          | Description                                                                                                                                                                                                | Value                       |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `memcachedchunks.enabled`                     | Deploy memcached sub-chart                                                                                                                                                                                 | `true`                      |
+| `memcachedchunks.image.registry`              | Memcached image registry                                                                                                                                                                                   | `REGISTRY_NAME`             |
+| `memcachedchunks.image.repository`            | Memcached image repository                                                                                                                                                                                 | `REPOSITORY_NAME/memcached` |
+| `memcachedchunks.image.digest`                | Memcached image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                  | `""`                        |
+| `memcachedchunks.nameOverride`                | override the subchart name                                                                                                                                                                                 | `""`                        |
+| `memcachedchunks.architecture`                | Memcached architecture                                                                                                                                                                                     | `high-availability`         |
+| `memcachedchunks.networkPolicy.allowExternal` | Accept connections to Memcached from everywhere                                                                                                                                                            | `false`                     |
+| `memcachedchunks.networkPolicy.extraIngress`  | Ingress rules of Memcached. Keep the default one when adding others                                                                                                                                        | `[]`                        |
+| `memcachedchunks.service.ports.memcached`     | Memcached service port                                                                                                                                                                                     | `11211`                     |
+| `memcachedchunks.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`                      |
+| `memcachedchunks.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                        |
 
 ### External Memcached (Frontend) Parameters
 
@@ -1473,17 +1482,19 @@ externalMemcachedChunks.port=11211
 
 ### Memcached Sub-chart Parameters (Frontend)
 
-| Name                                        | Description                                                                                                                                                                                                | Value                       |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `memcachedfrontend.enabled`                 | Deploy memcached sub-chart                                                                                                                                                                                 | `true`                      |
-| `memcachedfrontend.image.registry`          | Memcached image registry                                                                                                                                                                                   | `REGISTRY_NAME`             |
-| `memcachedfrontend.image.repository`        | Memcached image repository                                                                                                                                                                                 | `REPOSITORY_NAME/memcached` |
-| `memcachedfrontend.image.digest`            | Memcached image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                  | `""`                        |
-| `memcachedfrontend.architecture`            | Memcached architecture                                                                                                                                                                                     | `high-availability`         |
-| `memcachedfrontend.nameOverride`            | override the subchart name                                                                                                                                                                                 | `""`                        |
-| `memcachedfrontend.service.ports.memcached` | Memcached service port                                                                                                                                                                                     | `11211`                     |
-| `memcachedfrontend.resourcesPreset`         | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`                      |
-| `memcachedfrontend.resources`               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                        |
+| Name                                            | Description                                                                                                                                                                                                | Value                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `memcachedfrontend.enabled`                     | Deploy memcached sub-chart                                                                                                                                                                                 | `true`                      |
+| `memcachedfrontend.image.registry`              | Memcached image registry                                                                                                                                                                                   | `REGISTRY_NAME`             |
+| `memcachedfrontend.image.repository`            | Memcached image repository                                                                                                                                                                                 | `REPOSITORY_NAME/memcached` |
+| `memcachedfrontend.image.digest`                | Memcached image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                  | `""`                        |
+| `memcachedfrontend.architecture`                | Memcached architecture                                                                                                                                                                                     | `high-availability`         |
+| `memcachedfrontend.nameOverride`                | override the subchart name                                                                                                                                                                                 | `""`                        |
+| `memcachedfrontend.networkPolicy.allowExternal` | Accept connections to Memcached from everywhere                                                                                                                                                            | `false`                     |
+| `memcachedfrontend.networkPolicy.extraIngress`  | Ingress rules of Memcached. Keep the default one when adding others                                                                                                                                        | `[]`                        |
+| `memcachedfrontend.service.ports.memcached`     | Memcached service port                                                                                                                                                                                     | `11211`                     |
+| `memcachedfrontend.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`                      |
+| `memcachedfrontend.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                        |
 
 ### External Memcached (Index) Parameters
 
@@ -1494,17 +1505,19 @@ externalMemcachedChunks.port=11211
 
 ### Memcached Sub-chart Parameters (Index)
 
-| Name                                     | Description                                                                                                                                                                                                | Value                       |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `memcachedindex.enabled`                 | Deploy memcached sub-chart                                                                                                                                                                                 | `true`                      |
-| `memcachedindex.image.registry`          | Memcached image registry                                                                                                                                                                                   | `REGISTRY_NAME`             |
-| `memcachedindex.image.repository`        | Memcached image repository                                                                                                                                                                                 | `REPOSITORY_NAME/memcached` |
-| `memcachedindex.image.digest`            | Memcached image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                  | `""`                        |
-| `memcachedindex.architecture`            | Memcached architecture                                                                                                                                                                                     | `high-availability`         |
-| `memcachedindex.nameOverride`            | override the subchart name                                                                                                                                                                                 | `""`                        |
-| `memcachedindex.service.ports.memcached` | Memcached service port                                                                                                                                                                                     | `11211`                     |
-| `memcachedindex.resourcesPreset`         | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`                      |
-| `memcachedindex.resources`               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                        |
+| Name                                         | Description                                                                                                                                                                                                | Value                       |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `memcachedindex.enabled`                     | Deploy memcached sub-chart                                                                                                                                                                                 | `true`                      |
+| `memcachedindex.image.registry`              | Memcached image registry                                                                                                                                                                                   | `REGISTRY_NAME`             |
+| `memcachedindex.image.repository`            | Memcached image repository                                                                                                                                                                                 | `REPOSITORY_NAME/memcached` |
+| `memcachedindex.image.digest`                | Memcached image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                  | `""`                        |
+| `memcachedindex.architecture`                | Memcached architecture                                                                                                                                                                                     | `high-availability`         |
+| `memcachedindex.nameOverride`                | override the subchart name                                                                                                                                                                                 | `""`                        |
+| `memcachedindex.networkPolicy.allowExternal` | Accept connections to Memcached from everywhere                                                                                                                                                            | `false`                     |
+| `memcachedindex.networkPolicy.extraIngress`  | Ingress rules of Memcached. Keep the default one when adding others                                                                                                                                        | `[]`                        |
+| `memcachedindex.service.ports.memcached`     | Memcached service port                                                                                                                                                                                     | `11211`                     |
+| `memcachedindex.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`                      |
+| `memcachedindex.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                        |
 
 ### External Memcached (Metadata) Parameters
 
@@ -1515,17 +1528,19 @@ externalMemcachedChunks.port=11211
 
 ### Memcached Sub-chart Parameters (Metadata)
 
-| Name                                        | Description                                                                                                                                                                                                | Value                       |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `memcachedmetadata.enabled`                 | Deploy memcached sub-chart                                                                                                                                                                                 | `true`                      |
-| `memcachedmetadata.image.registry`          | Memcached image registry                                                                                                                                                                                   | `REGISTRY_NAME`             |
-| `memcachedmetadata.image.repository`        | Memcached image repository                                                                                                                                                                                 | `REPOSITORY_NAME/memcached` |
-| `memcachedmetadata.image.digest`            | Memcached image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                  | `""`                        |
-| `memcachedmetadata.architecture`            | Memcached architecture                                                                                                                                                                                     | `high-availability`         |
-| `memcachedmetadata.nameOverride`            | override the subchart name                                                                                                                                                                                 | `""`                        |
-| `memcachedmetadata.service.ports.memcached` | Memcached service port                                                                                                                                                                                     | `11211`                     |
-| `memcachedmetadata.resourcesPreset`         | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`                      |
-| `memcachedmetadata.resources`               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                        |
+| Name                                            | Description                                                                                                                                                                                                | Value                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `memcachedmetadata.enabled`                     | Deploy memcached sub-chart                                                                                                                                                                                 | `true`                      |
+| `memcachedmetadata.image.registry`              | Memcached image registry                                                                                                                                                                                   | `REGISTRY_NAME`             |
+| `memcachedmetadata.image.repository`            | Memcached image repository                                                                                                                                                                                 | `REPOSITORY_NAME/memcached` |
+| `memcachedmetadata.image.digest`                | Memcached image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag                                                                                                  | `""`                        |
+| `memcachedmetadata.architecture`                | Memcached architecture                                                                                                                                                                                     | `high-availability`         |
+| `memcachedmetadata.nameOverride`                | override the subchart name                                                                                                                                                                                 | `""`                        |
+| `memcachedmetadata.networkPolicy.allowExternal` | Accept connections to Memcached from everywhere                                                                                                                                                            | `false`                     |
+| `memcachedmetadata.networkPolicy.extraIngress`  | Ingress rules of Memcached. Keep the default one when adding others                                                                                                                                        | `[]`                        |
+| `memcachedmetadata.service.ports.memcached`     | Memcached service port                                                                                                                                                                                     | `11211`                     |
+| `memcachedmetadata.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`                      |
+| `memcachedmetadata.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                        |
 
 See <https://github.com/bitnami/readme-generator-for-helm> to create the table
 
@@ -1564,6 +1579,10 @@ Once the chart is installed the remote write endpoints for Prometheus or Grafana
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 5.0.0
+
+**从 release 以外直接连接各组件和缓存的客户端会被拦下，包括采集指标的 Prometheus。** 请改为经过网关访问，或者按[本 fork 的改动](#本-fork-的改动)里的说明放行。经过网关的写入和查询不受影响。需要保持原样的，把各组件和 `memcachedchunks`、`memcachedfrontend`、`memcachedindex`、`memcachedmetadata` 的 `networkPolicy.allowExternal` 设为 `true`。
 
 ### To 4.0.0
 

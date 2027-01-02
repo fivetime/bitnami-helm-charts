@@ -74,7 +74,7 @@ helm repo update
 | [ejbca](bitnami/ejbca) | 默认打开启动探针，避免首次初始化被中断 |
 | [envoy-gateway](bitnami/envoy-gateway) | 修正控制器与证书任务写反的 ServiceAccount，补齐 `list` 权限，服务名固定为 `envoy-gateway` |
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |
-| [grafana-mimir](bitnami/grafana-mimir) | MinIO 的数据桶默认不公开，更新时先停旧的 MinIO |
+| [grafana-mimir](bitnami/grafana-mimir) | 内部端口和缓存默认只接受同一个 release 的 Pod 访问，MinIO 的数据桶默认不公开 |
 | [grafana-tempo](bitnami/grafana-tempo) | 查询接口、内部端口和缓存默认只接受同一个 release 的 Pod 访问 |
 | [harbor](bitnami/harbor) | 自带的 Redis、任务服务和 Trivy 默认只接受同一个 release 的 Harbor 访问 |
 | [jaeger](bitnami/jaeger) | 查询界面默认只接受同一个 release 和带指定标签的 Pod 访问，修正它的 NetworkPolicy |

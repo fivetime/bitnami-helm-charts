@@ -556,12 +556,6 @@ Find more information about how to deal with common errors related to Bitnami's 
 
 ### To 2.1.1
 
-- **每次升级 chart 前，都要先删除已经完成的证书任务**：Job 创建后不能修改，不删除时升级会失败。已经生成的证书不受影响。
-
-  ```console
-  kubectl delete job --namespace NAMESPACE --selector app.kubernetes.io/instance=my-release,app.kubernetes.io/component=certgen
-  ```
-
 - 服务名从 `<fullname>` 变为 `envoy-gateway`。release 名就是 `envoy-gateway` 的不受影响；其他的，请把用到旧服务名的地方改掉。
 - 自己在 `/var/lib/eg` 挂过卷的，请先去掉，否则挂载路径会重复。
 

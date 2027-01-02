@@ -27,6 +27,18 @@ Beginning August 28th, 2025, Bitnami will evolve its public catalog to offer a c
 
 These changes aim to improve the security posture of all Bitnami users by promoting best practices for software supply chain integrity and up-to-date deployments. For more details, visit the [Bitnami Secure Images announcement](https://github.com/bitnami/containers/issues/83267).
 
+## 本 fork 的说明
+
+本 chart 的模板和参数都与上游相同，这里只补充一条说明。
+
+**首次安装时不要加 `--wait`**，否则会一直等到超时：数据库的初始化任务要等 `helm` 确认所有 Pod 就绪后才会运行，而这些 Pod 又在等数据库初始化完成。升级时如果数据库结构有变化，也会这样。使用 Flux 时，请在 HelmRelease 里设置 `install.disableWait: true` 和 `upgrade.disableWait: true`。
+
+安装后可以用下面的命令查看进度：
+
+```console
+kubectl get pods -l app.kubernetes.io/instance=my-release --watch
+```
+
 ## Introduction
 
 This chart bootstraps an [Apache Airflow](https://github.com/bitnami/containers/tree/main/bitnami/airflow) deployment on a [Kubernetes](https://kubernetes.io) cluster using the [Helm](https://helm.sh) package manager.

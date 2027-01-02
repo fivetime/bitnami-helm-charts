@@ -4491,6 +4491,70 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 3.5.3
+    created: "2027-01-02T14:01:29.876045645Z"
+    dependencies:
+    - alias: grafanaalloy
+      condition: grafanaalloy.enabled
+      name: grafana-alloy
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 1.x.x
+    - alias: memcachedchunks
+      condition: memcachedchunks.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedfrontend
+      condition: memcachedfrontend.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedindexqueries
+      condition: memcachedindexqueries.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedindexwrites
+      condition: memcachedindexwrites.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Grafana Loki is a horizontally scalable, highly available, and multi-tenant
+      log aggregation system. It provides real-time long tailing and full persistence
+      to object storage.
+    digest: 49e2691870d9f2264f4d1de8f77127a9b563b81365e7d15f5e16018517f15ff9
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/grafana-loki/img/grafana-loki-stack-220x234.png
+    keywords:
+    - grafana
+    - tracing
+    - metrics
+    - infrastructure
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: grafana-loki
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/grafana-loki
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/grafana-loki-8.0.0/grafana-loki-8.0.0.tgz
+    version: 8.0.0
+  - annotations:
+      images: |
+        - name: grafana-loki
+          image: docker.io/bitnami/grafana-loki:3.5.3-debian-12-r2
+        - name: nginx
+          image: docker.io/bitnami/nginx:1.29.1-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 3.5.3
     created: "2027-01-02T08:04:17.088176119Z"
     dependencies:
     - alias: grafanaalloy
@@ -4608,6 +4672,70 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/grafana-loki-6.0.8/grafana-loki-6.0.8.tgz
     version: 6.0.8
   grafana-mimir:
+  - annotations:
+      images: |
+        - name: grafana-mimir
+          image: docker.io/bitnami/grafana-mimir:2.17.0-debian-12-r0
+        - name: memcached
+          image: docker.io/bitnami/memcached:1.6.39-debian-12-r0
+        - name: nginx
+          image: docker.io/bitnami/nginx:1.29.1-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 2.17.0
+    created: "2027-01-02T14:01:30.078956637Z"
+    dependencies:
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 17.x.x
+    - alias: memcachedmetadata
+      condition: memcachedmetadata.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedindex
+      condition: memcachedindex.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedfrontend
+      condition: memcachedfrontend.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedchunks
+      condition: memcachedchunks.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Grafana Mimir is an open source, horizontally scalable, highly available,
+      multi-tenant, long-term storage for Prometheus.
+    digest: a408c01cf5ddcfed0178555feff381c54cbe3438cb2ab618cc9c06ddb29a1b04
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/grafana-mimir/img/grafana-mimir-stack-220x234.png
+    keywords:
+    - grafana
+    - tracing
+    - metrics
+    - infrastructure
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: grafana-mimir
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/grafana-mimir
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/grafana-mimir-6.0.0/grafana-mimir-6.0.0.tgz
+    version: 6.0.0
   - annotations:
       images: |
         - name: grafana-mimir
@@ -13990,4 +14118,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T12:07:25.519878456Z"
+generated: "2027-01-02T14:01:30.079169549Z"

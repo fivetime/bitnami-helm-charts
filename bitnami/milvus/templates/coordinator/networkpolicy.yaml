@@ -85,6 +85,8 @@ spec:
     - ports:
         {{- if .Values.coordinator.metrics.enabled }}
         - port: {{ .Values.coordinator.containerPorts.metrics }}
+        # Default port of the coordinator. Without any port in the list, all of them are allowed
+        - port: 53100
         {{- end }}
       {{- if not .Values.coordinator.networkPolicy.allowExternal }}
       from:

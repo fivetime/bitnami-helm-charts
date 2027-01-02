@@ -1461,6 +1461,10 @@ Find more information about how to deal with common errors related to Bitnami's 
 
 ## Upgrading
 
+### To 18.0.1
+
+不需要改动参数。修复启用 `coordinator.metrics.enabled` 后，其他组件连不上协调节点的问题。
+
 ### To 18.0.0
 
 **没有提供用户名和密码的客户端会被拒绝。** 密码会自动生成，升级后请按安装提示取出，并加到客户端里；`user` 要先由 `root` 授权才能访问集合。已有的数据不受影响。需要保持原样的，设置 `milvus.auth.enabled=false`。

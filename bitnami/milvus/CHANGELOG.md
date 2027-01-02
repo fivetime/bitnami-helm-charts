@@ -1,5 +1,9 @@
 # Changelog
 
+## 18.0.1 (2027-01-02)
+
+* [bitnami/milvus] Accept the connections to the coordinator when its metrics are enabled
+
 ## 18.0.0 (2027-01-02)
 
 * [bitnami/milvus] Enable the authentication by default, fix the ports of the streaming node and restrict the access to Attu

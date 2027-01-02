@@ -86,6 +86,7 @@ helm repo update
 | [solr](bitnami/solr) | 自带的 ZooKeeper 默认只接受同一个 release 的 Solr 访问 |
 | [sonarqube](bitnami/sonarqube) | 修复默认密码无效，升级时保留密码，延长首次启动的等待时间 |
 | [spark](bitnami/spark) | 默认只接受同一个 release 和带指定标签的 Pod 访问 |
+| [valkey-cluster](bitnami/valkey-cluster) | 集群总线只接受同一个 release 的节点访问 |
 | [vault](bitnami/vault) | 改用 HashiCorp 官方镜像，增加 TLS、Raft 集群自动加入和 S3 备份，修复 Prometheus 监控 |
 | [victoriametrics](bitnami/victoriametrics) | vmauth 默认要求登录，其他组件默认只接受同一个 release 的访问，修正 vmalert 的地址 |
 | [whereabouts](bitnami/whereabouts) | 改用官方镜像，增加定时回收地址的 Deployment、token 监视进程和 Fast IPAM 的 CRD |

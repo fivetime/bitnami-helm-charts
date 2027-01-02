@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.0 (2027-01-02)
+
+* [bitnami/valkey-cluster] Accept connections to the cluster bus only from the nodes of the cluster
+
 ## 3.0.24 (2025-08-23)
 
 * [bitnami/valkey-cluster] :zap: :arrow_up: Update dependency references ([#36175](https://github.com/bitnami/charts/pull/36175))

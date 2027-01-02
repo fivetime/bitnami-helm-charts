@@ -11,25 +11,32 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/jaeger
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/jaeger \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/jaeger \
+  --set cqlshImage.repository=bitnamilegacy/cassandra \
+  --set cassandra.image.repository=bitnamilegacy/cassandra
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/jaeger) 6.0.7，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制查询界面的访问来源**：Jaeger 没有登录功能，能连上查询界面的人就能看到全部链路数据，而上游默认接受任何来源。现在 `query.networkPolicy.allowExternal` 默认为 `false`，只接受同一个 release 的 Pod，以及同一命名空间里带下面标签的 Pod：
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+```yaml
+<fullname>-query-client: "true"
+```
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
+- **修正查询界面的 NetworkPolicy**：上游误用了 `collector.networkPolicy.allowExternal`，单独设置 `query.networkPolicy.allowExternal` 不起作用。
 
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+使用时请注意：
+
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- 从其他命名空间访问时，用 `query.networkPolicy.ingressNSMatchLabels` 放行；Ingress 控制器、Grafana 和 Prometheus 也属于这种情况。从集群外面访问时，用 `query.networkPolicy.extraIngress` 按地址放行。
+- collector 仍然接受任何来源，这样应用才能上报数据。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -261,7 +268,7 @@ The [Bitnami jaeger](https://github.com/bitnami/containers/tree/main/bitnami/jae
 | `query.service.sessionAffinityConfig`                     | Additional settings for the sessionAffinity                                                                                                                                                                                   | `{}`             |
 | `query.service.metrics.annotations`                       | Annotations for Prometheus metrics                                                                                                                                                                                            | `{}`             |
 | `query.networkPolicy.enabled`                             | Specifies whether a NetworkPolicy should be created                                                                                                                                                                           | `true`           |
-| `query.networkPolicy.allowExternal`                       | Don't require server label for connections                                                                                                                                                                                    | `true`           |
+| `query.networkPolicy.allowExternal`                       | Accept connections from everywhere. Anyone who connects can read all the traces, as Jaeger has no login                                                                                                                       | `false`          |
 | `query.networkPolicy.allowExternalEgress`                 | Allow the pod to access any range of port and all destinations.                                                                                                                                                               | `true`           |
 | `query.networkPolicy.extraIngress`                        | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                  | `[]`             |
 | `query.networkPolicy.extraEgress`                         | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                  | `[]`             |
@@ -503,6 +510,12 @@ The [Bitnami jaeger](https://github.com/bitnami/containers/tree/main/bitnami/jae
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 7.0.0
+
+**从 release 以外连接查询界面的客户端会被拦下，包括 Ingress 控制器和 Grafana。** 升级前请给它们加上标签，或者按[本 fork 的改动](#本-fork-的改动)里的说明放行。需要保持原样的，把 `query.networkPolicy.allowExternal` 设为 `true`。
+
+以前只设置了 `collector.networkPolicy.allowExternal=false` 的，查询界面也跟着受到限制；现在两个参数各管各的。
 
 ### To 6.0.0
 

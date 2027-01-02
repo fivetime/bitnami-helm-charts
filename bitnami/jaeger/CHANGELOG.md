@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.0 (2027-01-02)
+
+* [bitnami/jaeger] Accept connections to the query service only from the same release and from labeled pods by default, and fix its network policy
+
 ## 6.0.5 (2025-08-13)
 
 * [bitnami/jaeger] :zap: :arrow_up: Update dependency references ([#35815](https://github.com/bitnami/charts/pull/35815))

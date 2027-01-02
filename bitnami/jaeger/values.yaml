@@ -319,13 +319,11 @@ query:
     ## @param query.networkPolicy.enabled Specifies whether a NetworkPolicy should be created
     ##
     enabled: true
-    ## @param query.networkPolicy.allowExternal Don't require server label for connections
-    ## The Policy model to apply. When set to false, only pods with the correct
-    ## server label will have network access to the ports server is listening
-    ## on. When true, server will accept connections from any source
-    ## (with the correct destination port).
+    ## @param query.networkPolicy.allowExternal Accept connections from everywhere. Anyone who connects can read all the traces, as Jaeger has no login
+    ## When set to false, only the pods of this release and the pods of the same namespace with the label
+    ## "<fullname>-query-client: true" have access
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param query.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true

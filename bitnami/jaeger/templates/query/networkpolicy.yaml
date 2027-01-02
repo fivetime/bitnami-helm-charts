@@ -52,7 +52,7 @@ spec:
         - port: {{ .Values.query.containerPorts.http }}
         - port: {{ .Values.query.containerPorts.grpc }}
         - port: {{ .Values.query.containerPorts.metrics }}
-      {{- if not .Values.collector.networkPolicy.allowExternal }}
+      {{- if not .Values.query.networkPolicy.allowExternal }}
       from:
         - podSelector:
             matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 14 }}

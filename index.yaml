@@ -3386,6 +3386,46 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 9.1.2
+    created: "2027-01-02T12:07:25.519704516Z"
+    dependencies:
+    - condition: global.kibanaEnabled
+      name: kibana
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Elasticsearch is a distributed search and analytics engine. It is
+      used for web search, log monitoring, and real-time analytics. Ideal for Big
+      Data applications.
+    digest: ec1bcbb4bfbcb32ad1a1476c4f868b29b5c0c14de2787ce57b246b9abeb5f3b4
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/elasticsearch/img/elasticsearch-stack-220x234.png
+    keywords:
+    - elasticsearch
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: elasticsearch
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/elasticsearch
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/elasticsearch-23.0.1/elasticsearch-23.0.1.tgz
+    version: 23.0.1
+  - annotations:
+      images: |
+        - name: elasticsearch
+          image: docker.io/bitnami/elasticsearch:9.1.2-debian-12-r0
+        - name: elasticsearch-exporter
+          image: docker.io/bitnami/elasticsearch-exporter:1.9.0-debian-12-r16
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 9.1.2
     created: "2027-01-02T08:33:10.130063388Z"
     dependencies:
     - condition: global.kibanaEnabled
@@ -13950,4 +13990,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T11:44:30.275740511Z"
+generated: "2027-01-02T12:07:25.519878456Z"

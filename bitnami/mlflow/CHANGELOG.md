@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.0.0 (2027-01-02)
+
+* [bitnami/mlflow] Fix the tracking server when the authentication or TLS are enabled, and recreate its pod on updates
+
 ## 5.2.1 (2026-01-30)
 
 * [bitnami/mlflow] Use uvicorn opts instead of gunicorn ([#36449](https://github.com/bitnami/charts/pull/36449))

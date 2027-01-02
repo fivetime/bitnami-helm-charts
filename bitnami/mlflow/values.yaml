@@ -422,14 +422,15 @@ tracking:
   ## ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
   ##
   tolerations: []
-  ## @param tracking.updateStrategy.type mlflow statefulset strategy type
-  ## ref: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#update-strategies
+  ## @param tracking.updateStrategy.type mlflow deployment strategy type
+  ## ref: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy
   ##
   updateStrategy:
     ## StrategyType
-    ## Can be set to RollingUpdate or OnDelete
+    ## Can be set to RollingUpdate or Recreate. RollingUpdate gets stuck with ReadWriteOnce volumes
+    ## when the new pod runs on another node
     ##
-    type: RollingUpdate
+    type: Recreate
   ## @param tracking.priorityClassName mlflow pods' priorityClassName
   ##
   priorityClassName: ""

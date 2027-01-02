@@ -11,25 +11,33 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/mlflow
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/mlflow \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/mlflow \
+  --set gitImage.repository=bitnamilegacy/git \
+  --set waitContainer.image.repository=bitnamilegacy/os-shell \
+  --set volumePermissions.image.repository=bitnamilegacy/os-shell \
+  --set postgresql.image.repository=bitnamilegacy/postgresql \
+  --set minio.image.repository=bitnamilegacy/minio \
+  --set minio.clientImage.repository=bitnamilegacy/minio-client \
+  --set minio.defaultInitContainers.volumePermissions.image.repository=bitnamilegacy/os-shell
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/mlflow) 5.3.0，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 6.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **修复登录**（`tracking.auth.enabled`，默认开启）：MLflow 3.3 默认用 uvicorn 启动，与它的登录模块不兼容，所有请求都返回 500。现在开启登录时改用 gunicorn。
+- **修复 TLS**（`tracking.tls.enabled`）：启动参数里多了一层引号，服务无法启动。现在按启动方式分别传递证书。
+- **探针改为检查 `/health`**：上游开启登录时只检查端口，发现不了上面的错误。
+- **tracking 的更新策略默认改为 `Recreate`**：它的数据卷默认只能挂在一个节点上，滚动更新时，新 Pod 如果排到别的节点就会一直等待。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- 更新时 tracking 会短暂中断。数据卷支持多节点读写（`ReadWriteMany`）时，可以把 `tracking.updateStrategy.type` 改回 `RollingUpdate`。
+- 在 `tracking.extraArgs` 里设置 `--gunicorn-opts` 或 `--uvicorn-opts` 会替换掉 chart 设置的值，启用 TLS 时请把证书参数一起写上。开启登录时不能用 `--uvicorn-opts`。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -232,7 +240,7 @@ To back up and restore Helm chart deployments on Kubernetes, you need to back up
 | `tracking.affinity`                                          | Affinity for mlflow pods assignment                                                                                                                                                                                                 | `{}`             |
 | `tracking.nodeSelector`                                      | Node labels for mlflow pods assignment                                                                                                                                                                                              | `{}`             |
 | `tracking.tolerations`                                       | Tolerations for mlflow pods assignment                                                                                                                                                                                              | `[]`             |
-| `tracking.updateStrategy.type`                               | mlflow statefulset strategy type                                                                                                                                                                                                    | `RollingUpdate`  |
+| `tracking.updateStrategy.type`                               | mlflow deployment strategy type                                                                                                                                                                                                     | `Recreate`       |
 | `tracking.priorityClassName`                                 | mlflow pods' priorityClassName                                                                                                                                                                                                      | `""`             |
 | `tracking.topologySpreadConstraints`                         | Topology Spread Constraints for pod assignment spread across your cluster among failure-domains. Evaluated as a template                                                                                                            | `[]`             |
 | `tracking.schedulerName`                                     | Name of the k8s scheduler (other than default) for mlflow pods                                                                                                                                                                      | `""`             |
@@ -249,49 +257,55 @@ To back up and restore Helm chart deployments on Kubernetes, you need to back up
 
 ### MLflow Tracking Traffic Exposure Parameters
 
-| Name                                             | Description                                                                                                                      | Value                    |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `tracking.service.type`                          | mlflow service type                                                                                                              | `LoadBalancer`           |
-| `tracking.service.ports.http`                    | mlflow service HTTP port                                                                                                         | `80`                     |
-| `tracking.service.ports.https`                   | mlflow service HTTPS port                                                                                                        | `443`                    |
-| `tracking.service.nodePorts.http`                | Node port for HTTP                                                                                                               | `""`                     |
-| `tracking.service.nodePorts.https`               | Node port for HTTPS                                                                                                              | `""`                     |
-| `tracking.service.clusterIP`                     | mlflow service Cluster IP                                                                                                        | `""`                     |
-| `tracking.service.loadBalancerIP`                | mlflow service Load Balancer IP                                                                                                  | `""`                     |
-| `tracking.service.loadBalancerSourceRanges`      | mlflow service Load Balancer sources                                                                                             | `[]`                     |
-| `tracking.service.labels`                        | Add labels to the service object                                                                                                 | `{}`                     |
-| `tracking.service.externalTrafficPolicy`         | mlflow service external traffic policy                                                                                           | `Cluster`                |
-| `tracking.service.annotations`                   | Additional custom annotations for mlflow service                                                                                 | `{}`                     |
-| `tracking.service.extraPorts`                    | Extra ports to expose in mlflow service (normally used with the `sidecars` value)                                                | `[]`                     |
-| `tracking.service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                                                 | `None`                   |
-| `tracking.service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                      | `{}`                     |
-| `tracking.ingress.enabled`                       | Enable ingress record generation for mlflow                                                                                      | `false`                  |
-| `tracking.ingress.pathType`                      | Ingress path type                                                                                                                | `ImplementationSpecific` |
-| `tracking.ingress.hostname`                      | Default host for the ingress record                                                                                              | `mlflow.local`           |
-| `tracking.ingress.ingressClassName`              | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                    | `""`                     |
-| `tracking.ingress.path`                          | Default path for the ingress record                                                                                              | `/`                      |
-| `tracking.ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations. | `{}`                     |
-| `tracking.ingress.tls`                           | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                    | `false`                  |
-| `tracking.ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                     | `false`                  |
-| `tracking.ingress.extraHosts`                    | An array with additional hostname(s) to be covered with the ingress record                                                       | `[]`                     |
-| `tracking.ingress.extraPaths`                    | An array with additional arbitrary paths that may need to be added to the ingress under the main host                            | `[]`                     |
-| `tracking.ingress.extraTls`                      | TLS configuration for additional hostname(s) to be covered with this ingress record                                              | `[]`                     |
-| `tracking.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                               | `[]`                     |
-| `tracking.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                          | `[]`                     |
-| `tracking.httproute.enabled`                     | Enable Gateway API HTTPRoute record generation for mlflow tracking                                                               | `false`                  |
-| `tracking.httproute.hostname`                    | Default hostname for the HTTPRoute                                                                                               | `mlflow.local`           |
-| `tracking.httproute.path`                        | Default path for the HTTPRoute                                                                                                   | `/`                      |
-| `tracking.httproute.annotations`                 | Additional annotations for the HTTPRoute resource                                                                                | `{}`                     |
-| `tracking.httproute.parentRefs`                  | List of Gateway parentRefs the HTTPRoute should attach to                                                                        | `[]`                     |
-| `tracking.httproute.extraHostnames`              | An array with additional hostnames to be covered with the HTTPRoute                                                              | `[]`                     |
-| `tracking.httproute.extraRules`                  | Additional rules to be added to the HTTPRoute                                                                                    | `[]`                     |
-| `tracking.networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                                                                                       | `true`                   |
-| `tracking.networkPolicy.allowExternal`           | The Policy model to apply                                                                                                        | `true`                   |
-| `tracking.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                                  | `true`                   |
-| `tracking.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
-| `tracking.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
-| `tracking.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                           | `{}`                     |
-| `tracking.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                       | `{}`                     |
+| Name                                        | Description                                                                                                                      | Value                    |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `tracking.service.type`                     | mlflow service type                                                                                                              | `LoadBalancer`           |
+| `tracking.service.ports.http`               | mlflow service HTTP port                                                                                                         | `80`                     |
+| `tracking.service.ports.https`              | mlflow service HTTPS port                                                                                                        | `443`                    |
+| `tracking.service.nodePorts.http`           | Node port for HTTP                                                                                                               | `""`                     |
+| `tracking.service.nodePorts.https`          | Node port for HTTPS                                                                                                              | `""`                     |
+| `tracking.service.clusterIP`                | mlflow service Cluster IP                                                                                                        | `""`                     |
+| `tracking.service.loadBalancerIP`           | mlflow service Load Balancer IP                                                                                                  | `""`                     |
+| `tracking.service.loadBalancerSourceRanges` | mlflow service Load Balancer sources                                                                                             | `[]`                     |
+| `tracking.service.labels`                   | Add labels to the service object                                                                                                 | `{}`                     |
+| `tracking.service.externalTrafficPolicy`    | mlflow service external traffic policy                                                                                           | `Cluster`                |
+| `tracking.service.annotations`              | Additional custom annotations for mlflow service                                                                                 | `{}`                     |
+| `tracking.service.extraPorts`               | Extra ports to expose in mlflow service (normally used with the `sidecars` value)                                                | `[]`                     |
+| `tracking.service.sessionAffinity`          | Control where client requests go, to the same pod or round-robin                                                                 | `None`                   |
+| `tracking.service.sessionAffinityConfig`    | Additional settings for the sessionAffinity                                                                                      | `{}`                     |
+| `tracking.ingress.enabled`                  | Enable ingress record generation for mlflow                                                                                      | `false`                  |
+| `tracking.ingress.pathType`                 | Ingress path type                                                                                                                | `ImplementationSpecific` |
+| `tracking.ingress.hostname`                 | Default host for the ingress record                                                                                              | `mlflow.local`           |
+| `tracking.ingress.ingressClassName`         | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                    | `""`                     |
+| `tracking.ingress.path`                     | Default path for the ingress record                                                                                              | `/`                      |
+| `tracking.ingress.annotations`              | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations. | `{}`                     |
+| `tracking.ingress.tls`                      | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                    | `false`                  |
+| `tracking.ingress.selfSigned`               | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                     | `false`                  |
+| `tracking.ingress.extraHosts`               | An array with additional hostname(s) to be covered with the ingress record                                                       | `[]`                     |
+| `tracking.ingress.extraPaths`               | An array with additional arbitrary paths that may need to be added to the ingress under the main host                            | `[]`                     |
+| `tracking.ingress.extraTls`                 | TLS configuration for additional hostname(s) to be covered with this ingress record                                              | `[]`                     |
+| `tracking.ingress.secrets`                  | Custom TLS certificates as secrets                                                                                               | `[]`                     |
+| `tracking.ingress.extraRules`               | Additional rules to be covered with this ingress record                                                                          | `[]`                     |
+
+### tracking.httproute Gateway API HTTPRoute configuration
+
+| Name                                             | Description                                                                                                                | Value   |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `tracking.httproute.enabled`                     | Enable HTTPRoute generation for MLflow tracking                                                                            | `false` |
+| `tracking.httproute.annotations`                 | Additional annotations for the HTTPRoute resource                                                                          | `{}`    |
+| `tracking.httproute.labels`                      | Additional labels for the HTTPRoute resource                                                                               | `{}`    |
+| `tracking.httproute.parentRefs`                  | Gateways the HTTPRoute is attached to. If unspecified, it'll be attached to Gateway named 'gateway' in the same namespace. | `[]`    |
+| `tracking.httproute.hostnames`                   | List of hostnames matching HTTP header                                                                                     | `[]`    |
+| `tracking.httproute.matches`                     | List of match rules applied to the HTTPRoute for the default svc backend reference                                         | `[]`    |
+| `tracking.httproute.filters`                     | List of filter rules applied to the HTTPRoute for the default svc backend reference                                        | `[]`    |
+| `tracking.httproute.extraRules`                  | List of extra rules applied to the HTTPRoute                                                                               | `[]`    |
+| `tracking.networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                                                                                 | `true`  |
+| `tracking.networkPolicy.allowExternal`           | The Policy model to apply                                                                                                  | `true`  |
+| `tracking.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                            | `true`  |
+| `tracking.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                               | `[]`    |
+| `tracking.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                                               | `[]`    |
+| `tracking.networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                     | `{}`    |
+| `tracking.networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                 | `{}`    |
 
 ### MLflow Tracking Persistence Parameters
 
@@ -578,6 +592,10 @@ run.source.git.revision=master
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 6.0.0
+
+不需要改动参数。自己在 `tracking.extraArgs` 里加过 `--gunicorn-opts` 来修复登录的，可以去掉。在 `tracking.updateStrategy` 里设置过 `rollingUpdate` 的，请一起删掉，它不能和 `Recreate` 同时使用。
 
 ### To 4.0.0
 

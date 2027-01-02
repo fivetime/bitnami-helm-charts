@@ -130,8 +130,11 @@ spec:
           {{- else }}
           args:
             - server
-            {{- if .Values.tracking.tls.enabled }}
-            - --uvicorn-opts='--ssl-certfile {{ include "mlflow.v0.tracking.tlsCert" . }} --ssl-keyfile {{ include "mlflow.v0.tracking.tlsCertKey" . }} {{- if (include "mlflow.v0.tracking.tlsCACert" .)}} --ssl-ca-certs {{ include "mlflow.v0.tracking.tlsCACert" . }}{{- end }}'
+            {{- if .Values.tracking.auth.enabled }}
+            {{- /* The basic-auth app is a Flask app, which uvicorn cannot run */}}
+            - --gunicorn-opts={{ if .Values.tracking.tls.enabled }}--certfile {{ include "mlflow.v0.tracking.tlsCert" . }} --keyfile {{ include "mlflow.v0.tracking.tlsCertKey" . }}{{ if (include "mlflow.v0.tracking.tlsCACert" .) }} --ca-certs {{ include "mlflow.v0.tracking.tlsCACert" . }}{{ end }}{{ end }}
+            {{- else if .Values.tracking.tls.enabled }}
+            - --uvicorn-opts=--ssl-certfile {{ include "mlflow.v0.tracking.tlsCert" . }} --ssl-keyfile {{ include "mlflow.v0.tracking.tlsCertKey" . }}{{ if (include "mlflow.v0.tracking.tlsCACert" .) }} --ssl-ca-certs {{ include "mlflow.v0.tracking.tlsCACert" . }}{{ end }}
             {{- end }}
             {{- if (include "mlflow.v0.database.enabled" .) }}
             - --backend-store-uri={{ include "mlflow.v0.database.uri" . }}
@@ -301,27 +304,19 @@ spec:
           readinessProbe: {{- include "common.tplvalues.render" (dict "value" .Values.tracking.customReadinessProbe "context" $) | nindent 12 }}
           {{- else if .Values.tracking.readinessProbe.enabled }}
           readinessProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.tracking.readinessProbe "enabled") "context" $) | nindent 12 }}
-            {{- if .Values.tracking.auth.enabled }}
-            tcpSocket:
-              port: {{ include "mlflow.v0.tracking.portName" . }}
-            {{- else }}
             httpGet:
-              path: /
+              path: /health
               port: {{ include "mlflow.v0.tracking.portName" . }}
-            {{- end }}
+              scheme: {{ ternary "HTTPS" "HTTP" .Values.tracking.tls.enabled }}
           {{- end }}
           {{- if .Values.tracking.customStartupProbe }}
           startupProbe: {{- include "common.tplvalues.render" (dict "value" .Values.tracking.customStartupProbe "context" $) | nindent 12 }}
           {{- else if .Values.tracking.startupProbe.enabled }}
           startupProbe: {{- include "common.tplvalues.render" (dict "value" (omit .Values.tracking.startupProbe "enabled") "context" $) | nindent 12 }}
-            {{- if .Values.tracking.auth.enabled }}
-            tcpSocket:
-              port: {{ include "mlflow.v0.tracking.portName" . }}
-            {{- else }}
             httpGet:
-              path: /
+              path: /health
               port: {{ include "mlflow.v0.tracking.portName" . }}
-            {{- end }}
+              scheme: {{ ternary "HTTPS" "HTTP" .Values.tracking.tls.enabled }}
           {{- end }}
           {{- end }}
           {{- if .Values.tracking.lifecycleHooks }}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.0 (2027-01-02)
+
+* [bitnami/grafana-loki] Accept connections to the components and to Memcached only from the same release and from labeled pods by default
+
 ## 6.0.8 (2025-10-18)
 
 * [bitnami/grafana-loki] Support alloy extraConfig ([#36342](https://github.com/bitnami/charts/pull/36342))

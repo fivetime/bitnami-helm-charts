@@ -673,7 +673,7 @@ compactor:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param compactor.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1617,7 +1617,7 @@ indexGateway:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param indexGateway.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1995,7 +1995,7 @@ distributor:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param distributor.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -2416,7 +2416,7 @@ ingester:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param ingester.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -2837,7 +2837,7 @@ querier:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param querier.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -3221,7 +3221,7 @@ queryFrontend:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param queryFrontend.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -3605,7 +3605,7 @@ queryScheduler:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param queryScheduler.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -4029,7 +4029,7 @@ ruler:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param ruler.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -4410,7 +4410,7 @@ tableManager:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param tableManager.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -4692,6 +4692,20 @@ memcachedchunks:
   ##     memory: 1024Mi
   ##
   resources: {}
+  ## Memcached keeps the data of the queries and has no authentication, so only Grafana Loki has access
+  ## @param memcachedchunks.networkPolicy.allowExternal Accept connections to Memcached from everywhere
+  ## @param memcachedchunks.networkPolicy.extraIngress [array] Ingress rules of Memcached. Keep the default one when adding others
+  ##
+  networkPolicy:
+    allowExternal: false
+    extraIngress:
+      - ports:
+          - port: 11211
+        from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+                app.kubernetes.io/part-of: grafana-loki
 ## @section External Memcached (Frontend) Parameters
 ##
 externalMemcachedFrontend:
@@ -4736,6 +4750,20 @@ memcachedfrontend:
   ##     memory: 1024Mi
   ##
   resources: {}
+  ## Memcached keeps the data of the queries and has no authentication, so only Grafana Loki has access
+  ## @param memcachedfrontend.networkPolicy.allowExternal Accept connections to Memcached from everywhere
+  ## @param memcachedfrontend.networkPolicy.extraIngress [array] Ingress rules of Memcached. Keep the default one when adding others
+  ##
+  networkPolicy:
+    allowExternal: false
+    extraIngress:
+      - ports:
+          - port: 11211
+        from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+                app.kubernetes.io/part-of: grafana-loki
 ## @section External Memcached (Index-Queries) Parameters
 ##
 externalMemcachedIndexQueries:
@@ -4780,6 +4808,20 @@ memcachedindexqueries:
   ##     memory: 1024Mi
   ##
   resources: {}
+  ## Memcached keeps the data of the queries and has no authentication, so only Grafana Loki has access
+  ## @param memcachedindexqueries.networkPolicy.allowExternal Accept connections to Memcached from everywhere
+  ## @param memcachedindexqueries.networkPolicy.extraIngress [array] Ingress rules of Memcached. Keep the default one when adding others
+  ##
+  networkPolicy:
+    allowExternal: false
+    extraIngress:
+      - ports:
+          - port: 11211
+        from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+                app.kubernetes.io/part-of: grafana-loki
 ## @section External Memcached (IndexWrites) Parameters
 ##
 externalMemcachedIndexWrites:
@@ -4824,3 +4866,17 @@ memcachedindexwrites:
   ##     memory: 1024Mi
   ##
   resources: {}
+  ## Memcached keeps the data of the queries and has no authentication, so only Grafana Loki has access
+  ## @param memcachedindexwrites.networkPolicy.allowExternal Accept connections to Memcached from everywhere
+  ## @param memcachedindexwrites.networkPolicy.extraIngress [array] Ingress rules of Memcached. Keep the default one when adding others
+  ##
+  networkPolicy:
+    allowExternal: false
+    extraIngress:
+      - ports:
+          - port: 11211
+        from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+                app.kubernetes.io/part-of: grafana-loki

@@ -11,25 +11,37 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/grafana-loki
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/grafana-loki \
+  --set global.security.allowInsecureImages=true \
+  --set loki.image.repository=bitnamilegacy/grafana-loki \
+  --set gateway.image.repository=bitnamilegacy/nginx \
+  --set volumePermissions.image.repository=bitnamilegacy/os-shell \
+  --set memcachedchunks.image.repository=bitnamilegacy/memcached \
+  --set memcachedfrontend.image.repository=bitnamilegacy/memcached \
+  --set memcachedindexqueries.image.repository=bitnamilegacy/memcached \
+  --set memcachedindexwrites.image.repository=bitnamilegacy/memcached \
+  --set grafanaalloy.alloy.image.repository=bitnamilegacy/grafana-alloy \
+  --set grafanaalloy.configReloader.image.repository=bitnamilegacy/configmap-reload
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/grafana-loki) 6.0.8，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制各组件和缓存的访问来源**：Loki 的组件和 Memcached 都没有登录功能，能连上的人可以读写日志和缓存，还可以提交删除日志的请求。上游默认接受任何来源，现在只接受同一个 release 的 Pod，以及同一命名空间里带指定标签的 Pod。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **网关（gateway）仍然接受任何来源，默认也不需要登录**：能连上的人可以写入和查询全部日志。建议设置 `gateway.auth.enabled=true`，并用 `gateway.auth.password` 或 `gateway.auth.existingSecret` 指定密码，然后在采集程序和 Grafana 里填上用户名（默认 `user`）和密码。不需要从其他命名空间访问时，把 `gateway.networkPolicy.allowExternal` 设为 `false`。
+- 所有写入和查询都应该经过网关。网关不转发删除日志的请求，需要删除时请直接连接 compactor。
+- 需要直接连接某个组件时，用它的 `networkPolicy.ingressNSMatchLabels` 放行；Prometheus 在其他命名空间、需要采集各组件的指标时，也要给每个组件都设置。从集群外面访问时，用 `extraIngress` 按地址放行。
+- 自己设置 `memcachedchunks.networkPolicy.extraIngress` 等参数时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Loki 连不上缓存。
+- **默认的本地磁盘存储只适合试用**：日志落盘后只保存在 ingester 自己的数据卷里，其他组件读不到，较早的日志会查不到。正式使用请改用对象存储。
+- 集群不允许 DaemonSet 时，请设置 `grafanaalloy.enabled=false`，并自行部署日志采集程序。
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- **访问限制只能挡住其他命名空间和没有标签的程序**：能在同一个命名空间里创建 Pod 的人，可以给 Pod 打上标签，也可以挂载这个命名空间里的密钥。不信任的程序请放到其他命名空间。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -349,7 +361,7 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `compactor.service.annotations`                   | Additional custom annotations for Compactor service                                                                     | `{}`        |
 | `compactor.service.extraPorts`                    | Extra ports to expose in the Compactor service                                                                          | `[]`        |
 | `compactor.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                     | `true`      |
-| `compactor.networkPolicy.allowExternal`           | Don't require server label for connections                                                                              | `true`      |
+| `compactor.networkPolicy.allowExternal`           | Don't require server label for connections                                                                              | `false`     |
 | `compactor.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                         | `true`      |
 | `compactor.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `compactor.networkPolicy.allowExternal` is true.     | `true`      |
 | `compactor.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                            | `[]`        |
@@ -594,7 +606,7 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `indexGateway.service.annotations`                   | Additional custom annotations for index-gateway service                                                                    | `{}`        |
 | `indexGateway.service.extraPorts`                    | Extra ports to expose in the index-gateway service                                                                         | `[]`        |
 | `indexGateway.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                        | `true`      |
-| `indexGateway.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                 | `true`      |
+| `indexGateway.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                 | `false`     |
 | `indexGateway.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                            | `true`      |
 | `indexGateway.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `indexGateway.networkPolicy.allowExternal` is true.     | `true`      |
 | `indexGateway.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                               | `[]`        |
@@ -697,7 +709,7 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `distributor.service.annotations`                   | Additional custom annotations for Distributor service                                                                     | `{}`        |
 | `distributor.service.extraPorts`                    | Extra ports to expose in the Distributor service                                                                          | `[]`        |
 | `distributor.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                       | `true`      |
-| `distributor.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                | `true`      |
+| `distributor.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                | `false`     |
 | `distributor.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                           | `true`      |
 | `distributor.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `distributor.networkPolicy.allowExternal` is true.     | `true`      |
 | `distributor.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                              | `[]`        |
@@ -813,7 +825,7 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `ingester.service.annotations`                   | Additional custom annotations for Ingester service                                                                     | `{}`        |
 | `ingester.service.extraPorts`                    | Extra ports to expose in the Ingester service                                                                          | `[]`        |
 | `ingester.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                    | `true`      |
-| `ingester.networkPolicy.allowExternal`           | Don't require server label for connections                                                                             | `true`      |
+| `ingester.networkPolicy.allowExternal`           | Don't require server label for connections                                                                             | `false`     |
 | `ingester.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                        | `true`      |
 | `ingester.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `ingester.networkPolicy.allowExternal` is true.     | `true`      |
 | `ingester.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                           | `[]`        |
@@ -929,7 +941,7 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `querier.service.annotations`                   | Additional custom annotations for Querier service                                                                     | `{}`        |
 | `querier.service.extraPorts`                    | Extra ports to expose in the Querier service                                                                          | `[]`        |
 | `querier.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                   | `true`      |
-| `querier.networkPolicy.allowExternal`           | Don't require server label for connections                                                                            | `true`      |
+| `querier.networkPolicy.allowExternal`           | Don't require server label for connections                                                                            | `false`     |
 | `querier.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                       | `true`      |
 | `querier.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `querier.networkPolicy.allowExternal` is true.     | `true`      |
 | `querier.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                          | `[]`        |
@@ -1033,7 +1045,7 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `queryFrontend.service.extraPorts`                    | Extra ports to expose in the queryFrontend service                                                                          | `[]`        |
 | `queryFrontend.service.headless.annotations`          | Annotations for the headless service.                                                                                       | `{}`        |
 | `queryFrontend.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                         | `true`      |
-| `queryFrontend.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                  | `true`      |
+| `queryFrontend.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                  | `false`     |
 | `queryFrontend.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                             | `true`      |
 | `queryFrontend.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `queryFrontend.networkPolicy.allowExternal` is true.     | `true`      |
 | `queryFrontend.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                | `[]`        |
@@ -1138,7 +1150,7 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `queryScheduler.service.annotations`                   | Additional custom annotations for queryScheduler service                                                                     | `{}`        |
 | `queryScheduler.service.extraPorts`                    | Extra ports to expose in the queryScheduler service                                                                          | `[]`        |
 | `queryScheduler.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                          | `true`      |
-| `queryScheduler.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                   | `true`      |
+| `queryScheduler.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                   | `false`     |
 | `queryScheduler.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                              | `true`      |
 | `queryScheduler.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `queryScheduler.networkPolicy.allowExternal` is true.     | `true`      |
 | `queryScheduler.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                 | `[]`        |
@@ -1255,7 +1267,7 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `ruler.service.annotations`                   | Additional custom annotations for Ruler service                                                                     | `{}`        |
 | `ruler.service.extraPorts`                    | Extra ports to expose in the Ruler service                                                                          | `[]`        |
 | `ruler.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                 | `true`      |
-| `ruler.networkPolicy.allowExternal`           | Don't require server label for connections                                                                          | `true`      |
+| `ruler.networkPolicy.allowExternal`           | Don't require server label for connections                                                                          | `false`     |
 | `ruler.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                     | `true`      |
 | `ruler.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `ruler.networkPolicy.allowExternal` is true.     | `true`      |
 | `ruler.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                        | `[]`        |
@@ -1359,7 +1371,7 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 | `tableManager.service.annotations`                   | Additional custom annotations for table-manager service                                                                    | `{}`        |
 | `tableManager.service.extraPorts`                    | Extra ports to expose in the table-manager service                                                                         | `[]`        |
 | `tableManager.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                        | `true`      |
-| `tableManager.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                 | `true`      |
+| `tableManager.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                 | `false`     |
 | `tableManager.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                            | `true`      |
 | `tableManager.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `tableManager.networkPolicy.allowExternal` is true.     | `true`      |
 | `tableManager.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                               | `[]`        |
@@ -1445,14 +1457,16 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 
 ### Memcached Sub-chart Parameters (Chunks)
 
-| Name                                      | Description                                                                                                                                                                                                | Value               |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `memcachedchunks.enabled`                 | Deploy memcached sub-chart                                                                                                                                                                                 | `true`              |
-| `memcachedchunks.nameOverride`            | override the subchart name                                                                                                                                                                                 | `""`                |
-| `memcachedchunks.architecture`            | Memcached architecture                                                                                                                                                                                     | `high-availability` |
-| `memcachedchunks.service.ports.memcached` | Memcached service port                                                                                                                                                                                     | `11211`             |
-| `memcachedchunks.resourcesPreset`         | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`              |
-| `memcachedchunks.resources`               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                |
+| Name                                          | Description                                                                                                                                                                                                | Value               |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `memcachedchunks.enabled`                     | Deploy memcached sub-chart                                                                                                                                                                                 | `true`              |
+| `memcachedchunks.nameOverride`                | override the subchart name                                                                                                                                                                                 | `""`                |
+| `memcachedchunks.architecture`                | Memcached architecture                                                                                                                                                                                     | `high-availability` |
+| `memcachedchunks.service.ports.memcached`     | Memcached service port                                                                                                                                                                                     | `11211`             |
+| `memcachedchunks.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`              |
+| `memcachedchunks.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                |
+| `memcachedchunks.networkPolicy.allowExternal` | Accept connections to Memcached from everywhere                                                                                                                                                            | `false`             |
+| `memcachedchunks.networkPolicy.extraIngress`  | Ingress rules of Memcached. Keep the default one when adding others                                                                                                                                        | `[]`                |
 
 ### External Memcached (Frontend) Parameters
 
@@ -1463,14 +1477,16 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 
 ### Memcached Sub-chart Parameters (Frontend)
 
-| Name                                        | Description                                                                                                                                                                                                | Value               |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `memcachedfrontend.enabled`                 | Deploy memcached sub-chart                                                                                                                                                                                 | `true`              |
-| `memcachedfrontend.architecture`            | Memcached architecture                                                                                                                                                                                     | `high-availability` |
-| `memcachedfrontend.nameOverride`            | override the subchart name                                                                                                                                                                                 | `""`                |
-| `memcachedfrontend.service.ports.memcached` | Memcached service port                                                                                                                                                                                     | `11211`             |
-| `memcachedfrontend.resourcesPreset`         | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`              |
-| `memcachedfrontend.resources`               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                |
+| Name                                            | Description                                                                                                                                                                                                | Value               |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `memcachedfrontend.enabled`                     | Deploy memcached sub-chart                                                                                                                                                                                 | `true`              |
+| `memcachedfrontend.architecture`                | Memcached architecture                                                                                                                                                                                     | `high-availability` |
+| `memcachedfrontend.nameOverride`                | override the subchart name                                                                                                                                                                                 | `""`                |
+| `memcachedfrontend.service.ports.memcached`     | Memcached service port                                                                                                                                                                                     | `11211`             |
+| `memcachedfrontend.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`              |
+| `memcachedfrontend.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                |
+| `memcachedfrontend.networkPolicy.allowExternal` | Accept connections to Memcached from everywhere                                                                                                                                                            | `false`             |
+| `memcachedfrontend.networkPolicy.extraIngress`  | Ingress rules of Memcached. Keep the default one when adding others                                                                                                                                        | `[]`                |
 
 ### External Memcached (Index-Queries) Parameters
 
@@ -1481,14 +1497,16 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 
 ### Memcached Sub-chart Parameters (Index-Queries)
 
-| Name                                            | Description                                                                                                                                                                                                | Value               |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `memcachedindexqueries.enabled`                 | Deploy memcached sub-chart                                                                                                                                                                                 | `false`             |
-| `memcachedindexqueries.architecture`            | Memcached architecture                                                                                                                                                                                     | `high-availability` |
-| `memcachedindexqueries.nameOverride`            | override the subchart name                                                                                                                                                                                 | `""`                |
-| `memcachedindexqueries.service.ports.memcached` | Memcached service port                                                                                                                                                                                     | `11211`             |
-| `memcachedindexqueries.resourcesPreset`         | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`              |
-| `memcachedindexqueries.resources`               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                |
+| Name                                                | Description                                                                                                                                                                                                | Value               |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `memcachedindexqueries.enabled`                     | Deploy memcached sub-chart                                                                                                                                                                                 | `false`             |
+| `memcachedindexqueries.architecture`                | Memcached architecture                                                                                                                                                                                     | `high-availability` |
+| `memcachedindexqueries.nameOverride`                | override the subchart name                                                                                                                                                                                 | `""`                |
+| `memcachedindexqueries.service.ports.memcached`     | Memcached service port                                                                                                                                                                                     | `11211`             |
+| `memcachedindexqueries.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`              |
+| `memcachedindexqueries.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                |
+| `memcachedindexqueries.networkPolicy.allowExternal` | Accept connections to Memcached from everywhere                                                                                                                                                            | `false`             |
+| `memcachedindexqueries.networkPolicy.extraIngress`  | Ingress rules of Memcached. Keep the default one when adding others                                                                                                                                        | `[]`                |
 
 ### External Memcached (IndexWrites) Parameters
 
@@ -1499,14 +1517,16 @@ The [Bitnami grafana-loki](https://github.com/bitnami/containers/tree/main/bitna
 
 ### Memcached Sub-chart Parameters (Index-Writes)
 
-| Name                                           | Description                                                                                                                                                                                                | Value               |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `memcachedindexwrites.enabled`                 | Deploy memcached sub-chart                                                                                                                                                                                 | `false`             |
-| `memcachedindexwrites.architecture`            | Memcached architecture                                                                                                                                                                                     | `high-availability` |
-| `memcachedindexwrites.nameOverride`            | override the subchart name                                                                                                                                                                                 | `""`                |
-| `memcachedindexwrites.service.ports.memcached` | Memcached service port                                                                                                                                                                                     | `11211`             |
-| `memcachedindexwrites.resourcesPreset`         | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`              |
-| `memcachedindexwrites.resources`               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                |
+| Name                                               | Description                                                                                                                                                                                                | Value               |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `memcachedindexwrites.enabled`                     | Deploy memcached sub-chart                                                                                                                                                                                 | `false`             |
+| `memcachedindexwrites.architecture`                | Memcached architecture                                                                                                                                                                                     | `high-availability` |
+| `memcachedindexwrites.nameOverride`                | override the subchart name                                                                                                                                                                                 | `""`                |
+| `memcachedindexwrites.service.ports.memcached`     | Memcached service port                                                                                                                                                                                     | `11211`             |
+| `memcachedindexwrites.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`              |
+| `memcachedindexwrites.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`                |
+| `memcachedindexwrites.networkPolicy.allowExternal` | Accept connections to Memcached from everywhere                                                                                                                                                            | `false`             |
+| `memcachedindexwrites.networkPolicy.extraIngress`  | Ingress rules of Memcached. Keep the default one when adding others                                                                                                                                        | `[]`                |
 
 See <https://github.com/bitnami/readme-generator-for-helm> to create the table.
 
@@ -1538,6 +1558,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/grafa
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 7.0.0
+
+**从 release 以外直接连接各组件和缓存的客户端会被拦下，包括采集指标的 Prometheus 和直接连接 query-frontend 的 Grafana。** 请改为经过网关访问，或者按[本 fork 的改动](#本-fork-的改动)里的说明放行。经过网关的写入和查询不受影响。需要保持原样的，把各组件和 `memcachedchunks`、`memcachedfrontend`、`memcachedindexqueries`、`memcachedindexwrites` 的 `networkPolicy.allowExternal` 设为 `true`。
 
 ### To 6.0.0
 

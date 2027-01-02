@@ -6271,6 +6271,44 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 9.1.2
+    created: "2027-01-02T08:40:26.143187422Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Kibana is an open source, browser based analytics and search dashboard
+      for Elasticsearch. Kibana strives to be easy to get started with, while also
+      being flexible and powerful.
+    digest: 21481edbe34c91ce596c9cd26ff90cc2d8273d716074f0517520402472a7b7aa
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/kibana/img/kibana-stack-220x234.png
+    keywords:
+    - kibana
+    - analytics
+    - monitoring
+    - metrics
+    - logs
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: kibana
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/kibana
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/kibana-12.1.12/kibana-12.1.12.tgz
+    version: 12.1.12
+  - annotations:
+      images: |
+        - name: kibana
+          image: docker.io/bitnami/kibana:9.1.2-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 9.1.2
     created: "2026-02-05T02:55:25.213282937Z"
     dependencies:
     - name: common
@@ -13616,4 +13654,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T08:33:10.433822564Z"
+generated: "2027-01-02T08:40:26.1434461Z"

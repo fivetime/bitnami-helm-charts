@@ -11,6 +11,51 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 3.0.5
+    created: "2027-01-02T10:22:58.113423169Z"
+    dependencies:
+    - condition: redis.enabled
+      name: redis
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 22.x.x
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Apache Airflow is a tool to express and execute workflows as directed
+      acyclic graphs (DAGs). It includes utilities to schedule tasks, monitor task
+      progress and handle task dependencies.
+    digest: b3cfb8e50ba0e3469404bc769508e99d9a21eef1c4b49f7b4f0b7bcf7e7a6d63
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/airflow/img/airflow-stack-220x234.png
+    keywords:
+    - apache
+    - airflow
+    - workflow
+    - dag
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: airflow
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/airflow
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/airflow-25.1.2/airflow-25.1.2.tgz
+    version: 25.1.2
+  - annotations:
+      images: |
+        - name: airflow
+          image: docker.io/bitnami/airflow:3.0.5-debian-12-r0
+        - name: statsd-exporter
+          image: docker.io/bitnami/statsd-exporter:0.28.0-debian-12-r24
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 3.0.5
     created: "2026-10-26T04:04:41.181576768Z"
     dependencies:
     - condition: redis.enabled
@@ -7501,6 +7546,60 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 2.6.0
+    created: "2027-01-02T10:22:58.319069798Z"
+    dependencies:
+    - condition: etcd.enabled
+      name: etcd
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    - condition: kafka.enabled
+      name: kafka
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 32.x.x
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 17.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Milvus is a cloud-native, open-source vector database solution for
+      AI applications and similarity search. Features high scalability, hibrid search
+      and unified lambda structure.
+    digest: 67e37811146030b819859cf3092b02997f6e2e485fe384702e12df34e57e7ab7
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/milvus/img/milvus-stack-220x234.png
+    keywords:
+    - milvus
+    - ai
+    - database
+    - infrastructure
+    - attu
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: milvus
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/milvus
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/milvus-19.0.0/milvus-19.0.0.tgz
+    version: 19.0.0
+  - annotations:
+      images: |
+        - name: attu
+          image: docker.io/bitnami/attu:2.5.12-debian-12-r0
+        - name: milvus
+          image: docker.io/bitnami/milvus:2.6.0-debian-12-r1
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+        - name: pymilvus
+          image: docker.io/bitnami/pymilvus:2.6.0-debian-12-r5
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 2.6.0
     created: "2027-01-02T07:53:49.44569238Z"
     dependencies:
     - condition: etcd.enabled
@@ -13570,6 +13669,47 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 3.5.1
+    created: "2027-01-02T10:22:58.506289364Z"
+    dependencies:
+    - condition: cassandra.enabled
+      name: cassandra
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Zipkin is a distributed tracing system that helps collect and analyze
+      timing data to troubleshoot latency issues in service architectures, providing
+      visibility into service call performance.
+    digest: a598c2fb12ecc4d798d4f4534046e3b221ab6102618aec13d8eff74b0d261070
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/zipkin/img/zipkin-stack-220x234.png
+    keywords:
+    - zipkin
+    - tracing
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: zipkin
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/zipkin
+    - https://github.com/bitnami/containers/tree/main/bitnami/zipkin
+    - https://github.com/openzipkin/zipkin
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/zipkin-3.0.0/zipkin-3.0.0.tgz
+    version: 3.0.0
+  - annotations:
+      images: |
+        - name: cassandra
+          image: docker.io/bitnami/cassandra:5.0.5-debian-12-r7
+        - name: zipkin
+          image: docker.io/bitnami/zipkin:3.5.1-debian-12-r5
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 3.5.1
     created: "2027-01-02T07:53:49.656838773Z"
     dependencies:
     - condition: cassandra.enabled
@@ -13709,4 +13849,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T10:20:24.973283858Z"
+generated: "2027-01-02T10:22:58.506500299Z"

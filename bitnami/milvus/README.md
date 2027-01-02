@@ -29,12 +29,19 @@ helm install my-release fivetime/milvus \
 
 本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/milvus) 16.0.2，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 17.0.0 以后的升级说明外，其余内容都来自上游。
 
+- **修复默认安装后不能建集合**：流节点的进程里还有一个查询节点，两者配置了同一个端口，流节点就会改用随机端口，被本 chart 自己的 NetworkPolicy 拦住。现在两者使用不同的固定端口，并且都已放行。
+- **默认需要用户名和密码**：上游默认不用登录，能连上的人可以读写和删除全部数据。现在密码自动生成，保存在与部署同名的 Secret 里：管理员 `root` 的密码是 `root-password`，普通用户 `user` 的密码是 `password`。`user` 默认不能访问任何集合，需要先用 `root` [给它授权](https://milvus.io/docs/rbac.md)。
+- **默认限制管理界面 Attu 的访问来源**：只接受 Milvus 自己的 Pod，以及同一命名空间里带标签 `<fullname>-client: "true"` 的 Pod。用 `kubectl port-forward` 访问不受影响。
+- **修复升级后 Secret 里的 `root-password` 变成普通用户密码的问题**。
 - **默认限制 etcd 的访问来源**：Milvus 的元数据存在自带的 etcd 里，它没有认证，能连上的人可以读取、修改或删除元数据。上游默认接受任何来源，现在只接受同一个 release 的 Milvus 和 etcd 自己。
 - **MinIO 的数据桶默认不公开**：上游把数据桶设为匿名可读，能连上自带 MinIO 的人不用登录就能列出和下载里面的数据。Milvus 自己用密码访问，不受影响。
 - **更新时先停旧的 MinIO，再启动新的**：它的数据卷默认只能挂在一个节点上，上游的滚动更新可能会一直卡住。更新时 MinIO 会短暂中断。
 
 使用时请注意：
 
+- **通过 Ingress 或从其他命名空间打开 Attu 时，需要用 `attu.networkPolicy.ingressNSMatchLabels` 放行**；从集群外面访问时，用 `attu.networkPolicy.extraIngress` 按地址放行。
+- 连接时的用户名和密码在网络上没有加密，需要时请启用 `proxy.tls`。
+- 在 Milvus 里改了 `root` 的密码后，请同时更新 Secret。用 `helm template` 或 Argo CD 部署时，每次渲染都会生成新密码，请用 `milvus.auth.existingSecret`，或者写明 `milvus.auth.password` 和 `milvus.auth.rootPassword`。
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
 - **只能挡住其他命名空间的访问**：能在同一个命名空间里创建 Pod 的人，给 Pod 打上被放行的标签就能连接。不信任的程序请放到其他命名空间。
 - 没有默认启用 etcd 的认证，因为 Milvus 不支持。
@@ -330,7 +337,7 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `milvus.image.pullPolicy`               | Milvus image pull policy                                                                                                                            | `IfNotPresent`             |
 | `milvus.image.pullSecrets`              | Milvus image pull secrets                                                                                                                           | `[]`                       |
 | `milvus.image.debug`                    | Enable debug mode                                                                                                                                   | `false`                    |
-| `milvus.auth.enabled`                   | enable Milvus authentication                                                                                                                        | `false`                    |
+| `milvus.auth.enabled`                   | enable Milvus authentication                                                                                                                        | `true`                     |
 | `milvus.auth.username`                  | Milvus username                                                                                                                                     | `user`                     |
 | `milvus.auth.password`                  | Milvus username password                                                                                                                            | `""`                       |
 | `milvus.auth.rootPassword`              | Milvus root password                                                                                                                                | `""`                       |
@@ -868,6 +875,7 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `streamingNode.args`                                              | Override default container args (useful when using custom images)                                                                                                                                                                             | `[]`             |
 | `streamingNode.replicaCount`                                      | Number of Streaming Node replicas to deploy                                                                                                                                                                                                   | `1`              |
 | `streamingNode.containerPorts.grpc`                               | GRPC port for Streaming Node                                                                                                                                                                                                                  | `19530`          |
+| `streamingNode.containerPorts.queryNode`                          | GRPC port for the Query Node that runs inside the Streaming Node                                                                                                                                                                              | `21123`          |
 | `streamingNode.containerPorts.metrics`                            | Metrics port for Streaming Node                                                                                                                                                                                                               | `9091`           |
 | `streamingNode.livenessProbe.enabled`                             | Enable livenessProbe on Streaming Node nodes                                                                                                                                                                                                  | `true`           |
 | `streamingNode.livenessProbe.initialDelaySeconds`                 | Initial delay seconds for livenessProbe                                                                                                                                                                                                       | `5`              |
@@ -1293,7 +1301,7 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `attu.ingress.secrets`                       | Custom TLS certificates as secrets                                                                                               | `[]`                     |
 | `attu.ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                          | `[]`                     |
 | `attu.networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                                                                                       | `true`                   |
-| `attu.networkPolicy.allowExternal`           | The Policy model to apply                                                                                                        | `true`                   |
+| `attu.networkPolicy.allowExternal`           | The Policy model to apply                                                                                                        | `false`                  |
 | `attu.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                                  | `true`                   |
 | `attu.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
 | `attu.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                                                     | `[]`                     |
@@ -1452,6 +1460,15 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/milvu
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 18.0.0
+
+**没有提供用户名和密码的客户端会被拒绝。** 密码会自动生成，升级后请按安装提示取出，并加到客户端里；`user` 要先由 `root` 授权才能访问集合。已有的数据不受影响。需要保持原样的，设置 `milvus.auth.enabled=false`。
+
+- 以前没有启用登录的，升级后有一个任务会把 `root` 的默认密码换成 Secret 里的密码，并创建普通用户。在它完成之前的几分钟里，`root` 可以用公开的默认密码登录，请等它完成后再开放访问。
+- 以前已经启用登录并升级过的，Secret 里的 `root-password` 可能不是真正的 `root` 密码，请核对并改正。
+- **从其他命名空间或 Ingress 打开 Attu 的会被拦下**，请按[本 fork 的改动](#本-fork-的改动)里的说明放行，或者把 `attu.networkPolicy.allowExternal` 设为 `true`。
+- 自己设置过 `streamingNode.defaultConfig` 或 `streamingNode.existingConfigMap` 的，请把 `queryNode.port` 一起加上。
 
 ### To 17.1.0
 

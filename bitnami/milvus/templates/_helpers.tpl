@@ -1053,7 +1053,7 @@ Init container definition for waiting for the database to be ready
 Return true if the init job should be created
 */}}
 {{- define "milvus.init-job.create" -}}
-{{- if or (and .Values.milvus.auth.enabled .Release.IsInstall) .Values.initJob.forceRun -}}
+{{- if or .Values.milvus.auth.enabled .Values.initJob.forceRun -}}
     {{- true -}}
 {{- else -}}
     {{/* Do not return anything */}}

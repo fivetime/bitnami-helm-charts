@@ -63,43 +63,66 @@ spec:
               python - <<EOF
               # Import libraries
               import os
+              import sys
+              import time
+              import grpc
               from pymilvus import connections
               from pymilvus import utility
-              # Authenticate using default root user credentials
-              {{- if eq (int .Values.proxy.tls.mode) 0}}
-              connections.connect(
-                  alias='default',
-                  host='{{ include "milvus.proxy.fullname" . }}',
-                  port='{{ .Values.proxy.service.ports.grpc }}',
-                  password='Milvus',
-                  user='root',
-                  server_name='localhost')
-              {{- else if eq (int .Values.proxy.tls.mode) 1}}
-              connections.connect(
-                  alias='default',
-                  host='{{ include "milvus.proxy.fullname" . }}',
-                  port='{{ .Values.proxy.service.ports.grpc }}',
-                  secure=True,
-                  server_pem_path='/opt/bitnami/milvus/configs/cert/milvus/client/{{ .Values.initJob.tls.cert }}',
-                  password='Milvus',
-                  user='root',
-                  server_name='localhost')
-              {{- else }}
-              connections.connect(
-                  alias='default',
-                  host='{{ include "milvus.proxy.fullname" . }}',
-                  port='{{ .Values.proxy.service.ports.grpc }}',
-                  secure=True,
-                  client_pem_path='/opt/bitnami/milvus/configs/cert/milvus/client/{{ .Values.initJob.tls.cert }}',
-                  client_key_path='/opt/bitnami/milvus/configs/cert/milvus/client/{{ .Values.initJob.tls.key }}',
-                  ca_pem_path='/opt/bitnami/milvus/configs/cert/milvus/client/{{ .Values.initJob.tls.caCert }}',
-                  password='Milvus',
-                  user='root',
-                  server_name='localhost')
-              {{- end }}
-              # Reset root password
-              utility.reset_password('root', 'Milvus', os.environ['MILVUS_ROOT_PASSWORD'], using='default')
-              utility.create_user('{{ .Values.milvus.auth.username }}', os.environ['MILVUS_PASSWORD'], using='default')
+              from pymilvus.exceptions import MilvusException
+
+              # A wrong password raises the error of gRPC
+              ERRORS = (MilvusException, grpc.RpcError)
+              DEFAULT_ROOT_PASSWORD = 'Milvus'
+              ROOT_PASSWORD = os.environ['MILVUS_ROOT_PASSWORD']
+              USERNAME = '{{ .Values.milvus.auth.username }}'
+
+              def connect(password):
+                  """Return whether the root user can connect with this password."""
+                  connections.disconnect('default')
+                  try:
+                      connections.connect(
+                          alias='default',
+                          host='{{ include "milvus.proxy.fullname" . }}',
+                          port='{{ .Values.proxy.service.ports.grpc }}',
+                          {{- if eq (int .Values.proxy.tls.mode) 1 }}
+                          secure=True,
+                          server_pem_path='/opt/bitnami/milvus/configs/cert/milvus/client/{{ .Values.initJob.tls.cert }}',
+                          {{- else if ne (int .Values.proxy.tls.mode) 0 }}
+                          secure=True,
+                          client_pem_path='/opt/bitnami/milvus/configs/cert/milvus/client/{{ .Values.initJob.tls.cert }}',
+                          client_key_path='/opt/bitnami/milvus/configs/cert/milvus/client/{{ .Values.initJob.tls.key }}',
+                          ca_pem_path='/opt/bitnami/milvus/configs/cert/milvus/client/{{ .Values.initJob.tls.caCert }}',
+                          {{- end }}
+                          password=password,
+                          user='root',
+                          server_name='localhost')
+                      return True
+                  except ERRORS as e:
+                      if 'auth check failure' in str(e):
+                          return False
+                      raise
+
+              # While the authentication is being enabled in the proxies, they accept any password.
+              # Finish only when they reject the default one
+              for attempt in range(60):
+                  try:
+                      if connect(DEFAULT_ROOT_PASSWORD):
+                          try:
+                              utility.reset_password('root', DEFAULT_ROOT_PASSWORD, ROOT_PASSWORD, using='default')
+                          except ERRORS as e:
+                              print(f'The default root password was not changed: {e}')
+                      elif connect(ROOT_PASSWORD):
+                          if USERNAME not in utility.list_usernames(using='default'):
+                              utility.create_user(USERNAME, os.environ['MILVUS_PASSWORD'], using='default')
+                          break
+                      else:
+                          print('WARNING: The root password was changed and it is not the one in the Secret. Skipping')
+                          break
+                  except ERRORS as e:
+                      print(f'Milvus is not ready yet: {e}')
+                  time.sleep(5)
+              else:
+                  sys.exit('The credentials could not be updated')
               EOF
               echo "Credentials updated"
               {{- end }}

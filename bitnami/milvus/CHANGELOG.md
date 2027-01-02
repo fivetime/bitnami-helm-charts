@@ -1,5 +1,9 @@
 # Changelog
 
+## 18.0.0 (2027-01-02)
+
+* [bitnami/milvus] Enable the authentication by default, fix the ports of the streaming node and restrict the access to Attu
+
 ## 17.1.0 (2027-01-02)
 
 * [bitnami/milvus] Keep the MinIO bucket private and stop the old MinIO pod before starting the new one

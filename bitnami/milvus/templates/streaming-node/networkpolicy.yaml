@@ -40,6 +40,7 @@ spec:
         - port: {{ .Values.queryNode.containerPorts.grpc }}
         - port: {{ .Values.dataNode.containerPorts.grpc }}
         - port: {{ .Values.streamingNode.containerPorts.grpc }}
+        - port: {{ .Values.streamingNode.containerPorts.queryNode }}
         - port: {{ .Values.proxy.containerPorts.grpc }}
         - port: {{ .Values.proxy.containerPorts.grpcInternal }}
       to:
@@ -83,6 +84,7 @@ spec:
   ingress:
     - ports:
         - port: {{ .Values.streamingNode.containerPorts.grpc }}
+        - port: {{ .Values.streamingNode.containerPorts.queryNode }}
         {{- if .Values.streamingNode.metrics.enabled }}
         - port: {{ .Values.streamingNode.containerPorts.metrics }}
         {{- end }}

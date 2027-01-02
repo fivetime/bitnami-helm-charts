@@ -93,8 +93,12 @@ Proxy:
 {{- if .Values.milvus.auth.enabled }}
 2. Access Milvus with the following credentials:
 
+  echo Administrator: root
+  echo Administrator password: $(kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "milvus.secretName" . }} -o jsonpath="{.data.{{ include "milvus.secretRootPasswordKey" . }}}" | base64 -d)
   echo Username: {{ .Values.milvus.auth.username }}
-  echo Password: $(kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "milvus.secretName" . }} -o jsonpath="{.data.password}" | base64 -d)
+  echo Password: $(kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "milvus.secretName" . }} -o jsonpath="{.data.{{ include "milvus.secretPasswordKey" . }}}" | base64 -d)
+
+  The user "{{ .Values.milvus.auth.username }}" cannot access the collections until "root" grants a role to it: https://milvus.io/docs/rbac.md
 {{- end }}
 
 Check the status of the pods by running this command:

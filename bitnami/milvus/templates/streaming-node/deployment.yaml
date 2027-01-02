@@ -123,6 +123,8 @@ spec:
                 name: {{ include "common.tplvalues.render" (dict "value" .Values.streamingNode.extraEnvVarsSecret "context" $) }}
             {{- end }}
           ports:
+            - containerPort: {{ .Values.streamingNode.containerPorts.queryNode }}
+              name: grpc-querynode
             - containerPort: {{ .Values.streamingNode.containerPorts.grpc }}
               name: grpc
             - containerPort: {{ .Values.streamingNode.containerPorts.metrics }}

@@ -1733,9 +1733,12 @@ postgresql:
 ## @param vault.server.extraEnvVars[0].value The value of the root token. Default: notasecret
 ## @param vault.server.extraEnvVars[1].name Address to listen on development mode
 ## @param vault.server.extraEnvVars[1].value The address to listen on. Default: [::]:8200
+## @param vault.injector.enabled Deploy the Vault Agent Injector, which Chainloop does not use
 ## @param vault.server.networkPolicy.allowExternal Accept connections to Vault from everywhere
 ## @param vault.server.networkPolicy.extraIngress [array] Ingress rules of Vault. Keep the default one when adding others
 vault:
+  injector:
+    enabled: false
   server:
     networkPolicy:
       allowExternal: false

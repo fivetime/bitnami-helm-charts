@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0.1 (2027-01-02)
+
+* [bitnami/chainloop] Do not deploy the Vault injector in the development mode, as it breaks the upgrades with Helm 4
+
 ## 5.0.0 (2027-01-02)
 
 * [bitnami/chainloop] Use the standard mode by default, and restrict the access to PostgreSQL, Vault and Dex

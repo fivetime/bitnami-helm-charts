@@ -30,10 +30,11 @@ helm install my-release fivetime/chainloop \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/chainloop) 4.0.76，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 5.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/chainloop) 4.0.76，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 5.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **默认改为标准模式**（`development=false`）：上游默认是开发模式，会部署一个 root token 公开（`notasecret`）、数据只在内存里的 Vault，和两个密码公开的登录账号，签名私钥也直接写在模板里。现在需要自己提供登录服务（OIDC）、密钥存储和签名密钥，缺少签名密钥时会直接报错。
-- **开发模式只能主动开启**：用 `--set development=true`，只适合试用。此时 Vault 和 Dex 只接受同一个 release 的访问，可以用 `kubectl port-forward` 打开登录页面。
+- **开发模式只能主动开启**：用 `--set development=true`，只适合试用，还要设置 `dex.image.repository=bitnamilegacy/dex` 和 `vault.server.image.repository=bitnamilegacy/vault`。此时 Vault 和 Dex 只接受同一个 release 的访问，可以用 `kubectl port-forward` 打开登录页面。**开发模式在同一个命名空间内没有隔离保证**：口令是公开的，能在里面创建 Pod 的人可以完全控制 Vault。
+- **开发模式不再部署 Vault 注入器**：Chainloop 用不到它，而且它会让 Helm 4 的升级因为字段冲突而失败。
 - **自带的 PostgreSQL 只接受 Chainloop 的控制面访问**：它的默认密码是公开的固定值（`chainlooppwd`）。全新安装时仍然应该用 `postgresql.auth.password` 设置自己的密码。
 
 使用时请注意：
@@ -931,6 +932,7 @@ service_registration "kubernetes" {}` |
 | `vault.server.extraEnvVars[0].value`                    | The value of the root token. Default: notasecret                                                                                                                                                                          | `notasecret`                                                                             |
 | `vault.server.extraEnvVars[1].name`                     | Address to listen on development mode                                                                                                                                                                                     | `VAULT_DEV_LISTEN_ADDRESS`                                                               |
 | `vault.server.extraEnvVars[1].value`                    | The address to listen on. Default: [::]:8200                                                                                                                                                                              | `[::]:8200`                                                                              |
+| `vault.injector.enabled`                                | Deploy the Vault Agent Injector, which Chainloop does not use                                                                                                                                                             | `false`                                                                                  |
 | `vault.server.networkPolicy.allowExternal`              | Accept connections to Vault from everywhere                                                                                                                                                                               | `false`                                                                                  |
 | `vault.server.networkPolicy.extraIngress`               | Ingress rules of Vault. Keep the default one when adding others                                                                                                                                                           | `[]`                                                                                     |
 | `dex.image.registry`                                    | Dex image registry                                                                                                                                                                                                        | `REGISTRY_NAME`                                                                          |
@@ -1059,6 +1061,10 @@ service_registration "kubernetes" {}` |
 | `dex.pdb.maxUnavailable`                                | Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `dex.pdb.minAvailable` and `dex.pdb.maxUnavailable` are empty.                                                                    | `""`                                                                                     |
 
 ## Upgrading
+
+### To 5.0.1
+
+不需要改动参数。开发模式的 Vault 注入器会被删除。
 
 ### To 5.0.0
 

@@ -923,6 +923,12 @@ Find more information about how to deal with common errors related to Bitnami's 
 
 ## Upgrading
 
+### To 2.1.1
+
+不需要改动参数。**升级会逐个重启 Vault 的 Pod**，没有配置自动解封时，每个 Pod 重启后都要手动解封。
+
+注入器启动后会自己填写 webhook 的证书，以前 chart 会把它清空，用 Helm 4 升级时还会因为字段冲突而失败。从更早的版本用 Helm 4 升级时，如果仍然提示 `caBundle` 冲突，请加上 `--force-conflicts`。
+
 ### To 2.1.0
 
 修复监控，其他功能没有变化。**升级会逐个重启 Vault 的 Pod**，没有配置自动解封时，每个 Pod 重启后都要手动解封。

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1 (2027-01-02)
+
+* [bitnami/vault] Do not set an empty `caBundle` in the webhook of the injector, as it breaks the upgrades with Helm 4
+
 ## 2.1.0 (2027-01-01)
 
 * [bitnami/vault] Fix the metrics: enable the Prometheus telemetry of Vault, use an existing port and the right path in the ServiceMonitor, scrape every pod once, and render the scrape annotations. Add `server.metrics.serviceMonitor.tlsConfig`

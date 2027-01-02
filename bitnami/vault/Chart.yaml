@@ -42,4 +42,4 @@ sources:
 - https://github.com/hashicorp/vault-csi-provider
 - https://github.com/hashicorp/vault-k8s
 - https://github.com/rclone/rclone
-version: 2.1.0
+version: 2.1.1

@@ -11,25 +11,27 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/solr
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/solr \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/solr \
+  --set volumePermissions.image.repository=bitnamilegacy/os-shell \
+  --set zookeeper.image.repository=bitnamilegacy/zookeeper
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/solr) 9.6.11，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 10.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制 ZooKeeper 的访问来源**：自带的 ZooKeeper 没有认证，而 Solr 的登录配置（`/solr/security.json`）就存在里面，能连上的人可以改掉它，绕过 Solr 的密码。上游默认接受任何来源，现在只接受同一个 release 的 Solr。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- 自己设置 `zookeeper.networkPolicy.extraIngress` 时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Solr 连不上 ZooKeeper。改了 `zookeeper.containerPorts.client` 的，也要改规则里的端口。
+- 没有默认启用 ZooKeeper 的认证。使用外部 ZooKeeper 时，请自己限制它的来源。
+- ZooKeeper 的堆内存默认是 1 GiB，超过它的默认内存上限（384 MiB），用多了可能被系统终止。实际使用时请设置 `zookeeper.heapSize=256`，或用 `zookeeper.resources` 调大内存。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -527,17 +529,19 @@ You can enable this initContainer by setting `volumePermissions.enabled` to `tru
 
 ### ZooKeeper parameters
 
-| Name                                 | Description                                                               | Value                 |
-| ------------------------------------ | ------------------------------------------------------------------------- | --------------------- |
-| `zookeeper.enabled`                  | Enable ZooKeeper deployment. Needed for Solr cloud                        | `true`                |
-| `zookeeper.fourlwCommandsWhitelist`  | A list of comma separated Four Letter Words commands that can be executed | `srvr,mntr,conf,ruok` |
-| `zookeeper.containerPorts.client`    | ZooKeeper client container port                                           | `2181`                |
-| `zookeeper.replicaCount`             | Number of ZooKeeper nodes                                                 | `3`                   |
-| `zookeeper.persistence.enabled`      | Enable persistence on ZooKeeper using PVC(s)                              | `true`                |
-| `zookeeper.persistence.storageClass` | Persistent Volume storage class                                           | `""`                  |
-| `zookeeper.persistence.accessModes`  | Persistent Volume access modes                                            | `["ReadWriteOnce"]`   |
-| `zookeeper.persistence.size`         | Persistent Volume size                                                    | `8Gi`                 |
-| `externalZookeeper.servers`          | List of external zookeeper servers to use                                 | `[]`                  |
+| Name                                    | Description                                                               | Value                 |
+| --------------------------------------- | ------------------------------------------------------------------------- | --------------------- |
+| `zookeeper.enabled`                     | Enable ZooKeeper deployment. Needed for Solr cloud                        | `true`                |
+| `zookeeper.fourlwCommandsWhitelist`     | A list of comma separated Four Letter Words commands that can be executed | `srvr,mntr,conf,ruok` |
+| `zookeeper.containerPorts.client`       | ZooKeeper client container port                                           | `2181`                |
+| `zookeeper.networkPolicy.allowExternal` | Accept connections to ZooKeeper from everywhere                           | `false`               |
+| `zookeeper.networkPolicy.extraIngress`  | Ingress rules of ZooKeeper. Keep the default one when adding others       | `[]`                  |
+| `zookeeper.replicaCount`                | Number of ZooKeeper nodes                                                 | `3`                   |
+| `zookeeper.persistence.enabled`         | Enable persistence on ZooKeeper using PVC(s)                              | `true`                |
+| `zookeeper.persistence.storageClass`    | Persistent Volume storage class                                           | `""`                  |
+| `zookeeper.persistence.accessModes`     | Persistent Volume access modes                                            | `["ReadWriteOnce"]`   |
+| `zookeeper.persistence.size`            | Persistent Volume size                                                    | `8Gi`                 |
+| `externalZookeeper.servers`             | List of external zookeeper servers to use                                 | `[]`                  |
 
 Specify each parameter using the `--set key=value[,key=value]` argument to `helm install`. For example,
 
@@ -564,6 +568,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/solr
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 10.0.0
+
+**从其他程序直接连接自带 ZooKeeper 的会被拦下。** 需要时请用 `zookeeper.networkPolicy.ingressNSMatchLabels` 放行，或者给同一命名空间里的 Pod 加上标签 `<release>-zookeeper-client: "true"`。需要保持原样的，把 `zookeeper.networkPolicy.allowExternal` 设为 `true`。
 
 ### To 9.5.0
 

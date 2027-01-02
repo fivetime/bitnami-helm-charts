@@ -1,5 +1,9 @@
 # Changelog
 
+## 10.0.0 (2027-01-02)
+
+* [bitnami/solr] Accept connections to ZooKeeper only from Solr by default
+
 ## 9.6.10 (2025-08-07)
 
 * [bitnami/solr] :zap: :arrow_up: Update dependency references ([#35677](https://github.com/bitnami/charts/pull/35677))

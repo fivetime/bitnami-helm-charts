@@ -1184,6 +1184,21 @@ zookeeper:
   ##
   containerPorts:
     client: 2181
+  ## ZooKeeper Network Policy parameters
+  ## ZooKeeper has no authentication by default, so only the pods of this release have access
+  ## @param zookeeper.networkPolicy.allowExternal Accept connections to ZooKeeper from everywhere
+  ## @param zookeeper.networkPolicy.extraIngress [array] Ingress rules of ZooKeeper. Keep the default one when adding others
+  ##
+  networkPolicy:
+    allowExternal: false
+    extraIngress:
+      - ports:
+          - port: 2181
+        from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+                app.kubernetes.io/component: solr
   ## @param zookeeper.replicaCount Number of ZooKeeper nodes
   ##
   replicaCount: 3

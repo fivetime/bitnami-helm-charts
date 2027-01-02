@@ -21,7 +21,7 @@ helm install my-release fivetime/jaeger \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/jaeger) 6.0.7，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/jaeger) 6.0.7，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **默认限制查询界面的访问来源**：Jaeger 没有登录功能，能连上查询界面的人就能看到全部链路数据，而上游默认接受任何来源。现在 `query.networkPolicy.allowExternal` 默认为 `false`，只接受同一个 release 的 Pod，以及同一命名空间里带下面标签的 Pod：
 
@@ -30,9 +30,12 @@ helm install my-release fivetime/jaeger \
 ```
 
 - **修正查询界面的 NetworkPolicy**：上游误用了 `collector.networkPolicy.allowExternal`，单独设置 `query.networkPolicy.allowExternal` 不起作用。
+- **停用自带 Cassandra 的默认账号**：上游会新建一个管理员，但出厂的超级用户 `cassandra`（密码也是 `cassandra`）还能登录。现在 Cassandra 每次启动后都会停用它。
+- **默认限制自带 Cassandra 的访问来源**：上游默认接受任何来源。现在只接受同一个 release 的 Pod，以及同一命名空间里带标签 `<Cassandra 的 fullname>-client: "true"` 的 Pod。
 
 使用时请注意：
 
+- Cassandra 刚启动时，默认账号要等几秒到几十秒才会停用，日志里出现 `The default user cassandra is disabled` 就是已经停用。自己设置 `cassandra.lifecycleHooks.postStart` 会替换掉这个处理；设置 `cassandra.networkPolicy.extraIngress` 会替换掉默认规则，请把 `values.yaml` 里的默认规则一起写上。改了 `cassandra.containerPorts.cql` 的，也要改规则里的端口。
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
 - **访问限制只能挡住其他命名空间和没有标签的程序**：能在同一个命名空间里创建 Pod 的人，可以给 Pod 打上标签。不信任的程序请放到其他命名空间。
 - 从其他命名空间访问时，用 `query.networkPolicy.ingressNSMatchLabels` 放行；Ingress 控制器、Grafana 和 Prometheus 也属于这种情况。从集群外面访问时，用 `query.networkPolicy.extraIngress` 按地址放行。
@@ -491,18 +494,21 @@ The [Bitnami jaeger](https://github.com/bitnami/containers/tree/main/bitnami/jae
 
 ### Cassandra storage sub-chart
 
-| Name                              | Description                                                                                                                                                                                                | Value            |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `cassandra.enabled`               | Enables cassandra storage pod                                                                                                                                                                              | `true`           |
-| `cassandra.cluster.datacenter`    | Name for cassandra's jaeger datacenter                                                                                                                                                                     | `dc1`            |
-| `cassandra.keyspace`              | Name for cassandra's jaeger keyspace                                                                                                                                                                       | `bitnami_jaeger` |
-| `cassandra.dbUser.user`           | Cassandra admin user                                                                                                                                                                                       | `bn_jaeger`      |
-| `cassandra.dbUser.password`       | Password for `dbUser.user`. Randomly generated if empty                                                                                                                                                    | `""`             |
-| `cassandra.dbUser.existingSecret` | Name of an existing secret containing the user password.                                                                                                                                                   | `""`             |
-| `cassandra.service.ports.cql`     | Cassandra cql port                                                                                                                                                                                         | `9042`           |
-| `cassandra.initDB`                | Init script for initializing the instance                                                                                                                                                                  | `{}`             |
-| `cassandra.resourcesPreset`       | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `large`          |
-| `cassandra.resources`             | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`             |
+| Name                                    | Description                                                                                                                                                                                                | Value            |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `cassandra.enabled`                     | Enables cassandra storage pod                                                                                                                                                                              | `true`           |
+| `cassandra.cluster.datacenter`          | Name for cassandra's jaeger datacenter                                                                                                                                                                     | `dc1`            |
+| `cassandra.keyspace`                    | Name for cassandra's jaeger keyspace                                                                                                                                                                       | `bitnami_jaeger` |
+| `cassandra.dbUser.user`                 | Cassandra admin user                                                                                                                                                                                       | `bn_jaeger`      |
+| `cassandra.dbUser.password`             | Password for `dbUser.user`. Randomly generated if empty                                                                                                                                                    | `""`             |
+| `cassandra.dbUser.existingSecret`       | Name of an existing secret containing the user password.                                                                                                                                                   | `""`             |
+| `cassandra.lifecycleHooks`              | LifecycleHooks of the Cassandra containers. The default postStart hook disables the default superuser of Cassandra, whose password is public. The default preStop hook is the one of the Cassandra chart   | `{}`             |
+| `cassandra.networkPolicy.allowExternal` | Accept connections to Cassandra from any source. When set to false, only the pods of the same release and the pods with the label `<cassandra fullname>-client: "true"` are accepted                       | `false`          |
+| `cassandra.networkPolicy.extraIngress`  | Extra ingress rules for Cassandra. The default rule accepts the other pods of the release                                                                                                                  | `[]`             |
+| `cassandra.service.ports.cql`           | Cassandra cql port                                                                                                                                                                                         | `9042`           |
+| `cassandra.initDB`                      | Init script for initializing the instance                                                                                                                                                                  | `{}`             |
+| `cassandra.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `large`          |
+| `cassandra.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`             |
 
 > **Tip**: You can use the default [values.yaml](https://github.com/bitnami/charts/tree/main/bitnami/jaeger/values.yaml)
 
@@ -511,6 +517,12 @@ The [Bitnami jaeger](https://github.com/bitnami/containers/tree/main/bitnami/jae
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 8.0.0
+
+**从 release 以外直接连接自带 Cassandra 的程序会被拦下，包括采集指标的 Prometheus；用默认账号 `cassandra` 登录的也会被拒绝。** 升级前请给客户端加上标签 `<Cassandra 的 fullname>-client: "true"`，或者用 `cassandra.networkPolicy.ingressNSMatchLabels` 放行，并改用 chart 建的账号。
+
+升级时 Cassandra 会重启。以前能连上它的程序都可能用默认账号读写数据或新建账号，升级后请用 `LIST ROLES;` 检查一遍。
 
 ### To 7.0.0
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.0.0 (2027-01-02)
+
+* [bitnami/jaeger] Disable the default superuser of Cassandra and accept connections to it only from the same release and from labeled pods by default
+
 ## 7.0.0 (2027-01-02)
 
 * [bitnami/jaeger] Accept connections to the query service only from the same release and from labeled pods by default, and fix its network policy

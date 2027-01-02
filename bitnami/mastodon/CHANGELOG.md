@@ -1,5 +1,9 @@
 # Changelog
 
+## 14.1.0 (2027-01-02)
+
+* [bitnami/mastodon] Stop the old MinIO pod before starting the new one
+
 ## 14.0.0 (2025-08-11)
 
 * [bitnami/mastodon] Upgrade to Redis subchart 22 ([#35721](https://github.com/bitnami/charts/pull/35721))

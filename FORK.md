@@ -79,6 +79,7 @@ helm repo update
 | [janusgraph](bitnami/janusgraph) | 默认只接受同一个 release 和带指定标签的 Pod 访问 |
 | [kong](bitnami/kong) | 管理接口默认只能在 Pod 内访问 |
 | [kube-arangodb](bitnami/kube-arangodb) | 补上 `ArangoPlatformService` 的 CRD 和权限，提醒设置数据库的 root 密码 |
+| [mastodon](bitnami/mastodon) | 更新时先停旧的 MinIO，避免卡住 |
 | [matomo](bitnami/matomo) | 定时任务默认与 Matomo 排在同一节点 |
 | [milvus](bitnami/milvus) | 自带的 etcd 默认只接受同一个 release 的 Milvus 访问 |
 | [mlflow](bitnami/mlflow) | 修复开启登录或 TLS 后不能用的问题，tracking 的更新策略默认为 `Recreate` |

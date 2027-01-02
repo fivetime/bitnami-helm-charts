@@ -1961,6 +1961,15 @@ minio:
   ## @param minio.defaultBuckets Comma, semi-colon or space separated list of MinIO&reg; buckets to create
   ##
   defaultBuckets: "s3storage"
+  ## @param minio.updateStrategy.type Update strategy of MinIO&reg;
+  ## @param minio.updateStrategy.rollingUpdate.maxSurge Extra pods during the updates. The volume is ReadWriteOnce, so the old pod has to stop before the new one starts
+  ## @param minio.updateStrategy.rollingUpdate.maxUnavailable Pods that can be unavailable during the updates
+  ##
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   ## @param minio.provisioning.enabled Enable/disable MinIO&reg; provisioning job
   ## @param minio.provisioning.extraCommands Extra commands to run on MinIO&reg; provisioning job
   ##

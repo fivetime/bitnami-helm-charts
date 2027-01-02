@@ -1,5 +1,9 @@
 # Changelog
 
+## 23.0.1 (2027-01-02)
+
+* [bitnami/elasticsearch] Generate the certificates of the nodes with a validity of 10 years instead of one
+
 ## 23.0.0 (2027-01-02)
 
 * [bitnami/elasticsearch] Accept connections only from the same release and from labeled pods by default, and enable the startup probes

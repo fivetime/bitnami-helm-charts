@@ -28,12 +28,17 @@ helm install my-release fivetime/mastodon \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/mastodon) 14.0.1，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 14.1.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/mastodon) 14.0.1，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 14.1.0 以后的升级说明外，其余内容都来自上游。
 
 - **更新时先停旧的 MinIO，再启动新的**：它的数据卷默认只能挂在一个节点上，上游的滚动更新可能会一直卡住。更新时 MinIO 会短暂中断。
+- **默认限制自带 Elasticsearch 的访问来源**：它默认没有登录，能连上的人可以读写和删除搜索索引。上游默认接受任何来源，现在只接受同一个 release 的 Pod，以及同一命名空间里带标签 `<Elasticsearch 的 fullname>-client: "true"` 的 Pod。
+- **默认启用 Elasticsearch 的启动探针**：上游从容器启动后 180 秒开始做存活检查，启动慢的节点会在启动过程中被反复重启。现在每个节点最多有约 11 分钟的启动时间。
 
 使用时请注意：
 
+- **首次安装时不要加 `--wait`**（`helm install --atomic` 也一样），否则会一直等到超时：建库任务要等 `helm` 确认所有 Pod 就绪后才会运行，而网页组件又在等建库完成。升级时如果数据库结构有变化，也会这样。使用 Flux 时，请在 HelmRelease 里设置 `install.disableWait: true` 和 `upgrade.disableWait: true`。
+- 自己设置 `elasticsearch.master.networkPolicy.extraIngress` 等参数时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Mastodon 连不上 Elasticsearch。
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。能在同一个命名空间里创建 Pod 的人可以给 Pod 打上标签，不信任的程序请放到其他命名空间。
 - MinIO 的数据桶仍然是匿名可读的，因为头像、图片等媒体文件要直接给访客查看。这也意味着能连上 MinIO 的人可以列出桶里的全部文件。
 - 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
@@ -851,18 +856,34 @@ The [Bitnami mastodon](https://github.com/bitnami/containers/tree/main/bitnami/m
 
 ### Elasticsearch chart configuration
 
-| Name                                        | Description                                                                 | Value   |
-| ------------------------------------------- | --------------------------------------------------------------------------- | ------- |
-| `elasticsearch.enabled`                     | Whether to deploy a elasticsearch server to use as Mastodon's search engine | `true`  |
-| `elasticsearch.sysctlImage.enabled`         | Enable kernel settings modifier image for Elasticsearch                     | `true`  |
-| `elasticsearch.security.enabled`            | Enable security settings for Elasticsearch                                  | `false` |
-| `elasticsearch.security.existingSecret`     | Name of an existing secret containing the elasticsearch credentials         | `""`    |
-| `elasticsearch.security.tls.restEncryption` | Enable TLS encryption for REST API                                          | `false` |
-| `elasticsearch.master.replicaCount`         | Desired number of Elasticsearch master-eligible nodes                       | `1`     |
-| `elasticsearch.coordinating.replicaCount`   | Desired number of Elasticsearch coordinating-only nodes                     | `1`     |
-| `elasticsearch.data.replicaCount`           | Desired number of Elasticsearch data nodes                                  | `1`     |
-| `elasticsearch.ingest.replicaCount`         | Desired number of Elasticsearch ingest nodes                                | `1`     |
-| `elasticsearch.service.ports.restAPI`       | Elasticsearch REST API port                                                 | `9200`  |
+| Name                                                       | Description                                                                                                                                                                                                              | Value   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `elasticsearch.enabled`                                    | Whether to deploy a elasticsearch server to use as Mastodon's search engine                                                                                                                                              | `true`  |
+| `elasticsearch.sysctlImage.enabled`                        | Enable kernel settings modifier image for Elasticsearch                                                                                                                                                                  | `true`  |
+| `elasticsearch.security.enabled`                           | Enable security settings for Elasticsearch                                                                                                                                                                               | `false` |
+| `elasticsearch.security.existingSecret`                    | Name of an existing secret containing the elasticsearch credentials                                                                                                                                                      | `""`    |
+| `elasticsearch.security.tls.restEncryption`                | Enable TLS encryption for REST API                                                                                                                                                                                       | `false` |
+| `elasticsearch.master.replicaCount`                        | Desired number of Elasticsearch master-eligible nodes                                                                                                                                                                    | `1`     |
+| `elasticsearch.master.startupProbe.enabled`                | Enable the startup probe (Elasticsearch master-eligible nodes). Without it, the liveness probe restarts the nodes that start slowly                                                                                      | `true`  |
+| `elasticsearch.master.startupProbe.failureThreshold`       | Failure threshold for startupProbe, which runs every 10 seconds                                                                                                                                                          | `60`    |
+| `elasticsearch.master.networkPolicy.allowExternal`         | Accept connections to the Elasticsearch master-eligible nodes from any source. When set to false, only the pods of the same release and the pods with the label `<elasticsearch fullname>-client: "true"` are accepted   | `false` |
+| `elasticsearch.master.networkPolicy.extraIngress`          | Ingress rules of the Elasticsearch master-eligible nodes. Keep the default one when adding others                                                                                                                        | `[]`    |
+| `elasticsearch.coordinating.replicaCount`                  | Desired number of Elasticsearch coordinating-only nodes                                                                                                                                                                  | `1`     |
+| `elasticsearch.coordinating.startupProbe.enabled`          | Enable the startup probe (Elasticsearch coordinating-only nodes). Without it, the liveness probe restarts the nodes that start slowly                                                                                    | `true`  |
+| `elasticsearch.coordinating.startupProbe.failureThreshold` | Failure threshold for startupProbe, which runs every 10 seconds                                                                                                                                                          | `60`    |
+| `elasticsearch.coordinating.networkPolicy.allowExternal`   | Accept connections to the Elasticsearch coordinating-only nodes from any source. When set to false, only the pods of the same release and the pods with the label `<elasticsearch fullname>-client: "true"` are accepted | `false` |
+| `elasticsearch.coordinating.networkPolicy.extraIngress`    | Ingress rules of the Elasticsearch coordinating-only nodes. Keep the default one when adding others                                                                                                                      | `[]`    |
+| `elasticsearch.data.replicaCount`                          | Desired number of Elasticsearch data nodes                                                                                                                                                                               | `1`     |
+| `elasticsearch.data.startupProbe.enabled`                  | Enable the startup probe (Elasticsearch data nodes). Without it, the liveness probe restarts the nodes that start slowly                                                                                                 | `true`  |
+| `elasticsearch.data.startupProbe.failureThreshold`         | Failure threshold for startupProbe, which runs every 10 seconds                                                                                                                                                          | `60`    |
+| `elasticsearch.data.networkPolicy.allowExternal`           | Accept connections to the Elasticsearch data nodes from any source. When set to false, only the pods of the same release and the pods with the label `<elasticsearch fullname>-client: "true"` are accepted              | `false` |
+| `elasticsearch.data.networkPolicy.extraIngress`            | Ingress rules of the Elasticsearch data nodes. Keep the default one when adding others                                                                                                                                   | `[]`    |
+| `elasticsearch.ingest.replicaCount`                        | Desired number of Elasticsearch ingest nodes                                                                                                                                                                             | `1`     |
+| `elasticsearch.ingest.startupProbe.enabled`                | Enable the startup probe (Elasticsearch ingest nodes). Without it, the liveness probe restarts the nodes that start slowly                                                                                               | `true`  |
+| `elasticsearch.ingest.startupProbe.failureThreshold`       | Failure threshold for startupProbe, which runs every 10 seconds                                                                                                                                                          | `60`    |
+| `elasticsearch.ingest.networkPolicy.allowExternal`         | Accept connections to the Elasticsearch ingest nodes from any source. When set to false, only the pods of the same release and the pods with the label `<elasticsearch fullname>-client: "true"` are accepted            | `false` |
+| `elasticsearch.ingest.networkPolicy.extraIngress`          | Ingress rules of the Elasticsearch ingest nodes. Keep the default one when adding others                                                                                                                                 | `[]`    |
+| `elasticsearch.service.ports.restAPI`                      | Elasticsearch REST API port                                                                                                                                                                                              | `9200`  |
 
 ### Apache chart configuration
 
@@ -908,6 +929,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/masto
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 15.0.0
+
+**从 release 以外直接连接自带 Elasticsearch 的客户端会被拦下。** 需要时请给客户端加上标签 `<Elasticsearch 的 fullname>-client: "true"`，或者用 `elasticsearch.coordinating.networkPolicy.ingressNSMatchLabels` 放行。
+
+升级时 Elasticsearch 的各节点会重启，搜索功能会短暂中断。
 
 ### To 14.1.0
 

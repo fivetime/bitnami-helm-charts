@@ -25,6 +25,10 @@ spec:
       template:
         metadata:
           creationTimestamp: null
+          # The network policies select the pods by these labels
+          labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 12 }}
+            app.kubernetes.io/part-of: mastodon
+            app.kubernetes.io/component: tootctlMediaManagement
         spec:
           containers:
             - name: tootctl-media-management

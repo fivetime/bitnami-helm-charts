@@ -1,5 +1,9 @@
 # Changelog
 
+## 15.0.0 (2027-01-02)
+
+* [bitnami/mastodon] Accept connections to Elasticsearch only from the same release and from labeled pods by default, and enable its startup probes
+
 ## 14.1.0 (2027-01-02)
 
 * [bitnami/mastodon] Stop the old MinIO pod before starting the new one

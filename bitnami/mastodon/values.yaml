@@ -2017,24 +2017,88 @@ elasticsearch:
       restEncryption: false
   ## Elasticsearch master-eligible node parameters
   ## @param elasticsearch.master.replicaCount Desired number of Elasticsearch master-eligible nodes
+  ## @param elasticsearch.master.startupProbe.enabled Enable the startup probe (Elasticsearch master-eligible nodes). Without it, the liveness probe restarts the nodes that start slowly
+  ## @param elasticsearch.master.startupProbe.failureThreshold Failure threshold for startupProbe, which runs every 10 seconds
+  ## @param elasticsearch.master.networkPolicy.allowExternal Accept connections to the Elasticsearch master-eligible nodes from any source. When set to false, only the pods of the same release and the pods with the label `<elasticsearch fullname>-client: "true"` are accepted
+  ## @param elasticsearch.master.networkPolicy.extraIngress [array] Ingress rules of the Elasticsearch master-eligible nodes. Keep the default one when adding others
   ##
   master:
     replicaCount: 1
+    startupProbe:
+      enabled: true
+      failureThreshold: 60
+    networkPolicy:
+      allowExternal: false
+      extraIngress:
+        - ports:
+            - port: 9200
+          from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: "{{ .Release.Name }}"
   ## Elasticsearch coordinating-only node parameters
   ## @param elasticsearch.coordinating.replicaCount Desired number of Elasticsearch coordinating-only nodes
+  ## @param elasticsearch.coordinating.startupProbe.enabled Enable the startup probe (Elasticsearch coordinating-only nodes). Without it, the liveness probe restarts the nodes that start slowly
+  ## @param elasticsearch.coordinating.startupProbe.failureThreshold Failure threshold for startupProbe, which runs every 10 seconds
+  ## @param elasticsearch.coordinating.networkPolicy.allowExternal Accept connections to the Elasticsearch coordinating-only nodes from any source. When set to false, only the pods of the same release and the pods with the label `<elasticsearch fullname>-client: "true"` are accepted
+  ## @param elasticsearch.coordinating.networkPolicy.extraIngress [array] Ingress rules of the Elasticsearch coordinating-only nodes. Keep the default one when adding others
   ##
   coordinating:
     replicaCount: 1
+    startupProbe:
+      enabled: true
+      failureThreshold: 60
+    networkPolicy:
+      allowExternal: false
+      extraIngress:
+        - ports:
+            - port: 9200
+          from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: "{{ .Release.Name }}"
   ## Elasticsearch data node parameters
   ## @param elasticsearch.data.replicaCount Desired number of Elasticsearch data nodes
+  ## @param elasticsearch.data.startupProbe.enabled Enable the startup probe (Elasticsearch data nodes). Without it, the liveness probe restarts the nodes that start slowly
+  ## @param elasticsearch.data.startupProbe.failureThreshold Failure threshold for startupProbe, which runs every 10 seconds
+  ## @param elasticsearch.data.networkPolicy.allowExternal Accept connections to the Elasticsearch data nodes from any source. When set to false, only the pods of the same release and the pods with the label `<elasticsearch fullname>-client: "true"` are accepted
+  ## @param elasticsearch.data.networkPolicy.extraIngress [array] Ingress rules of the Elasticsearch data nodes. Keep the default one when adding others
   ##
   data:
     replicaCount: 1
+    startupProbe:
+      enabled: true
+      failureThreshold: 60
+    networkPolicy:
+      allowExternal: false
+      extraIngress:
+        - ports:
+            - port: 9200
+          from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: "{{ .Release.Name }}"
   ## Elasticsearch ingest node parameters
   ## @param elasticsearch.ingest.replicaCount Desired number of Elasticsearch ingest nodes
+  ## @param elasticsearch.ingest.startupProbe.enabled Enable the startup probe (Elasticsearch ingest nodes). Without it, the liveness probe restarts the nodes that start slowly
+  ## @param elasticsearch.ingest.startupProbe.failureThreshold Failure threshold for startupProbe, which runs every 10 seconds
+  ## @param elasticsearch.ingest.networkPolicy.allowExternal Accept connections to the Elasticsearch ingest nodes from any source. When set to false, only the pods of the same release and the pods with the label `<elasticsearch fullname>-client: "true"` are accepted
+  ## @param elasticsearch.ingest.networkPolicy.extraIngress [array] Ingress rules of the Elasticsearch ingest nodes. Keep the default one when adding others
   ##
   ingest:
     replicaCount: 1
+    startupProbe:
+      enabled: true
+      failureThreshold: 60
+    networkPolicy:
+      allowExternal: false
+      extraIngress:
+        - ports:
+            - port: 9200
+          from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/instance: "{{ .Release.Name }}"
   ## @param elasticsearch.service.ports.restAPI Elasticsearch REST API port
   ##
   service:

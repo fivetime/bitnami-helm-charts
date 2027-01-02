@@ -11,25 +11,29 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/apisix
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/apisix \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/apisix \
+  --set ingressController.image.repository=bitnamilegacy/apisix-ingress-controller \
+  --set waitContainer.image.repository=bitnamilegacy/os-shell \
+  --set etcd.image.repository=bitnamilegacy/etcd
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/apisix) 6.0.2，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 7.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制 etcd 的访问来源**：APISIX 的路由、消费者凭据和插件配置都存在自带的 etcd 里，改动会自动生效。这个 etcd 没有认证，能连上的人可以绕过 Admin API 直接改配置。上游默认接受任何来源，现在只接受同一个 release 的 APISIX 和 etcd 自己。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- **只能挡住其他命名空间的访问**：能在同一个命名空间里创建 Pod 的人，给 Pod 打上被放行的标签就能连接。不信任的程序请放到其他命名空间。
+- 没有默认启用 etcd 的认证，因为上游注明 APISIX 的数据面在启用后不能正常工作。
+- 自己设置 `etcd.networkPolicy.extraIngress` 时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 APISIX 连不上 etcd。改了 `etcd.containerPorts.client` 的，也要改规则里的端口。
+- 使用外部 etcd 时，请自己限制它的来源。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -912,6 +916,8 @@ As an alternative, use one of the preset configurations for pod affinity, pod an
 
 | Name                               | Description                                                                                                                                                                                                | Value   |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `etcd.networkPolicy.allowExternal` | Accept connections to etcd from everywhere                                                                                                                                                                 | `false` |
+| `etcd.networkPolicy.extraIngress`  | Ingress rules of etcd. Keep the default one when adding others                                                                                                                                             | `[]`    |
 | `etcd.enabled`                     | Deploy etcd sub-chart                                                                                                                                                                                      | `true`  |
 | `etcd.replicaCount`                | Number of etcd replicas                                                                                                                                                                                    | `3`     |
 | `etcd.containerPorts.client`       | Container port for etcd                                                                                                                                                                                    | `2379`  |
@@ -948,6 +954,10 @@ helm install my-release -f values.yaml my-repo/apisix
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 7.0.0
+
+**从其他程序直接连接自带 etcd 的会被拦下。** 需要时请用 `etcd.networkPolicy.ingressNSMatchLabels` 放行，或者给同一命名空间里的 Pod 加上标签 `<release>-etcd-client: "true"`。需要保持原样的，把 `etcd.networkPolicy.allowExternal` 设为 `true`。
 
 ### To 6.0.0
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.0 (2027-01-02)
+
+* [bitnami/apisix] Accept connections to etcd only from APISIX by default
+
 ## 6.0.2 (2025-09-16)
 
 * [bitnami/apisix] Fixed bug caused by inconsistent usage of context with dataPlane.extraEnvVars ([#36252](https://github.com/bitnami/charts/pull/36252))

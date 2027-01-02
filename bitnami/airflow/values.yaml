@@ -542,6 +542,9 @@ extraVolumes: []
 ## @section Airflow webserver parameters
 ##
 web:
+  ## @param web.workers Number of processes of the API server (Airflow 3). Increase the resources as well when adding processes, or they can fail to start in time
+  ##
+  workers: 1
   ## @param web.baseUrl URL used to access to Airflow webserver
   ##
   baseUrl: ""
@@ -2278,11 +2281,13 @@ worker:
   ## @param worker.readinessProbe.failureThreshold Failure threshold for readinessProbe
   ## @param worker.readinessProbe.successThreshold Success threshold for readinessProbe
   ##
+  ## The probe starts a new Python process, which can take longer than 5 seconds
+  ##
   readinessProbe:
     enabled: true
     initialDelaySeconds: 30
-    periodSeconds: 10
-    timeoutSeconds: 5
+    periodSeconds: 60
+    timeoutSeconds: 60
     failureThreshold: 6
     successThreshold: 1
   ## @param worker.startupProbe.enabled Enable startupProbe on Airflow worker containers

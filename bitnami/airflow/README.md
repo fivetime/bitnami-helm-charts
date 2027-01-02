@@ -11,8 +11,16 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/airflow
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/airflow \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/airflow \
+  --set metrics.image.repository=bitnamilegacy/statsd-exporter \
+  --set postgresql.image.repository=bitnamilegacy/postgresql \
+  --set redis.image.repository=bitnamilegacy/redis
 ```
+
+默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，所以上面改用不再更新的 `bitnamilegacy` 镜像。也可以换成自己的镜像。
 
 Looking to use Apache Airflow in production? Try [VMware Tanzu Application Catalog](https://bitnami.com/enterprise), the commercial edition of the Bitnami catalog.
 
@@ -29,7 +37,10 @@ These changes aim to improve the security posture of all Bitnami users by promot
 
 ## 本 fork 的说明
 
-本 chart 的模板和参数都与上游相同，这里只补充一条说明。
+本 chart 与上游相比只有下面两处不同：
+
+- **网页组件默认只运行 1 个进程**（`web.workers`，只用于 Airflow 3）：上游使用 Airflow 的默认值 4 个，默认的资源规格不够用，进程会反复退出，Pod 一直不能就绪。用户多时可以调大，同时要调大 `web.resources`。
+- **worker 的就绪检查放宽到 60 秒超时、每 60 秒一次**：检查时要启动一个新的 Python 进程，上游的 5 秒超时经常不够。
 
 **首次安装时不要加 `--wait`**，否则会一直等到超时：数据库的初始化任务要等 `helm` 确认所有 Pod 就绪后才会运行，而这些 Pod 又在等数据库初始化完成。升级时如果数据库结构有变化，也会这样。使用 Flux 时，请在 HelmRelease 里设置 `install.disableWait: true` 和 `upgrade.disableWait: true`。
 
@@ -548,6 +559,7 @@ The Bitnami Airflow chart relies on the PostgreSQL chart persistence. This means
 
 | Name                                                    | Description                                                                                                                                                                                                               | Value               |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `web.workers`                                           | Number of processes of the API server (Airflow 3). Increase the resources as well when adding processes, or they can fail to start in time                                                                                | `1`                 |
 | `web.baseUrl`                                           | URL used to access to Airflow webserver                                                                                                                                                                                   | `""`                |
 | `web.configuration`                                     | Specify content for webserver_config.py (auto-generated based on other env. vars otherwise)                                                                                                                               | `""`                |
 | `web.extraConfiguration`                                | Specify extra content to be appended to default webserver_config.py (ignored if `web.configuration` or `web.existingConfigmap` are set)                                                                                   | `""`                |
@@ -1020,8 +1032,8 @@ The Bitnami Airflow chart relies on the PostgreSQL chart persistence. This means
 | `worker.livenessProbe.successThreshold`                    | Success threshold for livenessProbe                                                                                                                                                                                             | `1`                 |
 | `worker.readinessProbe.enabled`                            | Enable readinessProbe on Airflow worker containers                                                                                                                                                                              | `true`              |
 | `worker.readinessProbe.initialDelaySeconds`                | Initial delay seconds for readinessProbe                                                                                                                                                                                        | `30`                |
-| `worker.readinessProbe.periodSeconds`                      | Period seconds for readinessProbe                                                                                                                                                                                               | `10`                |
-| `worker.readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                                                                                              | `5`                 |
+| `worker.readinessProbe.periodSeconds`                      | Period seconds for readinessProbe                                                                                                                                                                                               | `60`                |
+| `worker.readinessProbe.timeoutSeconds`                     | Timeout seconds for readinessProbe                                                                                                                                                                                              | `60`                |
 | `worker.readinessProbe.failureThreshold`                   | Failure threshold for readinessProbe                                                                                                                                                                                            | `6`                 |
 | `worker.readinessProbe.successThreshold`                   | Success threshold for readinessProbe                                                                                                                                                                                            | `1`                 |
 | `worker.startupProbe.enabled`                              | Enable startupProbe on Airflow worker containers                                                                                                                                                                                | `false`             |
@@ -1399,6 +1411,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/airfl
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 25.1.2
+
+不需要改动参数。网页组件的进程数默认从 4 个改为 1 个，需要保持原样的，设置 `web.workers=4`。在 `overrideConfiguration` 里设置过 `api.workers` 的，仍然以它为准。
+
+升级时网页组件和 worker 会重启。worker 的就绪检查间隔变长，滚动更新会慢一些。
 
 ### To 25.0.0
 

@@ -46,6 +46,7 @@ webserver:
 api:
   base_url: {{ include "airflow.baseUrl" . | quote }}
   port: {{ .Values.web.containerPorts.http | quote }}
+  workers: {{ .Values.web.workers | quote }}
 {{- end }}
 {{- if contains "KubernetesExecutor" .Values.executor }}
 kubernetes_executor:

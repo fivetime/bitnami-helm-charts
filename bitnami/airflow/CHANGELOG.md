@@ -1,5 +1,9 @@
 # Changelog
 
+## 25.1.2 (2027-01-02)
+
+* [bitnami/airflow] Run one process of the API server by default and give more time to the readiness probe of the workers
+
 ## 25.1.1 (2026-10-02)
 
 * [bitnami/airflow] Add seccomp profile to pod security contexts ([#36621](https://github.com/bitnami/charts/pull/36621))

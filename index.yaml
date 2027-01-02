@@ -5345,6 +5345,55 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 3.9.1
+    created: "2027-01-02T01:27:16.712880842Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    - condition: cassandra.enabled
+      name: cassandra
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    description: Kong is an open source Microservice API gateway and platform designed
+      for managing microservices requests of high-availability, fault-tolerance, and
+      distributed systems.
+    digest: 58559a14d54b621bec1daa15216acc616b4617ba36ccf03ed42496b08dd1f8af
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/kong/img/kong-stack-220x234.png
+    keywords:
+    - kong
+    - ingress
+    - openresty
+    - controller
+    - http
+    - web
+    - www
+    - reverse proxy
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: kong
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/kong
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/kong-16.0.0/kong-16.0.0.tgz
+    version: 16.0.0
+  - annotations:
+      images: |
+        - name: kong
+          image: docker.io/bitnami/kong:3.9.1-debian-12-r10
+        - name: kong-ingress-controller
+          image: docker.io/bitnami/kong-ingress-controller:3.5.1-debian-12-r3
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 3.9.1
     created: "2026-02-05T02:55:25.225046997Z"
     dependencies:
     - condition: postgresql.enabled
@@ -9906,6 +9955,39 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 4.0.0
+    created: "2027-01-02T01:27:16.942275814Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Apache Spark is a high-performance engine for large-scale computing
+      tasks, such as data processing, machine learning and real-time data streaming.
+      It includes APIs for Java, Python, Scala and R.
+    digest: 3070d6cc1ff8b6296fe401e035fe29501c1b6cdff12b3ab00955d19fc4758955
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/spark/img/spark-stack-220x234.png
+    keywords:
+    - apache
+    - spark
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: spark
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/spark
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/spark-11.0.1/spark-11.0.1.tgz
+    version: 11.0.1
+  - annotations:
+      images: |
+        - name: spark
+          image: docker.io/bitnami/spark:4.0.0-debian-12-r20
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 4.0.0
     created: "2027-01-02T00:10:54.192750713Z"
     dependencies:
     - name: common
@@ -11580,4 +11662,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T01:21:46.070711622Z"
+generated: "2027-01-02T01:27:16.942482153Z"

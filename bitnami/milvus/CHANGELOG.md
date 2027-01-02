@@ -1,5 +1,9 @@
 # Changelog
 
+## 17.1.0 (2027-01-02)
+
+* [bitnami/milvus] Keep the MinIO bucket private and stop the old MinIO pod before starting the new one
+
 ## 17.0.0 (2027-01-02)
 
 * [bitnami/milvus] Accept connections to etcd only from Milvus by default

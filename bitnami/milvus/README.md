@@ -27,9 +27,11 @@ helm install my-release fivetime/milvus \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/milvus) 16.0.2，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 17.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/milvus) 16.0.2，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 17.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **默认限制 etcd 的访问来源**：Milvus 的元数据存在自带的 etcd 里，它没有认证，能连上的人可以读取、修改或删除元数据。上游默认接受任何来源，现在只接受同一个 release 的 Milvus 和 etcd 自己。
+- **MinIO 的数据桶默认不公开**：上游把数据桶设为匿名可读，能连上自带 MinIO 的人不用登录就能列出和下载里面的数据。Milvus 自己用密码访问，不受影响。
+- **更新时先停旧的 MinIO，再启动新的**：它的数据卷默认只能挂在一个节点上，上游的滚动更新可能会一直卡住。更新时 MinIO 会短暂中断。
 
 使用时请注意：
 
@@ -1389,21 +1391,24 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 
 ### MinIO&reg; chart parameters
 
-| Name                               | Description                                                                                                                       | Value                                               |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `minio`                            | For full list of MinIO&reg; values configurations please refere [here](https://github.com/bitnami/charts/tree/main/bitnami/minio) |                                                     |
-| `minio.enabled`                    | Enable/disable MinIO&reg; chart installation                                                                                      | `true`                                              |
-| `minio.auth.rootUser`              | MinIO&reg; root username                                                                                                          | `admin`                                             |
-| `minio.auth.rootPassword`          | Password for MinIO&reg; root user                                                                                                 | `""`                                                |
-| `minio.auth.existingSecret`        | Name of an existing secret containing the MinIO&reg; credentials                                                                  | `""`                                                |
-| `minio.defaultBuckets`             | Comma, semi-colon or space separated list of MinIO&reg; buckets to create                                                         | `milvus`                                            |
-| `minio.provisioning.enabled`       | Enable/disable MinIO&reg; provisioning job                                                                                        | `true`                                              |
-| `minio.provisioning.extraCommands` | Extra commands to run on MinIO&reg; provisioning job                                                                              | `["mc anonymous set download provisioning/milvus"]` |
-| `minio.tls.enabled`                | Enable/disable MinIO&reg; TLS support                                                                                             | `false`                                             |
-| `minio.service.type`               | MinIO&reg; service type                                                                                                           | `ClusterIP`                                         |
-| `minio.service.loadBalancerIP`     | MinIO&reg; service LoadBalancer IP                                                                                                | `""`                                                |
-| `minio.service.ports.api`          | MinIO&reg; service port                                                                                                           | `80`                                                |
-| `minio.console.enabled`            | Enable MinIO&reg; Console                                                                                                         | `false`                                             |
+| Name                                                | Description                                                                                                                       | Value                                              |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `minio`                                             | For full list of MinIO&reg; values configurations please refere [here](https://github.com/bitnami/charts/tree/main/bitnami/minio) |                                                    |
+| `minio.enabled`                                     | Enable/disable MinIO&reg; chart installation                                                                                      | `true`                                             |
+| `minio.auth.rootUser`                               | MinIO&reg; root username                                                                                                          | `admin`                                            |
+| `minio.auth.rootPassword`                           | Password for MinIO&reg; root user                                                                                                 | `""`                                               |
+| `minio.auth.existingSecret`                         | Name of an existing secret containing the MinIO&reg; credentials                                                                  | `""`                                               |
+| `minio.defaultBuckets`                              | Comma, semi-colon or space separated list of MinIO&reg; buckets to create                                                         | `milvus`                                           |
+| `minio.updateStrategy.type`                         | Update strategy of MinIO&reg;                                                                                                     | `RollingUpdate`                                    |
+| `minio.updateStrategy.rollingUpdate.maxSurge`       | Extra pods during the updates. The volume is ReadWriteOnce, so the old pod has to stop before the new one starts                  | `0`                                                |
+| `minio.updateStrategy.rollingUpdate.maxUnavailable` | Pods that can be unavailable during the updates                                                                                   | `1`                                                |
+| `minio.provisioning.enabled`                        | Enable/disable MinIO&reg; provisioning job                                                                                        | `true`                                             |
+| `minio.provisioning.extraCommands`                  | Extra commands to run on MinIO&reg; provisioning job                                                                              | `["mc anonymous set private provisioning/milvus"]` |
+| `minio.tls.enabled`                                 | Enable/disable MinIO&reg; TLS support                                                                                             | `false`                                            |
+| `minio.service.type`                                | MinIO&reg; service type                                                                                                           | `ClusterIP`                                        |
+| `minio.service.loadBalancerIP`                      | MinIO&reg; service LoadBalancer IP                                                                                                | `""`                                               |
+| `minio.service.ports.api`                           | MinIO&reg; service port                                                                                                           | `80`                                               |
+| `minio.console.enabled`                             | Enable MinIO&reg; Console                                                                                                         | `false`                                            |
 
 ### kafka sub-chart paramaters
 
@@ -1447,6 +1452,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/milvu
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 17.1.0
+
+**MinIO 的数据桶不再公开**，升级时会收回以前的匿名读权限。依赖匿名下载的程序请改用账号密码，或者把 `minio.provisioning.extraCommands` 改回 `mc anonymous set download provisioning/milvus`。
+
+升级时自带的 MinIO 会短暂中断。
 
 ### To 17.0.0
 

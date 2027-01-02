@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.1.0 (2027-01-02)
+
+* [bitnami/mlflow] Fix the upgrades with Helm 4, keep the MinIO bucket private and stop the old MinIO pod before starting the new one
+
 ## 6.0.0 (2027-01-02)
 
 * [bitnami/mlflow] Fix the tracking server when the authentication or TLS are enabled, and recreate its pod on updates

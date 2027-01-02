@@ -26,16 +26,17 @@ helm install my-release fivetime/mlflow \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/mlflow) 5.3.0，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 6.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/mlflow) 5.3.0，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 6.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **修复登录**（`tracking.auth.enabled`，默认开启）：MLflow 3.3 默认用 uvicorn 启动，与它的登录模块不兼容，所有请求都返回 500。现在开启登录时改用 gunicorn。
 - **修复 TLS**（`tracking.tls.enabled`）：启动参数里多了一层引号，服务无法启动。现在按启动方式分别传递证书。
 - **探针改为检查 `/health`**：上游开启登录时只检查端口，发现不了上面的错误。
-- **tracking 的更新策略默认改为 `Recreate`**：它的数据卷默认只能挂在一个节点上，滚动更新时，新 Pod 如果排到别的节点就会一直等待。
+- **更新时先停旧的 tracking 和 MinIO，再启动新的**：它们的数据卷默认只能挂在一个节点上，滚动更新时，新 Pod 如果排到别的节点就会一直等待。
+- **MinIO 的数据桶默认不公开**：上游把数据桶设为匿名可读，能连上自带 MinIO 的人不用登录就能列出和下载里面的数据。MLflow 自己用密码访问，不受影响。
 
 使用时请注意：
 
-- 更新时 tracking 会短暂中断。数据卷支持多节点读写（`ReadWriteMany`）时，可以把 `tracking.updateStrategy.type` 改回 `RollingUpdate`。
+- 更新时 tracking 和 MinIO 会短暂中断。tracking 的数据卷支持多节点读写（`ReadWriteMany`）时，可以设置 `tracking.updateStrategy.rollingUpdate.maxSurge=1` 和 `tracking.updateStrategy.rollingUpdate.maxUnavailable=0` 来避免中断。
 - 在 `tracking.extraArgs` 里设置 `--gunicorn-opts` 或 `--uvicorn-opts` 会替换掉 chart 设置的值，启用 TLS 时请把证书参数一起写上。开启登录时不能用 `--uvicorn-opts`。
 - 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
@@ -240,7 +241,9 @@ To back up and restore Helm chart deployments on Kubernetes, you need to back up
 | `tracking.affinity`                                          | Affinity for mlflow pods assignment                                                                                                                                                                                                 | `{}`             |
 | `tracking.nodeSelector`                                      | Node labels for mlflow pods assignment                                                                                                                                                                                              | `{}`             |
 | `tracking.tolerations`                                       | Tolerations for mlflow pods assignment                                                                                                                                                                                              | `[]`             |
-| `tracking.updateStrategy.type`                               | mlflow deployment strategy type                                                                                                                                                                                                     | `Recreate`       |
+| `tracking.updateStrategy.type`                               | mlflow deployment strategy type                                                                                                                                                                                                     | `RollingUpdate`  |
+| `tracking.updateStrategy.rollingUpdate.maxSurge`             | Extra pods during the updates. Ignored with the Recreate strategy                                                                                                                                                                   | `0`              |
+| `tracking.updateStrategy.rollingUpdate.maxUnavailable`       | Pods that can be unavailable during the updates. Ignored with the Recreate strategy                                                                                                                                                 | `1`              |
 | `tracking.priorityClassName`                                 | mlflow pods' priorityClassName                                                                                                                                                                                                      | `""`             |
 | `tracking.topologySpreadConstraints`                         | Topology Spread Constraints for pod assignment spread across your cluster among failure-domains. Evaluated as a template                                                                                                            | `[]`             |
 | `tracking.schedulerName`                                     | Name of the k8s scheduler (other than default) for mlflow pods                                                                                                                                                                      | `""`             |
@@ -506,21 +509,24 @@ To back up and restore Helm chart deployments on Kubernetes, you need to back up
 
 ### MinIO&reg; chart parameters
 
-| Name                               | Description                                                                                                                       | Value                                               |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `minio`                            | For full list of MinIO&reg; values configurations please refere [here](https://github.com/bitnami/charts/tree/main/bitnami/minio) |                                                     |
-| `minio.enabled`                    | Enable/disable MinIO&reg; chart installation                                                                                      | `true`                                              |
-| `minio.auth.rootUser`              | MinIO&reg; root username                                                                                                          | `admin`                                             |
-| `minio.auth.rootPassword`          | Password for MinIO&reg; root user                                                                                                 | `""`                                                |
-| `minio.auth.existingSecret`        | Name of an existing secret containing the MinIO&reg; credentials                                                                  | `""`                                                |
-| `minio.defaultBuckets`             | Comma, semi-colon or space separated list of MinIO&reg; buckets to create                                                         | `mlflow`                                            |
-| `minio.provisioning.enabled`       | Enable/disable MinIO&reg; provisioning job                                                                                        | `true`                                              |
-| `minio.provisioning.extraCommands` | Extra commands to run on MinIO&reg; provisioning job                                                                              | `["mc anonymous set download provisioning/mlflow"]` |
-| `minio.tls.enabled`                | Enable/disable MinIO&reg; TLS support                                                                                             | `false`                                             |
-| `minio.service.type`               | MinIO&reg; service type                                                                                                           | `ClusterIP`                                         |
-| `minio.service.loadBalancerIP`     | MinIO&reg; service LoadBalancer IP                                                                                                | `""`                                                |
-| `minio.service.ports.api`          | MinIO&reg; service port                                                                                                           | `80`                                                |
-| `minio.console.enabled`            | Enable MinIO&reg; Console                                                                                                         | `false`                                             |
+| Name                                                | Description                                                                                                                       | Value                                              |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `minio`                                             | For full list of MinIO&reg; values configurations please refere [here](https://github.com/bitnami/charts/tree/main/bitnami/minio) |                                                    |
+| `minio.enabled`                                     | Enable/disable MinIO&reg; chart installation                                                                                      | `true`                                             |
+| `minio.auth.rootUser`                               | MinIO&reg; root username                                                                                                          | `admin`                                            |
+| `minio.auth.rootPassword`                           | Password for MinIO&reg; root user                                                                                                 | `""`                                               |
+| `minio.auth.existingSecret`                         | Name of an existing secret containing the MinIO&reg; credentials                                                                  | `""`                                               |
+| `minio.defaultBuckets`                              | Comma, semi-colon or space separated list of MinIO&reg; buckets to create                                                         | `mlflow`                                           |
+| `minio.updateStrategy.type`                         | Update strategy of MinIO&reg;                                                                                                     | `RollingUpdate`                                    |
+| `minio.updateStrategy.rollingUpdate.maxSurge`       | Extra pods during the updates. The volume is ReadWriteOnce, so the old pod has to stop before the new one starts                  | `0`                                                |
+| `minio.updateStrategy.rollingUpdate.maxUnavailable` | Pods that can be unavailable during the updates                                                                                   | `1`                                                |
+| `minio.provisioning.enabled`                        | Enable/disable MinIO&reg; provisioning job                                                                                        | `true`                                             |
+| `minio.provisioning.extraCommands`                  | Extra commands to run on MinIO&reg; provisioning job                                                                              | `["mc anonymous set private provisioning/mlflow"]` |
+| `minio.tls.enabled`                                 | Enable/disable MinIO&reg; TLS support                                                                                             | `false`                                            |
+| `minio.service.type`                                | MinIO&reg; service type                                                                                                           | `ClusterIP`                                        |
+| `minio.service.loadBalancerIP`                      | MinIO&reg; service LoadBalancer IP                                                                                                | `""`                                               |
+| `minio.service.ports.api`                           | MinIO&reg; service port                                                                                                           | `80`                                               |
+| `minio.console.enabled`                             | Enable MinIO&reg; Console                                                                                                         | `false`                                            |
 
 ### External S3 parameters
 
@@ -593,9 +599,19 @@ Find more information about how to deal with common errors related to Bitnami's 
 
 ## Upgrading
 
+### To 6.1.0
+
+**MinIO 的数据桶不再公开**，升级时会收回以前的匿名读权限。依赖匿名下载的程序请改用账号密码，或者把 `minio.provisioning.extraCommands` 改回 `mc anonymous set download provisioning/mlflow`。
+
+升级时自带的 MinIO 会短暂中断。
+
+以前手动用 `kubectl patch` 改过更新策略的，用 Helm 4 升级时如果提示字段冲突，请加上 `--force-conflicts`。
+
 ### To 6.0.0
 
-不需要改动参数。自己在 `tracking.extraArgs` 里加过 `--gunicorn-opts` 来修复登录的，可以去掉。在 `tracking.updateStrategy` 里设置过 `rollingUpdate` 的，请一起删掉，它不能和 `Recreate` 同时使用。
+不需要改动参数。自己在 `tracking.extraArgs` 里加过 `--gunicorn-opts` 来修复登录的，可以去掉。
+
+**请直接升级到 6.1.0。** 用 Helm 4 从更早的版本升级到 6.0.0 会失败，提示 `spec.strategy.rollingUpdate: Forbidden`。
 
 ### To 4.0.0
 

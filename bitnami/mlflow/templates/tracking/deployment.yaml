@@ -20,7 +20,11 @@ spec:
   replicas: {{ .Values.tracking.replicaCount }}
   {{- end }}
   {{- if .Values.tracking.updateStrategy }}
+  {{- if eq .Values.tracking.updateStrategy.type "Recreate" }}
+  strategy: {{- toYaml (omit .Values.tracking.updateStrategy "rollingUpdate") | nindent 4 }}
+  {{- else }}
   strategy: {{- toYaml .Values.tracking.updateStrategy | nindent 4 }}
+  {{- end }}
   {{- end }}
   {{- $podLabels := include "common.tplvalues.merge" (dict "values" (list .Values.tracking.podLabels .Values.commonLabels) "context" .) | fromYaml }}
   selector:

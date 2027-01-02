@@ -31,10 +31,13 @@ helm install my-release fivetime/janusgraph \
 <fullname>-client: "true"
 ```
 
+- **停用自带 Cassandra 的默认账号**：上游会新建一个管理员，但出厂的超级用户 `cassandra`（密码也是 `cassandra`）还能登录。现在 Cassandra 每次启动后都会停用它。
+- **默认限制自带 Cassandra 的访问来源**：上游默认接受任何来源。现在只接受同一个 release 的 Pod，以及同一命名空间里带标签 `<Cassandra 的 fullname>-client: "true"` 的 Pod。
 - **修正安装提示里的客户端命令**：上游写的标签与 NetworkPolicy 要求的不一致，客户端也启动不了，照做连不上。
 
 使用时请注意：
 
+- Cassandra 刚启动时，默认账号要等几秒到几十秒才会停用，日志里出现 `The default user cassandra is disabled` 就是已经停用。自己设置 `cassandra.lifecycleHooks.postStart` 会替换掉这个处理；设置 `cassandra.networkPolicy.extraIngress` 会替换掉默认规则，请把 `values.yaml` 里的默认规则一起写上。改了 `cassandra.containerPorts.cql` 的，也要改规则里的端口。
 - **知道密码的客户端仍然可以在容器里执行命令，密码请只交给可信的程序。** 启动日志里的 `Gremlin script evaluation is disabled` 与实际不符，脚本执行并没有关闭。
 - 密码在网络上没有加密。自己提供 `gremlin-server.yaml` 时，默认的认证不会生效，请在文件里自己配置。
 - 改密码后要重启 JanusGraph 的 Pod。用 `helm template` 或 Argo CD 部署时，每次渲染都会生成新密码，请用 `auth.password` 或 `auth.existingSecret` 固定下来。
@@ -461,12 +464,15 @@ As an alternative, use one of the preset configurations for pod affinity, pod an
 
 ### Cassandra storage sub-chart
 
-| Name                          | Description                                             | Value                |
-| ----------------------------- | ------------------------------------------------------- | -------------------- |
-| `cassandra.keyspace`          | Name for cassandra's janusgraph keyspace                | `bitnami_janusgraph` |
-| `cassandra.dbUser.user`       | Cassandra admin user                                    | `bn_janusgraph`      |
-| `cassandra.dbUser.password`   | Password for `dbUser.user`. Randomly generated if empty | `""`                 |
-| `cassandra.service.ports.cql` | Cassandra cql port                                      | `9043`               |
+| Name                                    | Description                                                                                                                                                                                              | Value                |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `cassandra.keyspace`                    | Name for cassandra's janusgraph keyspace                                                                                                                                                                 | `bitnami_janusgraph` |
+| `cassandra.dbUser.user`                 | Cassandra admin user                                                                                                                                                                                     | `bn_janusgraph`      |
+| `cassandra.dbUser.password`             | Password for `dbUser.user`. Randomly generated if empty                                                                                                                                                  | `""`                 |
+| `cassandra.lifecycleHooks`              | LifecycleHooks of the Cassandra containers. The default postStart hook disables the default superuser of Cassandra, whose password is public. The default preStop hook is the one of the Cassandra chart | `{}`                 |
+| `cassandra.networkPolicy.allowExternal` | Accept connections to Cassandra from any source. When set to false, only the pods of the same release and the pods with the label `<cassandra fullname>-client: "true"` are accepted                     | `false`              |
+| `cassandra.networkPolicy.extraIngress`  | Extra ingress rules for Cassandra. The default rule accepts the other pods of the release                                                                                                                | `[]`                 |
+| `cassandra.service.ports.cql`           | Cassandra cql port                                                                                                                                                                                       | `9043`               |
 
 See <https://github.com/bitnami/readme-generator-for-helm> to create the table
 
@@ -494,6 +500,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/janus
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 4.0.0
+
+**从 release 以外直接连接自带 Cassandra 的程序会被拦下，包括采集指标的 Prometheus；用默认账号 `cassandra` 登录的也会被拒绝。** 升级前请给客户端加上标签 `<Cassandra 的 fullname>-client: "true"`，或者用 `cassandra.networkPolicy.ingressNSMatchLabels` 放行，并改用 chart 建的账号。
+
+升级时 Cassandra 会重启。以前能连上它的程序都可能用默认账号读写数据或新建账号，升级后请用 `LIST ROLES;` 检查一遍。
 
 ### To 3.1.0
 

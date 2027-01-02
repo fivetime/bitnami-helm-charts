@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.0.0 (2027-01-02)
+
+* [bitnami/janusgraph] Disable the default superuser of Cassandra and accept connections to it only from the same release and from labeled pods by default
+
 ## 3.1.0 (2027-01-02)
 
 * [bitnami/janusgraph] Generate the password in upgrades and add the parameters for the resources of the init container

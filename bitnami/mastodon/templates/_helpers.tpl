@@ -314,7 +314,7 @@ Return the Elasticsearch Secret Name
 */}}
 {{- define "mastodon.elasticsearch.secretName" -}}
 {{- if .Values.elasticsearch.enabled -}}
-    {{- print (include "mastodon.elasticsearch.fullname" .) -}}
+    {{- default (include "mastodon.elasticsearch.fullname" .) .Values.elasticsearch.security.existingSecret -}}
 {{- else if .Values.externalElasticsearch.existingSecret -}}
     {{- print .Values.externalElasticsearch.existingSecret -}}
 {{- else -}}

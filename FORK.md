@@ -85,7 +85,7 @@ helm repo update
 | [kibana](bitnami/kibana) | 修复 NetworkPolicy 因为标签不一致而不生效 |
 | [kong](bitnami/kong) | 管理接口默认只能在 Pod 内访问，停用自带 Cassandra 的默认账号并限制来源 |
 | [kube-arangodb](bitnami/kube-arangodb) | 补上 `ArangoPlatformService` 的 CRD 和权限，提醒设置数据库的 root 密码 |
-| [mastodon](bitnami/mastodon) | 随机生成密码和密钥，升级时保留加密密钥，账号导出包不再公开，修复升级失败，自带的 Elasticsearch 默认限制访问来源并启用启动探针 |
+| [mastodon](bitnami/mastodon) | 随机生成密码和密钥，升级时保留加密密钥，账号导出包不再公开，修复升级失败，自带的 Elasticsearch 默认需要登录、限制访问来源并启用启动探针 |
 | [matomo](bitnami/matomo) | 定时任务默认与 Matomo 排在同一节点 |
 | [milvus](bitnami/milvus) | 默认启用登录，修复默认安装不能建集合和写入后崩溃，内部节点、指标端口、管理界面和自带的 etcd 默认限制访问来源，MinIO 的数据桶默认不公开 |
 | [mlflow](bitnami/mlflow) | 修复开启登录或 TLS 后不能用的问题，MinIO 的数据桶默认不公开，更新时先停旧的 Pod |

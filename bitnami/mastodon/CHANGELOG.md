@@ -1,5 +1,9 @@
 # Changelog
 
+## 16.0.0 (2027-01-02)
+
+* [bitnami/mastodon] Require a login to access the bundled Elasticsearch by default
+
 ## 15.0.1 (2027-01-02)
 
 * [bitnami/mastodon] Keep the encryption keys on upgrades, generate the admin password and the secrets, keep the account exports private and fix the upgrades

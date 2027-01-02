@@ -2009,15 +2009,33 @@ elasticsearch:
   ##
   sysctlImage:
     enabled: true
-  ## @param elasticsearch.security.enabled Enable security settings for Elasticsearch
-  ## @param elasticsearch.security.existingSecret Name of an existing secret containing the elasticsearch credentials
+  ## @param elasticsearch.security.enabled Require a login to access Elasticsearch
+  ## @param elasticsearch.security.elasticPassword Password of the user elastic. Generated on new installations when it is empty. It is required to upgrade a release that did not have it
+  ## @param elasticsearch.security.existingSecret Name of an existing secret containing the elasticsearch credentials, in the key elasticsearch-password
   ## @param elasticsearch.security.tls.restEncryption Enable TLS encryption for REST API
+  ## @param elasticsearch.security.tls.usePemCerts Use the certificates of the secrets in PEM format. The nodes need them to connect to each other
+  ## @param elasticsearch.security.tls.verificationMode Verification of the certificates of the nodes. With "certificate", they have to be signed by the same CA
+  ## @param elasticsearch.security.tls.master.existingSecret Secret with the certificates of the master-eligible nodes. The default one is created by this chart
+  ## @param elasticsearch.security.tls.coordinating.existingSecret Secret with the certificates of the coordinating-only nodes. The default one is created by this chart
+  ## @param elasticsearch.security.tls.data.existingSecret Secret with the certificates of the data nodes. The default one is created by this chart
+  ## @param elasticsearch.security.tls.ingest.existingSecret Secret with the certificates of the ingest nodes. The default one is created by this chart
   ##
   security:
-    enabled: false
+    enabled: true
+    elasticPassword: ""
     existingSecret: ""
     tls:
       restEncryption: false
+      usePemCerts: true
+      verificationMode: "certificate"
+      master:
+        existingSecret: '{{ .Release.Name }}-elasticsearch-tls'
+      coordinating:
+        existingSecret: '{{ .Release.Name }}-elasticsearch-tls'
+      data:
+        existingSecret: '{{ .Release.Name }}-elasticsearch-tls'
+      ingest:
+        existingSecret: '{{ .Release.Name }}-elasticsearch-tls'
   ## Elasticsearch master-eligible node parameters
   ## @param elasticsearch.master.replicaCount Desired number of Elasticsearch master-eligible nodes
   ## @param elasticsearch.master.startupProbe.enabled Enable the startup probe (Elasticsearch master-eligible nodes). Without it, the liveness probe restarts the nodes that start slowly

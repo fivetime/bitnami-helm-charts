@@ -27,10 +27,11 @@ helm install my-release fivetime/harbor \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/harbor) 27.0.4，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 28.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/harbor) 27.0.4，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 28.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **默认限制 Redis 的访问来源**：自带的 Redis 默认没有密码，里面保存着登录会话和任务队列。上游默认接受任何来源，现在只接受 Harbor 自己的组件。
 - **默认限制任务服务和 Trivy 的访问来源**：它们有一部分接口不需要登录，现在只接受同一个 release 的 Harbor 组件。Harbor 的页面、API 和镜像推拉不受影响。
+- **更新时先停旧的镜像仓库（registry）和任务服务，再启动新的**：它们的数据卷默认只能挂在一个节点上，上游的滚动更新可能会一直卡住。更新时会短暂中断，暂时不能推拉镜像。
 
 使用时请注意：
 
@@ -846,7 +847,9 @@ You can enable this initContainer by setting `volumePermissions.enabled` to `tru
 | `jobservice.containerSecurityContext.allowPrivilegeEscalation` | Set container's Security Context allowPrivilegeEscalation                                                                                                                                                                               | `false`                             |
 | `jobservice.containerSecurityContext.capabilities.drop`        | List of capabilities to be dropped                                                                                                                                                                                                      | `["ALL"]`                           |
 | `jobservice.containerSecurityContext.seccompProfile.type`      | Set container's Security Context seccomp profile                                                                                                                                                                                        | `RuntimeDefault`                    |
-| `jobservice.updateStrategy.type`                               | Harbor Jobservice deployment strategy type - only really applicable for deployments with RWO PVs attached                                                                                                                               | `RollingUpdate`                     |
+| `jobservice.updateStrategy.type`                               | Harbor Jobservice deployment strategy type                                                                                                                                                                                              | `RollingUpdate`                     |
+| `jobservice.updateStrategy.rollingUpdate.maxSurge`             | Extra pods during the updates. The volume is ReadWriteOnce, so the old pod has to stop before the new one starts                                                                                                                        | `0`                                 |
+| `jobservice.updateStrategy.rollingUpdate.maxUnavailable`       | Pods that can be unavailable during the updates                                                                                                                                                                                         | `1`                                 |
 | `jobservice.lifecycleHooks`                                    | LifecycleHook for the Harbor Jobservice container(s) to automate configuration before or after startup                                                                                                                                  | `{}`                                |
 | `jobservice.hostAliases`                                       | Harbor Jobservice pods host aliases                                                                                                                                                                                                     | `[]`                                |
 | `jobservice.podLabels`                                         | Add additional labels to the Harbor Jobservice pods (evaluated as a template)                                                                                                                                                           | `{}`                                |
@@ -913,7 +916,9 @@ You can enable this initContainer by setting `volumePermissions.enabled` to `tru
 | `registry.podSecurityContext.sysctls`                                   | Set kernel settings using the sysctl interface                                                                                                                                                                                                                            | `[]`                                                                                |
 | `registry.podSecurityContext.supplementalGroups`                        | Set filesystem extra groups                                                                                                                                                                                                                                               | `[]`                                                                                |
 | `registry.podSecurityContext.fsGroup`                                   | Set Harbor Registry pod's Security Context fsGroup                                                                                                                                                                                                                        | `1001`                                                                              |
-| `registry.updateStrategy.type`                                          | Harbor Registry deployment strategy type - only really applicable for deployments with RWO PVs attached                                                                                                                                                                   | `RollingUpdate`                                                                     |
+| `registry.updateStrategy.type`                                          | Harbor Registry deployment strategy type                                                                                                                                                                                                                                  | `RollingUpdate`                                                                     |
+| `registry.updateStrategy.rollingUpdate.maxSurge`                        | Extra pods during the updates. The volume is ReadWriteOnce, so the old pod has to stop before the new one starts                                                                                                                                                          | `0`                                                                                 |
+| `registry.updateStrategy.rollingUpdate.maxUnavailable`                  | Pods that can be unavailable during the updates                                                                                                                                                                                                                           | `1`                                                                                 |
 | `registry.hostAliases`                                                  | Harbor Registry pods host aliases                                                                                                                                                                                                                                         | `[]`                                                                                |
 | `registry.podLabels`                                                    | Add additional labels to the Harbor Registry pods (evaluated as a template)                                                                                                                                                                                               | `{}`                                                                                |
 | `registry.podAnnotations`                                               | Annotations to add to the Harbor Registry pods (evaluated as a template)                                                                                                                                                                                                  | `{}`                                                                                |
@@ -1407,6 +1412,14 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/harbo
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 28.1.0
+
+不需要改动参数。升级时 registry 和任务服务会短暂中断。
+
+数据卷支持多个节点同时挂载（ReadWriteMany）、不希望中断的，请把 `registry.updateStrategy.rollingUpdate` 和 `jobservice.updateStrategy.rollingUpdate` 的 `maxSurge` 设为 `1`，`maxUnavailable` 设为 `0`。
+
+以前升级卡住的，可能还留着等待数据卷的 Pod。升级到本版本后仍然卡住时，先把这两个 Deployment 缩到 0 个副本，等 Pod 全部停止，再升级一次。
 
 ### To 28.0.0
 

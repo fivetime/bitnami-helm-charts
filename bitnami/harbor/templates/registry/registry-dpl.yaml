@@ -22,7 +22,7 @@ spec:
     matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 6 }}
       app.kubernetes.io/component: registry
   {{- if .Values.registry.updateStrategy }}
-  strategy: {{- toYaml .Values.registry.updateStrategy | nindent 4 }}
+  strategy: {{- toYaml (ternary (omit .Values.registry.updateStrategy "rollingUpdate") .Values.registry.updateStrategy (eq .Values.registry.updateStrategy.type "Recreate")) | nindent 4 }}
   {{- end }}
   template:
     metadata:

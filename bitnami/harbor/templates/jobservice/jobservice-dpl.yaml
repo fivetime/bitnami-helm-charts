@@ -22,7 +22,7 @@ spec:
     matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 6 }}
       app.kubernetes.io/component: jobservice
   {{- if .Values.jobservice.updateStrategy }}
-  strategy: {{- toYaml .Values.jobservice.updateStrategy | nindent 4 }}
+  strategy: {{- toYaml (ternary (omit .Values.jobservice.updateStrategy "rollingUpdate") .Values.jobservice.updateStrategy (eq .Values.jobservice.updateStrategy.type "Recreate")) | nindent 4 }}
   {{- end }}
   template:
     metadata:

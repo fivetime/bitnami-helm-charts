@@ -2242,13 +2242,15 @@ jobservice:
       drop: ["ALL"]
     seccompProfile:
       type: "RuntimeDefault"
-  ## @param jobservice.updateStrategy.type Harbor Jobservice deployment strategy type - only really applicable for deployments with RWO PVs attached
-  ## If replicas = 1, an update can get "stuck", as the previous pod remains attached to the
-  ## PV, and the "incoming" pod can never start. Changing the strategy to "Recreate" will
-  ## terminate the single previous pod, so that the new, incoming pod can attach to the PV
+  ## @param jobservice.updateStrategy.type Harbor Jobservice deployment strategy type
+  ## @param jobservice.updateStrategy.rollingUpdate.maxSurge Extra pods during the updates. The volume is ReadWriteOnce, so the old pod has to stop before the new one starts
+  ## @param jobservice.updateStrategy.rollingUpdate.maxUnavailable Pods that can be unavailable during the updates
   ##
   updateStrategy:
     type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   ## @param jobservice.lifecycleHooks LifecycleHook for the Harbor Jobservice container(s) to automate configuration before or after startup
   ##
   lifecycleHooks: {}
@@ -2529,13 +2531,15 @@ registry:
     sysctls: []
     supplementalGroups: []
     fsGroup: 1001
-  ## @param registry.updateStrategy.type Harbor Registry deployment strategy type - only really applicable for deployments with RWO PVs attached
-  ## If replicas = 1, an update can get "stuck", as the previous pod remains attached to the
-  ## PV, and the "incoming" pod can never start. Changing the strategy to "Recreate" will
-  ## terminate the single previous pod, so that the new, incoming pod can attach to the PV
+  ## @param registry.updateStrategy.type Harbor Registry deployment strategy type
+  ## @param registry.updateStrategy.rollingUpdate.maxSurge Extra pods during the updates. The volume is ReadWriteOnce, so the old pod has to stop before the new one starts
+  ## @param registry.updateStrategy.rollingUpdate.maxUnavailable Pods that can be unavailable during the updates
   ##
   updateStrategy:
     type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   ## @param registry.hostAliases Harbor Registry pods host aliases
   ##
   hostAliases: []

@@ -76,7 +76,7 @@ helm repo update
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |
 | [grafana-mimir](bitnami/grafana-mimir) | 内部端口和缓存默认只接受同一个 release 的 Pod 访问，MinIO 的数据桶默认不公开 |
 | [grafana-tempo](bitnami/grafana-tempo) | 查询接口、内部端口和缓存默认只接受同一个 release 的 Pod 访问 |
-| [harbor](bitnami/harbor) | 自带的 Redis、任务服务和 Trivy 默认只接受同一个 release 的 Harbor 访问 |
+| [harbor](bitnami/harbor) | 自带的 Redis、任务服务和 Trivy 默认只接受同一个 release 的 Harbor 访问，修复升级时卡住 |
 | [jaeger](bitnami/jaeger) | 查询界面默认只接受同一个 release 和带指定标签的 Pod 访问，修正它的 NetworkPolicy |
 | [janusgraph](bitnami/janusgraph) | Gremlin 端口默认需要密码，并且只接受同一个 release 和带指定标签的 Pod 访问 |
 | [kong](bitnami/kong) | 管理接口默认只能在 Pod 内访问 |

@@ -1,5 +1,9 @@
 # Changelog
 
+## 28.1.0 (2027-01-02)
+
+* [bitnami/harbor] Stop the old registry and job service pods before starting the new ones
+
 ## 28.0.0 (2027-01-02)
 
 * [bitnami/harbor] Restrict the access to Redis, the job service and Trivy by default

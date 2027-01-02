@@ -101,6 +101,13 @@ auth:
   ## @param auth.existingSecretPasswordKey Key of the password in the existing secret
   ##
   existingSecretPasswordKey: janusgraph-password
+  ## @param auth.resourcesPreset Set the resources of the init container that writes the authentication settings according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if auth.resources is set (auth.resources is recommended for production).
+  ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+  ##
+  resourcesPreset: "nano"
+  ## @param auth.resources Set the requests and limits of the init container that writes the authentication settings (essential for production workloads)
+  ##
+  resources: {}
 
 ## Settings for the the storage backend
 ##

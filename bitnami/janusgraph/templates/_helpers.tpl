@@ -229,7 +229,11 @@ Gremlin server, that the image uses as a template
   env:
     - name: AUTH_USERNAME
       value: {{ .Values.auth.username | quote }}
-  resources: {{- include "common.resources.preset" (dict "type" "nano") | nindent 4 }}
+  {{- if .Values.auth.resources }}
+  resources: {{- toYaml .Values.auth.resources | nindent 4 }}
+  {{- else if ne .Values.auth.resourcesPreset "none" }}
+  resources: {{- include "common.resources.preset" (dict "type" .Values.auth.resourcesPreset) | nindent 4 }}
+  {{- end }}
   volumeMounts:
     - name: janusgraph-conf
       mountPath: /conf

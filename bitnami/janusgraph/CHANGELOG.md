@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.0 (2027-01-02)
+
+* [bitnami/janusgraph] Generate the password in upgrades and add the parameters for the resources of the init container
+
 ## 3.0.0 (2027-01-02)
 
 * [bitnami/janusgraph] Enable the authentication in the Gremlin server by default

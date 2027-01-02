@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0 (2027-01-02)
+
+* [bitnami/zipkin] Disable the default superuser of Cassandra and accept connections to it only from the same release and from labeled pods by default
+
 ## 1.3.11 (2025-08-11)
 
 * [bitnami/zipkin] :zap: :arrow_up: Update dependency references ([#35735](https://github.com/bitnami/charts/pull/35735))

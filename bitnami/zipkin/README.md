@@ -11,25 +11,27 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/zipkin
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/zipkin \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/zipkin \
+  --set defaultInitContainers.waitForCassandra.image.repository=bitnamilegacy/cassandra \
+  --set cassandra.image.repository=bitnamilegacy/cassandra
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/zipkin) 1.3.12，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 2.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **停用自带 Cassandra 的默认账号**：上游会新建一个管理员，但出厂的超级用户 `cassandra`（密码也是 `cassandra`）还能登录。现在 Cassandra 每次启动后都会停用它。
+- **默认限制自带 Cassandra 的访问来源**：上游默认接受任何来源。现在只接受同一个 release 的 Pod，以及同一命名空间里带标签 `<Cassandra 的 fullname>-client: "true"` 的 Pod。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- Cassandra 刚启动时，默认账号要等几秒到几十秒才会停用，日志里出现 `The default user cassandra is disabled` 就是已经停用。自己设置 `cassandra.lifecycleHooks.postStart` 会替换掉这个处理；设置 `cassandra.networkPolicy.extraIngress` 会替换掉默认规则，请把 `values.yaml` 里的默认规则一起写上。改了 `cassandra.containerPorts.cql` 的，也要改规则里的端口。
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。能在同一个命名空间里创建 Pod 的人可以给 Pod 打上标签，不信任的程序请放到其他命名空间。
+- **Zipkin 本身没有登录功能，默认接受任何来源**：能连上 9411 端口的人可以查看和写入链路数据。需要限制时请设置 `networkPolicy.allowExternal=false`。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -627,19 +629,22 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 
 ### Cassandra storage sub-chart
 
-| Name                              | Description                                                                                                                                                                                                | Value            |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `cassandra.enabled`               | Enables cassandra storage pod                                                                                                                                                                              | `true`           |
-| `cassandra.cluster.datacenter`    | Name for cassandra's zipkin datacenter                                                                                                                                                                     | `datacenter1`    |
-| `cassandra.keyspace`              | Name for cassandra's zipkin keyspace                                                                                                                                                                       | `bitnami_zipkin` |
-| `cassandra.dbUser.user`           | Cassandra admin user                                                                                                                                                                                       | `bn_zipkin`      |
-| `cassandra.dbUser.password`       | Password for `dbUser.user`. Randomly generated if empty                                                                                                                                                    | `""`             |
-| `cassandra.dbUser.existingSecret` | Name of an existing secret containing the user password.                                                                                                                                                   | `""`             |
-| `cassandra.service.ports.cql`     | Cassandra cql port                                                                                                                                                                                         | `9042`           |
-| `cassandra.resourcesPreset`       | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `medium`         |
-| `cassandra.resources`             | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`             |
-| `cassandra.initDB`                | Init script for initializing the instance                                                                                                                                                                  | `{}`             |
-| `cassandra.extraEnvVars`          | Add extra env variables to the Cassandra installation                                                                                                                                                      | `[]`             |
+| Name                                    | Description                                                                                                                                                                                                | Value            |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `cassandra.enabled`                     | Enables cassandra storage pod                                                                                                                                                                              | `true`           |
+| `cassandra.cluster.datacenter`          | Name for cassandra's zipkin datacenter                                                                                                                                                                     | `datacenter1`    |
+| `cassandra.keyspace`                    | Name for cassandra's zipkin keyspace                                                                                                                                                                       | `bitnami_zipkin` |
+| `cassandra.dbUser.user`                 | Cassandra admin user                                                                                                                                                                                       | `bn_zipkin`      |
+| `cassandra.dbUser.password`             | Password for `dbUser.user`. Randomly generated if empty                                                                                                                                                    | `""`             |
+| `cassandra.dbUser.existingSecret`       | Name of an existing secret containing the user password.                                                                                                                                                   | `""`             |
+| `cassandra.lifecycleHooks`              | LifecycleHooks of the Cassandra containers. The default postStart hook disables the default superuser of Cassandra, whose password is public. The default preStop hook is the one of the Cassandra chart   | `{}`             |
+| `cassandra.networkPolicy.allowExternal` | Accept connections to Cassandra from any source. When set to false, only the pods of the same release and the pods with the label `<cassandra fullname>-client: "true"` are accepted                       | `false`          |
+| `cassandra.networkPolicy.extraIngress`  | Extra ingress rules for Cassandra. The default rule accepts the other pods of the release                                                                                                                  | `[]`             |
+| `cassandra.service.ports.cql`           | Cassandra cql port                                                                                                                                                                                         | `9042`           |
+| `cassandra.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `medium`         |
+| `cassandra.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`             |
+| `cassandra.initDB`                      | Init script for initializing the instance                                                                                                                                                                  | `{}`             |
+| `cassandra.extraEnvVars`                | Add extra env variables to the Cassandra installation                                                                                                                                                      | `[]`             |
 
 Specify each parameter using the `--set key=value[,key=value]` argument to `helm install`. For example,
 
@@ -665,6 +670,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/zipki
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 2.0.0
+
+**从 release 以外直接连接自带 Cassandra 的程序会被拦下，包括采集指标的 Prometheus；用默认账号 `cassandra` 登录的也会被拒绝。** 升级前请给客户端加上标签 `<Cassandra 的 fullname>-client: "true"`，或者用 `cassandra.networkPolicy.ingressNSMatchLabels` 放行，并改用 chart 建的账号。
+
+升级时 Cassandra 会重启。以前能连上它的程序都可能用默认账号读写数据或新建账号，升级后请用 `LIST ROLES;` 检查一遍。
 
 ### To 1.1.0
 

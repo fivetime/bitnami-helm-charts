@@ -99,6 +99,7 @@ helm repo update
 | [vault](bitnami/vault) | 改用 HashiCorp 官方镜像，增加 TLS、Raft 集群自动加入和 S3 备份，修复 Prometheus 监控 |
 | [victoriametrics](bitnami/victoriametrics) | vmauth 默认要求登录，其他组件默认只接受同一个 release 的访问，修正 vmalert 的地址 |
 | [whereabouts](bitnami/whereabouts) | 改用官方镜像，增加定时回收地址的 Deployment、token 监视进程和 Fast IPAM 的 CRD |
+| [zipkin](bitnami/zipkin) | 停用自带 Cassandra 的默认账号并限制来源 |
 
 ## 重新核对清单
 

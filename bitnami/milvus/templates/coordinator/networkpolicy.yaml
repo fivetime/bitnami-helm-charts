@@ -83,13 +83,16 @@ spec:
   {{- end }}
   ingress:
     - ports:
+        # Default port of the coordinator
+        - port: 53100
         {{- if .Values.coordinator.metrics.enabled }}
         - port: {{ .Values.coordinator.containerPorts.metrics }}
-        # Default port of the coordinator. Without any port in the list, all of them are allowed
-        - port: 53100
         {{- end }}
       {{- if not .Values.coordinator.networkPolicy.allowExternal }}
       from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 14 }}
+              app.kubernetes.io/part-of: milvus
         - podSelector:
             matchLabels:
               {{ template "common.names.fullname" . }}-client: "true"

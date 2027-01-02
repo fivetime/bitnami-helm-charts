@@ -85,9 +85,6 @@ spec:
     - ports:
         - port: {{ .Values.proxy.containerPorts.grpc }}
         - port: {{ .Values.proxy.containerPorts.grpcInternal }}
-        {{- if .Values.proxy.metrics.enabled }}
-        - port: {{ .Values.proxy.containerPorts.metrics }}
-        {{- end }}
       {{- if not .Values.proxy.networkPolicy.allowExternal }}
       from:
         - podSelector:
@@ -111,6 +108,32 @@ spec:
           {{- end }}
         {{- end }}
       {{- end }}
+    {{- if .Values.proxy.metrics.enabled }}
+    # The metrics port has no authentication, and allows changing the log level
+    - ports:
+        - port: {{ .Values.proxy.containerPorts.metrics }}
+      from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 14 }}
+              app.kubernetes.io/part-of: milvus
+        - podSelector:
+            matchLabels:
+              {{ template "common.names.fullname" . }}-client: "true"
+        {{- if .Values.proxy.networkPolicy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels:
+              {{- range $key, $value := .Values.proxy.networkPolicy.ingressNSMatchLabels }}
+              {{ $key | quote }}: {{ $value | quote }}
+              {{- end }}
+          {{- if .Values.proxy.networkPolicy.ingressNSPodMatchLabels }}
+          podSelector:
+            matchLabels:
+              {{- range $key, $value := .Values.proxy.networkPolicy.ingressNSPodMatchLabels }}
+              {{ $key | quote }}: {{ $value | quote }}
+              {{- end }}
+          {{- end }}
+        {{- end }}
+    {{- end }}
     {{- if .Values.proxy.networkPolicy.extraIngress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.proxy.networkPolicy.extraIngress "context" $ ) | nindent 4 }}
     {{- end }}

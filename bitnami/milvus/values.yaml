@@ -224,6 +224,11 @@ milvus:
       level: {{ ternary "debug" "info" .Values.milvus.image.debug }}
       stdout: true
 
+    # The metrics port has no authentication, and the profiles can include data of the memory
+    proxy:
+      http:
+        enablePprof: false
+
     # Common configuration
     common:
       storageType: remote
@@ -911,7 +916,7 @@ coordinator:
     ## When set to false, only pods with the correct client label will have network access to the ports Milvus is
     ## listening on. When true, Milvus will accept connections from any source (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param coordinator.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1416,7 +1421,7 @@ dataNode:
     ## When set to false, only pods with the correct client label will have network access to the ports Milvus is
     ## listening on. When true, Milvus will accept connections from any source (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param dataNode.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1921,7 +1926,7 @@ queryNode:
     ## When set to false, only pods with the correct client label will have network access to the ports Milvus is
     ## listening on. When true, Milvus will accept connections from any source (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param queryNode.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -2430,7 +2435,7 @@ streamingNode:
     ## When set to false, only pods with the correct client label will have network access to the ports Milvus is
     ## listening on. When true, Milvus will accept connections from any source (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param streamingNode.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -2962,6 +2967,7 @@ proxy:
     ## @param proxy.networkPolicy.allowExternal The Policy model to apply
     ## When set to false, only pods with the correct client label will have network access to the ports Milvus is
     ## listening on. When true, Milvus will accept connections from any source (with the correct destination port).
+    ## The metrics port is restricted in any case, as it has no authentication
     ##
     allowExternal: true
     ## @param proxy.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.

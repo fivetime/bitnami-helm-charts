@@ -34,12 +34,16 @@ helm install my-release fivetime/milvus \
 - **默认需要用户名和密码**：上游默认不用登录，能连上的人可以读写和删除全部数据。现在密码自动生成，保存在与部署同名的 Secret 里：管理员 `root` 的密码是 `root-password`，普通用户 `user` 的密码是 `password`。`user` 默认不能访问任何集合，需要先用 `root` [给它授权](https://milvus.io/docs/rbac.md)。
 - **默认限制管理界面 Attu 的访问来源**：只接受 Milvus 自己的 Pod，以及同一命名空间里带标签 `<fullname>-client: "true"` 的 Pod。用 `kubectl port-forward` 访问不受影响。
 - **修复升级后 Secret 里的 `root-password` 变成普通用户密码的问题**。
+- **默认限制内部节点的访问来源**：协调、数据、查询和流处理节点的端口都没有登录，其中 9091 端口可以修改日志级别，而上游默认接受任何来源；没有启用指标时，协调节点的所有端口都是开放的。现在只接受同一个 release 的 Milvus，以及同一命名空间里带标签 `<fullname>-client: "true"` 的 Pod。
+- **代理节点的指标端口同样限制来源**，设置 `proxy.networkPolicy.allowExternal=true`（默认值）也不会开放它。客户端使用的服务端口不变，仍然接受任何来源。
+- **默认关闭调试接口**（`proxy.http.enablePprof`）：它在 9091 端口上，不用登录就能读取进程的内存信息。
 - **默认限制 etcd 的访问来源**：Milvus 的元数据存在自带的 etcd 里，它没有认证，能连上的人可以读取、修改或删除元数据。上游默认接受任何来源，现在只接受同一个 release 的 Milvus 和 etcd 自己。
 - **MinIO 的数据桶默认不公开**：上游把数据桶设为匿名可读，能连上自带 MinIO 的人不用登录就能列出和下载里面的数据。Milvus 自己用密码访问，不受影响。
 - **更新时先停旧的 MinIO，再启动新的**：它的数据卷默认只能挂在一个节点上，上游的滚动更新可能会一直卡住。更新时 MinIO 会短暂中断。
 
 使用时请注意：
 
+- **启用指标时，需要放行 Prometheus**：对每个启用了 `metrics.enabled` 的组件，用 `networkPolicy.ingressNSMatchLabels` 填写 Prometheus 所在命名空间的标签，例如 `coordinator.networkPolicy.ingressNSMatchLabels."kubernetes\.io/metadata\.name"=monitoring`。
 - **通过 Ingress 或从其他命名空间打开 Attu 时，需要用 `attu.networkPolicy.ingressNSMatchLabels` 放行**；从集群外面访问时，用 `attu.networkPolicy.extraIngress` 按地址放行。
 - 连接时的用户名和密码在网络上没有加密，需要时请启用 `proxy.tls`。
 - 在 Milvus 里改了 `root` 的密码后，请同时更新 Secret。用 `helm template` 或 Argo CD 部署时，每次渲染都会生成新密码，请用 `milvus.auth.existingSecret`，或者写明 `milvus.auth.password` 和 `milvus.auth.rootPassword`。
@@ -541,7 +545,7 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `coordinator.service.annotations`                   | Additional custom annotations for Coordinator service            | `{}`        |
 | `coordinator.service.extraPorts`                    | Extra ports to expose in the Coordinator service                 | `[]`        |
 | `coordinator.networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                       | `true`      |
-| `coordinator.networkPolicy.allowExternal`           | The Policy model to apply                                        | `true`      |
+| `coordinator.networkPolicy.allowExternal`           | The Policy model to apply                                        | `false`     |
 | `coordinator.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `coordinator.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `coordinator.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -688,7 +692,7 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `dataNode.service.annotations`                   | Additional custom annotations for Data Node service              | `{}`        |
 | `dataNode.service.extraPorts`                    | Extra ports to expose in the Data Node service                   | `[]`        |
 | `dataNode.networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                       | `true`      |
-| `dataNode.networkPolicy.allowExternal`           | The Policy model to apply                                        | `true`      |
+| `dataNode.networkPolicy.allowExternal`           | The Policy model to apply                                        | `false`     |
 | `dataNode.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `dataNode.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `dataNode.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -835,7 +839,7 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `queryNode.service.annotations`                   | Additional custom annotations for Query Node service             | `{}`        |
 | `queryNode.service.extraPorts`                    | Extra ports to expose in the Query Node service                  | `[]`        |
 | `queryNode.networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                       | `true`      |
-| `queryNode.networkPolicy.allowExternal`           | The Policy model to apply                                        | `true`      |
+| `queryNode.networkPolicy.allowExternal`           | The Policy model to apply                                        | `false`     |
 | `queryNode.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `queryNode.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `queryNode.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -983,7 +987,7 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 | `streamingNode.service.annotations`                   | Additional custom annotations for Streaming Node service         | `{}`        |
 | `streamingNode.service.extraPorts`                    | Extra ports to expose in the Streaming Node service              | `[]`        |
 | `streamingNode.networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                       | `true`      |
-| `streamingNode.networkPolicy.allowExternal`           | The Policy model to apply                                        | `true`      |
+| `streamingNode.networkPolicy.allowExternal`           | The Policy model to apply                                        | `false`     |
 | `streamingNode.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.  | `true`      |
 | `streamingNode.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
 | `streamingNode.networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                     | `[]`        |
@@ -1461,6 +1465,14 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/milvu
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 19.0.0
+
+**已经启用指标的，升级前请先放行 Prometheus，否则会采集不到数据**，方法见[本 fork 的改动](#本-fork-的改动)。从 release 以外直接连接内部节点的程序也会被拦下。客户端通过代理节点访问，不受影响。
+
+自己设置过 `milvus.defaultConfig` 或 `milvus.existingConfigMap` 的，调试接口不会自动关闭，请在配置里加上 `proxy.http.enablePprof: false`。
+
+升级时各组件会重启。
 
 ### To 18.0.2
 

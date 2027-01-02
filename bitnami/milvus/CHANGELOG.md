@@ -1,5 +1,9 @@
 # Changelog
 
+## 19.0.0 (2027-01-02)
+
+* [bitnami/milvus] Restrict the access to the internal nodes and the metrics port, and disable pprof by default
+
 ## 18.0.2 (2027-01-02)
 
 * [bitnami/milvus] Do not use the new storage format, as Milvus 2.6.0 does not write it to the object storage

@@ -898,11 +898,11 @@ networkPolicy:
   ## @param networkPolicy.enabled Enable creation of NetworkPolicy resources
   ##
   enabled: true
-  ## @param networkPolicy.allowExternal The Policy model to apply
-  ## When set to false, only pods with the correct client label will have network access to the ports Janusgraph is
-  ## listening on. When true, Janusgraph will accept connections from any source (with the correct destination port).
+  ## @param networkPolicy.allowExternal Accept connections from everywhere. Anyone who connects can run commands in the container, as there is no authentication
+  ## When set to false, only the JanusGraph pods of this release and the pods of the same namespace with the label
+  ## "<fullname>-client: true" have access
   ##
-  allowExternal: true
+  allowExternal: false
   ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
   ##
   allowExternalEgress: true

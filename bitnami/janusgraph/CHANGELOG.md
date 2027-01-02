@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0 (2027-01-02)
+
+* [bitnami/janusgraph] Accept connections only from labeled pods by default, and fix the label in the installation notes
+
 ## 1.4.10 (2025-08-26)
 
 * [bitnami/janusgraph] :zap: :arrow_up: Update dependency references ([#36187](https://github.com/bitnami/charts/pull/36187))

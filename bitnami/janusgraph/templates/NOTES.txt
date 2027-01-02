@@ -2,10 +2,6 @@ CHART NAME: {{ .Chart.Name }}
 CHART VERSION: {{ .Chart.Version }}
 APP VERSION: {{ .Chart.AppVersion }}
 
-⚠ WARNING: Since August 28th, 2025, only a limited subset of images/charts are available for free.
-    Subscribe to Bitnami Secure Images to receive continued support and security updates.
-    More info at https://bitnami.com and https://github.com/bitnami/containers/issues/83267
-
 ** Please be patient while the chart is being deployed **
 
 {{- if .Values.diagnosticMode.enabled }}
@@ -32,6 +28,13 @@ Access Janusgraph from within the cluster using the following URL:
 
   - {{ include "common.names.fullname" . }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }}:{{ .Values.service.ports.gremlin }}
 
+WARNING: The Gremlin server has no authentication and runs the scripts that it receives. Everyone who can connect to it can read and change the graph and run commands in the container.
+{{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.allowExternal) }}
+Only the pods of this namespace with this label can connect:
+
+  {{ include "common.names.fullname" . }}-client: "true"
+{{- end }}
+
 To connect to your Janusgraph cluster using Gremlin/Tinkerpop:
 
 1. Run a Janusgraph pod that you can use as a client:
@@ -39,7 +42,7 @@ To connect to your Janusgraph cluster using Gremlin/Tinkerpop:
    kubectl run --namespace {{ include "common.names.namespace" . }} {{ include "common.names.fullname" . }}-client --rm --tty -i --restart='Never' \
    --env GREMLIN_REMOTE_PORT={{ .Values.service.ports.gremlin }} \
    --env GREMLIN_REMOTE_HOSTS={{ include "common.names.fullname" . }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }} \
-   {{ if and (.Values.networkPolicy.enabled) (not .Values.networkPolicy.allowExternal) }}--labels="{{ include "common.names.name" . }}-client=true"{{ end }} \
+   {{ if and (.Values.networkPolicy.enabled) (not .Values.networkPolicy.allowExternal) }}--labels="{{ include "common.names.fullname" . }}-client=true"{{ end }} \
    --image {{ include "janusgraph.image" . }} -- bash
 
 2. Connect using the gremlin.sh tool:

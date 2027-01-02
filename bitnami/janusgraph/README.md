@@ -11,25 +11,33 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/janusgraph
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/janusgraph \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/janusgraph \
+  --set cassandra.image.repository=bitnamilegacy/cassandra \
+  --set volumePermissions.image.repository=bitnamilegacy/os-shell \
+  --set metrics.image.repository=bitnamilegacy/jmx-exporter
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/janusgraph) 1.4.11，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 2.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制访问来源**：Gremlin 端口（8182）没有认证，并且会执行收到的脚本，能连上的人可以读写整张图，还能在容器里执行任意系统命令。上游默认接受任何来源。现在 `networkPolicy.allowExternal` 默认为 `false`，只接受 JanusGraph 自己的 Pod，以及同一命名空间里带下面标签的 Pod：
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+```yaml
+<fullname>-client: "true"
+```
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
+- **修正安装提示里的标签**：上游写的标签与 NetworkPolicy 要求的不一致，照做连不上。
 
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+使用时请注意：
+
+- **被放行的客户端仍然可以在容器里执行命令，请只放行可信的程序。** 启动日志里的 `Gremlin script evaluation is disabled` 与实际不符，脚本执行并没有关闭。
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- 从其他命名空间访问时，用 `networkPolicy.ingressNSMatchLabels` 放行；Prometheus 也属于这种情况。从集群外面访问时，用 `networkPolicy.extraIngress` 按地址放行。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -430,15 +438,15 @@ As an alternative, use one of the preset configurations for pod affinity, pod an
 
 ### NetworkPolicy parameters
 
-| Name                                    | Description                                                     | Value  |
-| --------------------------------------- | --------------------------------------------------------------- | ------ |
-| `networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                      | `true` |
-| `networkPolicy.allowExternal`           | The Policy model to apply                                       | `true` |
-| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations. | `true` |
-| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                    | `[]`   |
-| `networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                    | `[]`   |
-| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces          | `{}`   |
-| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces      | `{}`   |
+| Name                                    | Description                                                                                                              | Value   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                                                                               | `true`  |
+| `networkPolicy.allowExternal`           | Accept connections from everywhere. Anyone who connects can run commands in the container, as there is no authentication | `false` |
+| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                          | `true`  |
+| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                             | `[]`    |
+| `networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                                             | `[]`    |
+| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                   | `{}`    |
+| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                               | `{}`    |
 
 ### Cassandra storage sub-chart
 
@@ -475,6 +483,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/janus
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 2.0.0
+
+**没有标签的客户端会被拦下。** 升级前请给它们加上标签，或者按[本 fork 的改动](#本-fork-的改动)里的说明放行。需要保持原样的，把 `networkPolicy.allowExternal` 设为 `true`，这时任何能连上的人都可以在容器里执行命令。
 
 ### To 1.1.0
 

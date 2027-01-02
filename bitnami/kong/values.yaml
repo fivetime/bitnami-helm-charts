@@ -433,7 +433,8 @@ service:
   ## @param service.type Kubernetes Service type
   ##
   type: ClusterIP
-  ## @param service.exposeAdmin Add the Kong Admin ports to the service
+  ## @param service.exposeAdmin Make the Kong Admin API accessible from other pods and add its ports to the service. It has no authentication
+  ## When set to false, the Admin API listens on 127.0.0.1 only
   ##
   exposeAdmin: false
   ## @param service.disableHttpPort Disable Kong proxy HTTP and Kong admin HTTP ports

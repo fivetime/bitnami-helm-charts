@@ -110,10 +110,9 @@ spec:
               value: /opt/bitnami/kong/server
             - name: BITNAMI_DEBUG
               value: {{ ternary "true" "false" (or .Values.image.debug .Values.diagnosticMode.enabled) | quote }}
-            {{- if .Values.service.exposeAdmin }}
+            {{- /* The Admin API has no authentication, and the image listens on all the addresses by default */}}
             - name: KONG_ADMIN_LISTEN_ADDRESS
-              value: "0.0.0.0"
-            {{- end }}
+              value: {{ ternary "0.0.0.0" "127.0.0.1" .Values.service.exposeAdmin | quote }}
             - name: KONG_DATABASE
               value: {{ include "kong.database" . | quote }}
             {{- if (eq .Values.database "postgresql") }}

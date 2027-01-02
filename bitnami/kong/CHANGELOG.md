@@ -1,5 +1,9 @@
 # Changelog
 
+## 16.0.0 (2027-01-02)
+
+* [bitnami/kong] Do not expose the Admin API to other pods unless service.exposeAdmin is set
+
 ## 15.4.22 (2025-08-27)
 
 * [bitnami/kong] :zap: :arrow_up: Update dependency references ([#36206](https://github.com/bitnami/charts/pull/36206))

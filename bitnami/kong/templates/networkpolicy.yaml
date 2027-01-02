@@ -71,8 +71,10 @@ spec:
     - ports:
         - port: {{ .Values.kong.containerPorts.proxyHttp }}
         - port: {{ .Values.kong.containerPorts.proxyHttps }}
+        {{- if .Values.service.exposeAdmin }}
         - port: {{ .Values.kong.containerPorts.adminHttp }}
         - port: {{ .Values.kong.containerPorts.adminHttps }}
+        {{- end }}
         {{- if .Values.metrics.enabled }}
         - port: {{ .Values.metrics.containerPorts.http }}
         {{- end }}

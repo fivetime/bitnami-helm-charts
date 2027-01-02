@@ -11,25 +11,26 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/kong
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/kong \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/kong \
+  --set ingressController.image.repository=bitnamilegacy/kong-ingress-controller \
+  --set postgresql.image.repository=bitnamilegacy/postgresql
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/kong) 15.4.23，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 16.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **管理接口默认只能在 Pod 内访问**：Kong 的管理接口（8001、8444）没有认证，能连上的人可以随意修改路由和插件。上游没有设置监听地址，镜像默认监听所有地址，NetworkPolicy 也放行了这两个端口。现在没有设置 `service.exposeAdmin=true` 时，只监听 `127.0.0.1`，NetworkPolicy 也不放行。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **安装时不要加 `--wait`**（`helm install --atomic` 也一样）：数据库由安装后才运行的任务初始化，而加了 `--wait` 的 Helm 会先等 Kong 就绪，两边互相等待，直到超时。
+- 临时使用管理接口时，用 `kubectl port-forward` 连接 Pod 的 8001 端口。Kong Ingress Controller 与 Kong 在同一个 Pod 里，不受影响。
+- 设置 `service.exposeAdmin=true` 后，任何能连上的人都可以修改网关。请同时设置 `networkPolicy.allowExternal=false` 来限制来源；这也会限制代理端口，需要用 `networkPolicy.extraIngress` 放行正常的访问。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -377,7 +378,7 @@ As an alternative, you can use of the preset configurations for pod affinity, po
 | Name                                    | Description                                                                                                                      | Value                    |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | `service.type`                          | Kubernetes Service type                                                                                                          | `ClusterIP`              |
-| `service.exposeAdmin`                   | Add the Kong Admin ports to the service                                                                                          | `false`                  |
+| `service.exposeAdmin`                   | Make the Kong Admin API accessible from other pods and add its ports to the service. It has no authentication                    | `false`                  |
 | `service.disableHttpPort`               | Disable Kong proxy HTTP and Kong admin HTTP ports                                                                                | `false`                  |
 | `service.ports.proxyHttp`               | Kong proxy service HTTP port                                                                                                     | `80`                     |
 | `service.ports.proxyHttps`              | Kong proxy service HTTPS port                                                                                                    | `443`                    |
@@ -573,6 +574,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/kong
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 16.0.0
+
+**从其他 Pod 直接访问管理接口的程序会连不上。** 确实需要时，设置 `service.exposeAdmin=true`，这会同时把管理端口加到 Service 上。
+
+以前在 `kong.extraEnvVars` 里设置过 `KONG_ADMIN_LISTEN_ADDRESS` 的，请去掉。通过 `kong.extraEnvVarsCM` 或 `kong.extraEnvVarsSecret` 设置的不再生效。
 
 ### To 15.1.0
 

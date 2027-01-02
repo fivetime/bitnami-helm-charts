@@ -63,10 +63,20 @@ spec:
               escaped_password="${DREMIO_PASSWORD//\"/\\\"}"
               url="{{ ternary "https" "http" .Values.dremio.tls.enabled }}://{{ include "dremio.master-coordinator.fullname" . }}-0.{{ include "dremio.headlessServiceName" . }}:{{ .Values.dremio.containerPorts.web }}/apiv2/bootstrap/firstuser"
               echo "Bootstapping user {{ .Values.dremio.auth.username }} in endpoint $url"
-              curl -k "$url" -X PUT \
+              # curl does not fail with the HTTP errors, e.g. when Dremio rejects the password
+              http_code="$(curl -k -sS -o /tmp/response.json -w '%{http_code}' "$url" -X PUT \
                     -H 'Authorization: _dremionull' -H 'Content-Type: application/json' \
-                  --data-binary "{\"userName\":\"{{ .Values.dremio.auth.username }}\",\"firstName\":\"{{ .Values.dremio.auth.firstName }}\",\"lastName\":\"{{ .Values.dremio.auth.lastName }}\",\"email\":\"{{ .Values.dremio.auth.email }}\",\"createdAt\":$(date +%s),\"password\":\"${escaped_password}\"}"
-              echo "" # To generate a newline in the log because of the curl command
+                  --data-binary "{\"userName\":\"{{ .Values.dremio.auth.username }}\",\"firstName\":\"{{ .Values.dremio.auth.firstName }}\",\"lastName\":\"{{ .Values.dremio.auth.lastName }}\",\"email\":\"{{ .Values.dremio.auth.email }}\",\"createdAt\":$(date +%s),\"password\":\"${escaped_password}\"}")"
+              if [[ "$http_code" == 2* ]]; then
+                  echo "User created"
+              elif grep -q "no user is already registered" /tmp/response.json; then
+                  echo "There is already a user. Skipping"
+              else
+                  echo "ERROR: The user could not be created. Dremio returned the HTTP status $http_code:"
+                  cat /tmp/response.json
+                  echo ""
+                  exit 1
+              fi
               {{- if .Values.bootstrapUserJob.extraCommands }}
               echo "Executing extra commands"
               {{- include "common.tplvalues.render" (dict "value" .Values.bootstrapUserJob.extraCommands "context" $) | nindent 14 }}

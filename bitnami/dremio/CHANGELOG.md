@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.1 (2027-01-02)
+
+* [bitnami/dremio] Generate passwords that Dremio accepts and make the bootstrap job fail when the user is not created
+
 ## 4.1.0 (2027-01-02)
 
 * [bitnami/dremio] Fix the restart of the coordinators, keep the MinIO bucket private and stop the old MinIO pod before starting the new one

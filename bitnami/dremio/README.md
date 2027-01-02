@@ -30,11 +30,13 @@ helm install my-release fivetime/dremio \
 
 - **默认限制 ZooKeeper 的访问来源**：自带的 ZooKeeper 没有认证，Dremio 的各个节点靠它互相发现。上游默认接受任何来源，现在只接受同一个 release 的 Dremio。
 - **修复协调节点重启后起不来**：Kubernetes 挂载数据卷时会给目录加上组权限，而 Dremio 要求 `security` 目录只有属主能访问，主节点的 Pod 重建一次就无法启动。现在启动前会先修正这个目录的权限，已经受影响的数据也能恢复。
+- **修复安装后可能无法登录**：Dremio 要求密码同时含有字母和数字，而上游自动生成的密码有时不含数字，用户会创建失败，初始化任务却显示成功。现在生成的密码一定同时含有两者；创建失败时，任务会报错并显示原因。
 - **MinIO 的数据桶默认不公开**：上游把数据桶设为匿名可读，能连上自带 MinIO 的人不用登录就能列出和下载里面的数据。Dremio 自己用密码访问，不受影响。
 - **更新时先停旧的 MinIO，再启动新的**：它的数据卷默认只能挂在一个节点上，上游的滚动更新可能会一直卡住。更新时 MinIO 会短暂中断。
 
 使用时请注意：
 
+- **自己设置密码时，至少要 8 位，并且同时含有字母和数字**，包括 `dremio.auth.existingSecret` 里的密码。
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
 - 自己设置 `zookeeper.networkPolicy.extraIngress` 时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Dremio 连不上 ZooKeeper。改了 `zookeeper.containerPorts.client` 的，也要改规则里的端口。
 - 没有默认启用 ZooKeeper 的认证。使用外部 ZooKeeper 时，请自己限制它的来源。
@@ -1346,6 +1348,20 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/dremi
 ## Troubleshooting
 
 ## Upgrading
+
+### To 4.1.1
+
+已经能正常登录的，不受影响，密码也不会改变。
+
+**安装后一直无法登录，并提示 `No User Available` 的**，是自动生成的密码不符合 Dremio 的要求，用户没有创建出来。请按下面的步骤修复，不需要重装（`my-release` 换成实际的名称，新密码至少 8 位，同时含有字母和数字）：
+
+```console
+kubectl patch secret my-release-dremio --type merge -p '{"stringData":{"dremio-password":"NEW_PASSWORD"}}'
+kubectl delete job my-release-dremio-bootstrap-user --ignore-not-found
+helm upgrade my-release fivetime/dremio --version 4.1.1 --set bootstrapUserJob.forceRun=true
+```
+
+升级时请带上原来的参数。旧任务必须先删除，否则升级会失败。修复后，下次升级时去掉 `bootstrapUserJob.forceRun`。
 
 ### To 4.1.0
 

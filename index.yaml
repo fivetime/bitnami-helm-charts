@@ -1137,6 +1137,75 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 1.43.1
+    created: "2027-01-02T06:11:17.295193294Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    - condition: development
+      name: vault
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 1.x.x
+    description: Chainloop is an open-source Software Supply Chain control plane,
+      a single source of truth for metadata and artifacts, plus a declarative attestation
+      process.
+    digest: 1effd727f5b3c8e33374f8bc3e201c6e1cf53fc26d66cda11ac903bc055fa0ec
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/chainloop/img/chainloop-stack-220x234.png
+    keywords:
+    - chainloop
+    - evidence-store
+    - supply-chain-security
+    - devops
+    - devsecops
+    - security
+    - compliance
+    - cyclonedx
+    - spdx
+    - sbom
+    - attestation
+    - oss-compliance
+    - in-toto
+    - slsa
+    - sbom-distribution
+    - open-source-licensing
+    - slsa-provenance
+    - metadata-platform
+    - sbom-discovery
+    - regulated-industry
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: chainloop
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/chainloop
+    - https://github.com/bitnami/containers/tree/main/bitnami/chainloop-control-plane
+    - https://github.com/bitnami/containers/tree/main/bitnami/chainloop-control-plane-migrations
+    - https://github.com/bitnami/containers/tree/main/bitnami/chainloop-artifact-cas
+    - https://github.com/chainloop-dev/chainloop
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/chainloop-5.0.1/chainloop-5.0.1.tgz
+    version: 5.0.1
+  - annotations:
+      images: |
+        - name: chainloop-artifact-cas
+          image: docker.io/bitnami/chainloop-artifact-cas:1.43.1-debian-12-r0
+        - name: chainloop-control-plane
+          image: docker.io/bitnami/chainloop-control-plane:1.43.1-debian-12-r0
+        - name: chainloop-control-plane-migrations
+          image: docker.io/bitnami/chainloop-control-plane-migrations:1.43.1-debian-12-r0
+        - name: dex
+          image: docker.io/bitnami/dex:2.43.1-debian-12-r8
+      license: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 1.43.1
     created: "2027-01-02T04:59:21.461959395Z"
     dependencies:
     - name: common
@@ -2922,6 +2991,52 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 26.0.0
+    created: "2027-01-02T06:11:17.496132425Z"
+    dependencies:
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 17.x.x
+    - condition: zookeeper.enabled
+      name: zookeeper
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 13.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Dremio is an open-source self-service data access tool that provides
+      high-performance queries for interactive analytics on data lakes.
+    digest: ae3bb22c5b5d9ac51596b99b71e96af09ee03f1e80d0b97dccccafd8497c3658
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/dremio/img/dremio-stack-220x234.png
+    keywords:
+    - dremio
+    - data-lake
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: dremio
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/dremio
+    - https://github.com/bitnami/containers/tree/main/bitnami/dremio
+    - https://github.com/dremio/dremio-oss
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/dremio-4.1.0/dremio-4.1.0.tgz
+    version: 4.1.0
+  - annotations:
+      images: |
+        - name: dremio
+          image: docker.io/bitnami/dremio:26.0.0-debian-12-r5
+        - name: jmx-exporter
+          image: docker.io/bitnami/jmx-exporter:1.4.0-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 26.0.0
     created: "2027-01-02T03:43:04.789536237Z"
     dependencies:
     - condition: minio.enabled
@@ -4235,6 +4350,70 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 2.17.0
+    created: "2027-01-02T06:11:17.66093073Z"
+    dependencies:
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 17.x.x
+    - alias: memcachedmetadata
+      condition: memcachedmetadata.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedindex
+      condition: memcachedindex.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedfrontend
+      condition: memcachedfrontend.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - alias: memcachedchunks
+      condition: memcachedchunks.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Grafana Mimir is an open source, horizontally scalable, highly available,
+      multi-tenant, long-term storage for Prometheus.
+    digest: 1fc4a3cd6047e86e0c3610485e6cdeeb8f6afe9062bdeb182ca4f8de2d81de63
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/grafana-mimir/img/grafana-mimir-stack-220x234.png
+    keywords:
+    - grafana
+    - tracing
+    - metrics
+    - infrastructure
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: grafana-mimir
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/grafana-mimir
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/grafana-mimir-4.0.0/grafana-mimir-4.0.0.tgz
+    version: 4.0.0
+  - annotations:
+      images: |
+        - name: grafana-mimir
+          image: docker.io/bitnami/grafana-mimir:2.17.0-debian-12-r0
+        - name: memcached
+          image: docker.io/bitnami/memcached:1.6.39-debian-12-r0
+        - name: nginx
+          image: docker.io/bitnami/nginx:1.29.1-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 2.17.0
     created: "2026-02-05T02:55:25.128779466Z"
     dependencies:
     - condition: minio.enabled
@@ -4472,6 +4651,65 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/haproxy-3.0.0/haproxy-3.0.0.tgz
     version: 3.0.0
   harbor:
+  - annotations:
+      images: |
+        - name: harbor-adapter-trivy
+          image: docker.io/bitnami/harbor-adapter-trivy:2.13.2-debian-12-r2
+        - name: harbor-core
+          image: docker.io/bitnami/harbor-core:2.13.2-debian-12-r3
+        - name: harbor-exporter
+          image: docker.io/bitnami/harbor-exporter:2.13.2-debian-12-r2
+        - name: harbor-jobservice
+          image: docker.io/bitnami/harbor-jobservice:2.13.2-debian-12-r3
+        - name: harbor-portal
+          image: docker.io/bitnami/harbor-portal:2.13.2-debian-12-r1
+        - name: harbor-registry
+          image: docker.io/bitnami/harbor-registry:2.13.2-debian-12-r2
+        - name: harbor-registryctl
+          image: docker.io/bitnami/harbor-registryctl:2.13.2-debian-12-r3
+        - name: nginx
+          image: docker.io/bitnami/nginx:1.29.1-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 2.13.2
+    created: "2027-01-02T06:11:17.880726694Z"
+    dependencies:
+    - condition: redis.enabled
+      name: redis
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 22.x.x
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Harbor is an open source trusted cloud-native registry to store,
+      sign, and scan content. It adds functionalities like security, identity, and
+      management to the open source Docker distribution.
+    digest: d4f6a0aea13110b776d59704a95be73dbf57a271eab394c05cc8a3c7d5b52b70
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/harbor-core/img/harbor-core-stack-220x234.png
+    keywords:
+    - docker
+    - registry
+    - vulnerability
+    - scan
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: harbor
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/harbor
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/harbor-28.0.0/harbor-28.0.0.tgz
+    version: 28.0.0
   - annotations:
       images: |
         - name: harbor-adapter-trivy
@@ -6268,6 +6506,61 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 4.4.3
+    created: "2027-01-02T06:11:18.085326919Z"
+    dependencies:
+    - condition: redis.enabled
+      name: redis
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 22.x.x
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    - condition: elasticsearch.enabled
+      name: elasticsearch
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 22.x.x
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 17.x.x
+    - condition: apache.enabled
+      name: apache
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 11.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Mastodon is self-hosted social network server based on ActivityPub.
+      Written in Ruby, features real-time updates, multimedia attachments and no vendor
+      lock-in.
+    digest: 2058d3dbb7265ba109d8b9a81be320e44bded85d90ce57555bf3d447060bcd15
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/mastodon/img/mastodon-stack-220x234.png
+    keywords:
+    - development
+    - dashboards
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: mastodon
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/mastodon
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/mastodon-14.1.0/mastodon-14.1.0.tgz
+    version: 14.1.0
+  - annotations:
+      images: |
+        - name: mastodon
+          image: docker.io/bitnami/mastodon:4.4.3-debian-12-r8
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 4.4.3
     created: "2026-02-05T02:55:25.31661554Z"
     dependencies:
     - condition: redis.enabled
@@ -6531,6 +6824,60 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 2.6.0
+    created: "2027-01-02T06:11:18.304768959Z"
+    dependencies:
+    - condition: etcd.enabled
+      name: etcd
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    - condition: kafka.enabled
+      name: kafka
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 32.x.x
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 17.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Milvus is a cloud-native, open-source vector database solution for
+      AI applications and similarity search. Features high scalability, hibrid search
+      and unified lambda structure.
+    digest: 92cf111b16e43b1a916618541b4edc5e83e6d6a45495d3aaa502375ece24ef12
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/milvus/img/milvus-stack-220x234.png
+    keywords:
+    - milvus
+    - ai
+    - database
+    - infrastructure
+    - attu
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: milvus
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/milvus
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/milvus-17.1.0/milvus-17.1.0.tgz
+    version: 17.1.0
+  - annotations:
+      images: |
+        - name: attu
+          image: docker.io/bitnami/attu:2.5.12-debian-12-r0
+        - name: milvus
+          image: docker.io/bitnami/milvus:2.6.0-debian-12-r1
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+        - name: pymilvus
+          image: docker.io/bitnami/pymilvus:2.6.0-debian-12-r5
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 2.6.0
     created: "2027-01-02T04:59:21.683991017Z"
     dependencies:
     - condition: etcd.enabled
@@ -6708,6 +7055,56 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/minio-operator-0.2.10/minio-operator-0.2.10.tgz
     version: 0.2.10
   mlflow:
+  - annotations:
+      images: |
+        - name: git
+          image: docker.io/bitnami/git:2.51.0-debian-12-r0
+        - name: mlflow
+          image: docker.io/bitnami/mlflow:3.3.2-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 3.3.2
+    created: "2027-01-02T06:11:18.534764349Z"
+    dependencies:
+    - condition: minio.enabled
+      name: minio
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 17.x.x
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: MLflow is an open-source platform designed to manage the end-to-end
+      machine learning lifecycle. It allows you to track experiments, package code
+      into reproducible runs, and share and deploy models.
+    digest: b28a315af8a153f07d7aca215dfd7f8d75d75760a996e2bf775441f076d43086
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/mlflow/img/mlflow-stack-220x234.png
+    keywords:
+    - mlflow
+    - models
+    - python
+    - machine
+    - learning
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: mlflow
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/mlflow
+    - https://github.com/bitnami/containers/tree/main/bitnami/mlflow
+    - https://github.com/mlflow/mlflow
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/mlflow-6.1.0/mlflow-6.1.0.tgz
+    version: 6.1.0
   - annotations:
       images: |
         - name: git
@@ -11478,6 +11875,53 @@ entries:
       tanzuCategory: clusterUtility
     apiVersion: v2
     appVersion: 1.21.4
+    created: "2027-01-02T06:11:18.728928184Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Vault is a tool for securely managing and accessing secrets using
+      a unified interface. Features secure storage, dynamic secrets, data encryption
+      and revocation.
+    digest: c22399dba28a0216af4421aed7ac158749b84914e7f5f356783776ce9bf1d3c6
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/vault/img/vault-stack-220x234.png
+    keywords:
+    - security
+    - secrets
+    - injection
+    - vault
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: vault
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/vault
+    - https://github.com/hashicorp/vault
+    - https://github.com/hashicorp/vault-csi-provider
+    - https://github.com/hashicorp/vault-k8s
+    - https://github.com/rclone/rclone
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/vault-2.1.1/vault-2.1.1.tgz
+    version: 2.1.1
+  - annotations:
+      images: |
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:latest
+        - name: rclone
+          image: docker.io/rclone/rclone:latest
+        - name: vault
+          image: docker.io/hashicorp/vault:1.21.4
+        - name: vault-csi-provider
+          image: docker.io/hashicorp/vault-csi-provider:1.7.1
+        - name: vault-k8s
+          image: docker.io/hashicorp/vault-k8s:1.7.3
+      licenses: Apache-2.0
+      tanzuCategory: clusterUtility
+    apiVersion: v2
+    appVersion: 1.21.4
     created: "2027-01-01T03:57:09.328488461Z"
     dependencies:
     - name: common
@@ -12184,4 +12628,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T04:59:21.903559146Z"
+generated: "2027-01-02T06:11:18.729181958Z"

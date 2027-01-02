@@ -1,5 +1,9 @@
 # Changelog
 
+## 17.0.0 (2027-01-02)
+
+* [bitnami/milvus] Accept connections to etcd only from Milvus by default
+
 ## 16.0.1 (2025-08-13)
 
 * [bitnami/milvus] :zap: :arrow_up: Update dependency references ([#35787](https://github.com/bitnami/charts/pull/35787))

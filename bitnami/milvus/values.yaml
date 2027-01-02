@@ -3818,6 +3818,26 @@ externalKafka:
 ## @section etcd sub-chart parameters
 ##
 etcd:
+  ## etcd Network Policy parameters
+  ## etcd has no authentication by default, so only the pods of this release have access
+  ## @param etcd.networkPolicy.allowExternal Accept connections to etcd from everywhere
+  ## @param etcd.networkPolicy.extraIngress [array] Ingress rules of etcd. Keep the default one when adding others
+  ## The default rule also admits the jobs of etcd, such as the one that runs before the upgrades
+  ##
+  networkPolicy:
+    allowExternal: false
+    extraIngress:
+      - ports:
+          - port: 2379
+        from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+                app.kubernetes.io/part-of: milvus
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+                app.kubernetes.io/name: '{{ include "common.names.name" . }}'
   ## @param etcd.enabled Deploy etcd sub-chart
   ##
   enabled: true

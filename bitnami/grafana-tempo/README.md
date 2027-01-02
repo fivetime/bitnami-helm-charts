@@ -31,7 +31,17 @@ helm install my-release fivetime/grafana-tempo \
 <fullname>-query-frontend-query-frontend: "true"
 ```
 
-- **写入端口没有限制**：distributor 接收链路数据的端口仍然接受任何来源，这样应用才能上报数据。不需要时把 `distributor.networkPolicy.allowExternal` 设为 `false`。
+- **写入端口没有限制**：distributor 接收链路数据的端口仍然接受任何来源，这样应用才能上报数据。不需要时把 `distributor.networkPolicy.allowExternal` 设为 `false`。Tempo 自带写入上限：每个 distributor 每秒约 15 MB（瞬时 20 MB），单条链路 5 MB，每个 ingester 最多同时保存 10000 条链路，超过的会被丢弃。可以这样调整：
+
+```yaml
+tempo:
+  overridesConfiguration: |
+    overrides:
+      "single-tenant":
+        ingestion:
+          rate_limit_bytes: 5000000
+          burst_size_bytes: 8000000
+```
 
 使用时请注意：
 

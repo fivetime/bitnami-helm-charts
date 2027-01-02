@@ -32,7 +32,7 @@ helm install my-release fivetime/clickhouse \
 
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
 - **访问限制只能挡住其他命名空间和没有标签的程序**：能在同一个命名空间里创建 Pod 的人，可以给 Pod 打上标签，也可以挂载这个命名空间里的密钥。不信任的程序请放到其他命名空间。
-- **有标签 `<fullname>-client: "true"` 的 Pod 也能连接 Keeper。** 只需要查询的程序，默认不用加这个标签。
+- **Keeper 和 9009 端口本身仍然没有认证**：同一命名空间里，带标签 `<fullname>-client: "true"` 的 Pod 可以匿名读写 Keeper，可能影响所有副本；Pod 打上 ClickHouse 自己的标签后，也能连上 9009。只需要查询的程序，默认不用加标签。
 - 副本分布在多个 release 或多个集群时，请用 `networkPolicy.extraIngress` 和 `keeper.networkPolicy.extraIngress` 放行，例如按地址。
 - 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 

@@ -49,7 +49,19 @@ data:
     {{- end }}
 
     {{- if .Values.initJob.migrateAndCreateAdmin.createAdmin }}
-    mastodon_ensure_admin_user_exists
+    # The function of the image fails when the admin user already exists
+    admin_status="$(mastodon_bundle_execute_print_output ruby -e '
+      require "/opt/bitnami/mastodon/config/environment"
+      exists = User.exists?(email: ENV.fetch("MASTODON_ADMIN_EMAIL").downcase) || Account.find_local(ENV.fetch("MASTODON_ADMIN_USERNAME"))
+      puts(exists ? "ADMIN_EXISTS" : "ADMIN_MISSING")')"
+    if [[ "$admin_status" == *ADMIN_EXISTS* ]]; then
+        info "Admin user already exists. Skipping"
+    elif [[ "$MASTODON_ADMIN_PASSWORD" == "bitnami1" ]]; then
+        error "The admin user cannot be created with the default password of the image, which is public. Set adminPassword, or MASTODON_ADMIN_PASSWORD in existingSecret"
+        exit 1
+    else
+        mastodon_ensure_admin_user_exists
+    fi
     {{- end }}
   {{- end }}
   wait-for-backend.sh: |-

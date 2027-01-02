@@ -1,5 +1,9 @@
 # Changelog
 
+## 15.0.1 (2027-01-02)
+
+* [bitnami/mastodon] Keep the encryption keys on upgrades, generate the admin password and the secrets, keep the account exports private and fix the upgrades
+
 ## 15.0.0 (2027-01-02)
 
 * [bitnami/mastodon] Accept connections to Elasticsearch only from the same release and from labeled pods by default, and enable its startup probes

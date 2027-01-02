@@ -97,7 +97,14 @@ To access your Mastodon site from outside the cluster follow the steps below:
 3. Login with the following credentials below to see your blog:
 
   echo Username: {{ .Values.adminEmail }}
-  echo Password: $(kubectl get secret --namespace {{ .Release.Namespace }} {{ printf "%s-default" (include "common.names.fullname" .) }} -o jsonpath="{.data.MASTODON_ADMIN_PASSWORD}" | base64 -d)
+  {{- $secretData := (lookup "v1" "Secret" (include "common.names.namespace" .) (include "mastodon.defaultSecretName" .)).data | default dict }}
+  {{- if and $secretData (not .Values.adminPassword) (not (hasKey $secretData "MASTODON_ADMIN_PASSWORD")) }}
+
+WARNING: No admin password was set when this release was installed. If you have not changed it since then, it is
+the public default one of the image, "bitnami1". Change it NOW in the preferences of the account.
+  {{- else }}
+  echo Password: $(kubectl get secret --namespace {{ include "common.names.namespace" . }} {{ include "mastodon.defaultSecretName" . }} -o jsonpath="{.data.MASTODON_ADMIN_PASSWORD}" | base64 -d)
+  {{- end }}
 {{- end }}
 
 {{- include "mastodon.validateValues" . }}

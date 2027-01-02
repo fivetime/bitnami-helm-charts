@@ -23,6 +23,10 @@ data:
         ProxyPass http://{{ include "mastodon.web.fullname" . }}:{{ .Values.web.service.ports.http }}/
         ProxyPassReverse {{ include "mastodon.web.domain" . }}
         ProxyPreserveHost on
+        {{- if .Values.minio.enabled }}
+        # The links to download the account exports are signed for the internal address of MinIO
+        Header edit Location "^{{ include "mastodon.s3.endpoint" . }}/{{ include "mastodon.s3.bucket" . }}/" "/{{ include "mastodon.s3.bucket" . }}/"
+        {{- end }}
         Order allow,deny
         Allow from all
       </Location>
@@ -40,7 +44,9 @@ data:
       </Location>
       {{- if .Values.minio.enabled }}
       <Location "/{{ include "mastodon.s3.bucket" . }}">
-        ProxyPass http://{{ include "mastodon.s3.host" . }}:{{ include "mastodon.s3.port" . }}/{{ include "mastodon.s3.bucket" . }}/
+        ProxyPass http://{{ include "mastodon.s3.host" . }}:{{ include "mastodon.s3.port" . }}/{{ include "mastodon.s3.bucket" . }}
+        # The signature of the links includes the host and the path
+        ProxyPreserveHost off
         ProxyPassReverse {{ include "mastodon.web.domain" . }}
         Order allow,deny
         Allow from all

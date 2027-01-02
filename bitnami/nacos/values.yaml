@@ -119,6 +119,16 @@ auth:
   ## Nacos has no default password: until that user exists, whoever reaches the API first can create it.
   ##
   createAdminUser: true
+  ## Job that creates the user
+  ##
+  createAdminJob:
+    ## @param auth.createAdminJob.resourcesPreset Set the resources of the job that creates the administrator according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if auth.createAdminJob.resources is set (auth.createAdminJob.resources is recommended for production).
+    ## More information: https://github.com/bitnami/charts/blob/main/bitnami/common/templates/_resources.tpl#L15
+    ##
+    resourcesPreset: "nano"
+    ## @param auth.createAdminJob.resources Set the requests and limits of the job that creates the administrator (essential for production workloads)
+    ##
+    resources: {}
   ## @param auth.adminPassword Password of the user `nacos`. Generated when empty. It is only used to create the user
   ##
   adminPassword: ""

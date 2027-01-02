@@ -59,7 +59,11 @@ spec:
                 secretKeyRef:
                   name: {{ include "nacos.secretName" . }}
                   key: {{ include "nacos.secretKey" (dict "existing" .Values.auth.existingSecretAdminPasswordKey "key" "admin-password" "context" $) }}
-          resources: {{- include "common.resources.preset" (dict "type" "nano") | nindent 12 }}
+          {{- if .Values.auth.createAdminJob.resources }}
+          resources: {{- toYaml .Values.auth.createAdminJob.resources | nindent 12 }}
+          {{- else if ne .Values.auth.createAdminJob.resourcesPreset "none" }}
+          resources: {{- include "common.resources.preset" (dict "type" .Values.auth.createAdminJob.resourcesPreset) | nindent 12 }}
+          {{- end }}
           volumeMounts:
             - name: empty-dir
               mountPath: /tmp

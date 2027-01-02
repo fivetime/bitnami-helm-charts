@@ -21,7 +21,13 @@ helm install my-release fivetime/zipkin \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/zipkin) 1.3.12，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 2.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/zipkin) 1.3.12，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 2.0.0 以后的升级说明外，其余内容都来自上游。
+
+- **默认限制访问来源**：Zipkin 没有登录功能，能连上 9411 端口的人可以查看全部链路数据，也能写入假数据，而上游默认接受任何来源。现在只接受同一命名空间里带下面标签的 Pod：
+
+```yaml
+<fullname>-client: "true"
+```
 
 - **停用自带 Cassandra 的默认账号**：上游会新建一个管理员，但出厂的超级用户 `cassandra`（密码也是 `cassandra`）还能登录。现在 Cassandra 每次启动后都会停用它。
 - **默认限制自带 Cassandra 的访问来源**：上游默认接受任何来源。现在只接受同一个 release 的 Pod，以及同一命名空间里带标签 `<Cassandra 的 fullname>-client: "true"` 的 Pod。
@@ -30,7 +36,7 @@ helm install my-release fivetime/zipkin \
 
 - Cassandra 刚启动时，默认账号要等几秒到几十秒才会停用，日志里出现 `The default user cassandra is disabled` 就是已经停用。自己设置 `cassandra.lifecycleHooks.postStart` 会替换掉这个处理；设置 `cassandra.networkPolicy.extraIngress` 会替换掉默认规则，请把 `values.yaml` 里的默认规则一起写上。改了 `cassandra.containerPorts.cql` 的，也要改规则里的端口。
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。能在同一个命名空间里创建 Pod 的人可以给 Pod 打上标签，不信任的程序请放到其他命名空间。
-- **Zipkin 本身没有登录功能，默认接受任何来源**：能连上 9411 端口的人可以查看和写入链路数据。需要限制时请设置 `networkPolicy.allowExternal=false`。
+- **发送链路数据的应用也要放行**，因为写入和查询共用 9411 端口。同一命名空间里的应用，给 Pod 加上面的标签；其他命名空间的应用、Ingress 控制器和 Prometheus，用 `networkPolicy.ingressNSMatchLabels` 放行，例如 `networkPolicy.ingressNSMatchLabels."kubernetes\.io/metadata\.name"=my-app`；有多个命名空间或从集群外面访问时，用 `networkPolicy.extraIngress`。用 `kubectl port-forward` 访问不受影响。
 - 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
@@ -586,15 +592,15 @@ wrj2wDbCDCFmfqnSJ+dKI3vFLlEz44sAV8jX/kd4Y6ZTQhlLbYc=
 
 ### NetworkPolicy parameters
 
-| Name                                    | Description                                                     | Value  |
-| --------------------------------------- | --------------------------------------------------------------- | ------ |
-| `networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                      | `true` |
-| `networkPolicy.allowExternal`           | The Policy model to apply                                       | `true` |
-| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations. | `true` |
-| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                    | `[]`   |
-| `networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                    | `[]`   |
-| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces          | `{}`   |
-| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces      | `{}`   |
+| Name                                    | Description                                                     | Value   |
+| --------------------------------------- | --------------------------------------------------------------- | ------- |
+| `networkPolicy.enabled`                 | Enable creation of NetworkPolicy resources                      | `true`  |
+| `networkPolicy.allowExternal`           | The Policy model to apply                                       | `false` |
+| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations. | `true`  |
+| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                    | `[]`    |
+| `networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                    | `[]`    |
+| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces          | `{}`    |
+| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces      | `{}`    |
 
 ### Metrics parameters
 
@@ -670,6 +676,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/zipki
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 3.0.0
+
+**没有放行的应用会发不出链路数据，也打不开查询界面。** 升级前请给应用的 Pod 加上标签，或者按[本 fork 的改动](#本-fork-的改动)里的说明放行。需要保持原样的，设置 `networkPolicy.allowExternal=true`。
 
 ### To 2.0.0
 

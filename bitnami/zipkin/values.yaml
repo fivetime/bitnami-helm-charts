@@ -806,8 +806,9 @@ networkPolicy:
   ## @param networkPolicy.allowExternal The Policy model to apply
   ## When set to false, only pods with the correct client label will have network access to the ports zipkin is
   ## listening on. When true, zipkin will accept connections from any source (with the correct destination port).
+  ## Zipkin has no login, and the applications send the traces to the same port. Add the label to them
   ##
-  allowExternal: true
+  allowExternal: false
   ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
   ##
   allowExternalEgress: true

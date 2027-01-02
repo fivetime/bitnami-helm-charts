@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.0 (2027-01-02)
+
+* [bitnami/zipkin] Accept connections only from labeled pods by default
+
 ## 2.0.0 (2027-01-02)
 
 * [bitnami/zipkin] Disable the default superuser of Cassandra and accept connections to it only from the same release and from labeled pods by default

@@ -69,7 +69,7 @@ helm repo update
 | --- | --- |
 | [apisix](bitnami/apisix) | 自带的 etcd 默认只接受同一个 release 的 APISIX 访问 |
 | [chainloop](bitnami/chainloop) | 默认改为标准模式，开发模式的 Vault 和 Dex 以及自带的 PostgreSQL 限制访问来源 |
-| [dremio](bitnami/dremio) | 自带的 ZooKeeper 默认只接受同一个 release 的 Dremio 访问 |
+| [dremio](bitnami/dremio) | 自带的 ZooKeeper 默认只接受同一个 release 的 Dremio 访问，修复协调节点重启失败，MinIO 的数据桶默认不公开 |
 | [ejbca](bitnami/ejbca) | 默认打开启动探针，避免首次初始化被中断 |
 | [envoy-gateway](bitnami/envoy-gateway) | 修正控制器与证书任务写反的 ServiceAccount，补齐 `list` 权限，服务名固定为 `envoy-gateway` |
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |

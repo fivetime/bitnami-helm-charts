@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.0 (2027-01-02)
+
+* [bitnami/dremio] Fix the restart of the coordinators, keep the MinIO bucket private and stop the old MinIO pod before starting the new one
+
 ## 4.0.0 (2027-01-02)
 
 * [bitnami/dremio] Accept connections to ZooKeeper only from Dremio by default

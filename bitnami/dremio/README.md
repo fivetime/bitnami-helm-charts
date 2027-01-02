@@ -26,9 +26,12 @@ helm install my-release fivetime/dremio \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/dremio) 3.1.0，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 4.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/dremio) 3.1.0，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 4.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **默认限制 ZooKeeper 的访问来源**：自带的 ZooKeeper 没有认证，Dremio 的各个节点靠它互相发现。上游默认接受任何来源，现在只接受同一个 release 的 Dremio。
+- **修复协调节点重启后起不来**：Kubernetes 挂载数据卷时会给目录加上组权限，而 Dremio 要求 `security` 目录只有属主能访问，主节点的 Pod 重建一次就无法启动。现在启动前会先修正这个目录的权限，已经受影响的数据也能恢复。
+- **MinIO 的数据桶默认不公开**：上游把数据桶设为匿名可读，能连上自带 MinIO 的人不用登录就能列出和下载里面的数据。Dremio 自己用密码访问，不受影响。
+- **更新时先停旧的 MinIO，再启动新的**：它的数据卷默认只能挂在一个节点上，上游的滚动更新可能会一直卡住。更新时 MinIO 会短暂中断。
 
 使用时请注意：
 
@@ -679,7 +682,7 @@ There are cases where you may want to deploy extra objects, such a ConfigMap con
 | `masterCoordinator.resourcesPreset`                                   | Set Dremio Master Coordinator container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if masterCoordinator.resources is set (masterCoordinator.resources is recommended for production). | `xlarge`               |
 | `masterCoordinator.resources`                                         | Set Dremio Master Coordinator container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                              | `{}`                   |
 | `masterCoordinator.podSecurityContext.enabled`                        | Enable Dremio Master Coordinator pods' Security Context                                                                                                                                                                                                                  | `true`                 |
-| `masterCoordinator.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy for Dremio Master Coordinator pods                                                                                                                                                                                                    | `Always`               |
+| `masterCoordinator.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy for Dremio Master Coordinator pods                                                                                                                                                                                                    | `OnRootMismatch`       |
 | `masterCoordinator.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface for Dremio Master Coordinator pods                                                                                                                                                                                        | `[]`                   |
 | `masterCoordinator.podSecurityContext.supplementalGroups`             | Set filesystem extra groups for Dremio Master Coordinator pods                                                                                                                                                                                                           | `[]`                   |
 | `masterCoordinator.podSecurityContext.fsGroup`                        | Set fsGroup in Dremio Master Coordinator pods' Security Context                                                                                                                                                                                                          | `1001`                 |
@@ -797,7 +800,7 @@ There are cases where you may want to deploy extra objects, such a ConfigMap con
 | `coordinator.resourcesPreset`                                   | Set Dremio Coordinator container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if coordinator.resources is set (coordinator.resources is recommended for production). | `xlarge`               |
 | `coordinator.resources`                                         | Set Dremio Coordinator container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                                  | `{}`                   |
 | `coordinator.podSecurityContext.enabled`                        | Enable Dremio Coordinator pods' Security Context                                                                                                                                                                                                      | `true`                 |
-| `coordinator.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy for Dremio Coordinator pods                                                                                                                                                                                        | `Always`               |
+| `coordinator.podSecurityContext.fsGroupChangePolicy`            | Set filesystem group change policy for Dremio Coordinator pods                                                                                                                                                                                        | `OnRootMismatch`       |
 | `coordinator.podSecurityContext.sysctls`                        | Set kernel settings using the sysctl interface for Dremio Coordinator pods                                                                                                                                                                            | `[]`                   |
 | `coordinator.podSecurityContext.supplementalGroups`             | Set filesystem extra groups for Dremio Coordinator pods                                                                                                                                                                                               | `[]`                   |
 | `coordinator.podSecurityContext.fsGroup`                        | Set fsGroup in Dremio Coordinator pods' Security Context                                                                                                                                                                                              | `1001`                 |
@@ -1211,23 +1214,26 @@ There are cases where you may want to deploy extra objects, such a ConfigMap con
 
 ### MinIO&reg; chart parameters
 
-| Name                               | Description                                                                                                                       | Value                                               |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `minio`                            | For full list of MinIO&reg; values configurations please refere [here](https://github.com/bitnami/charts/tree/main/bitnami/minio) |                                                     |
-| `minio.enabled`                    | Enable/disable MinIO&reg; chart installation                                                                                      | `true`                                              |
-| `minio.containerPorts.api`         | MinIO&reg; container port to open for MinIO&reg; API                                                                              | `9000`                                              |
-| `minio.auth.rootUser`              | MinIO&reg; root username                                                                                                          | `admin`                                             |
-| `minio.auth.rootPassword`          | Password for MinIO&reg; root user                                                                                                 | `""`                                                |
-| `minio.auth.existingSecret`        | Name of an existing secret containing the MinIO&reg; credentials                                                                  | `""`                                                |
-| `minio.defaultBuckets`             | Comma, semi-colon or space separated list of MinIO&reg; buckets to create                                                         | `dremio`                                            |
-| `minio.provisioning.enabled`       | Enable/disable MinIO&reg; provisioning job                                                                                        | `true`                                              |
-| `minio.provisioning.extraCommands` | Extra commands to run on MinIO&reg; provisioning job                                                                              | `["mc anonymous set download provisioning/dremio"]` |
-| `minio.tls.enabled`                | Enable TLS configuration for MinIO&reg;                                                                                           | `true`                                              |
-| `minio.tls.autoGenerated.enabled`  | Enable automatic generation of TLS certificates                                                                                   | `true`                                              |
-| `minio.service.type`               | MinIO&reg; service type                                                                                                           | `ClusterIP`                                         |
-| `minio.service.loadBalancerIP`     | MinIO&reg; service LoadBalancer IP                                                                                                | `""`                                                |
-| `minio.service.ports.api`          | MinIO&reg; service port                                                                                                           | `9000`                                              |
-| `minio.console.enabled`            | Enable MinIO&reg; Console                                                                                                         | `false`                                             |
+| Name                                                | Description                                                                                                                       | Value                                              |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `minio`                                             | For full list of MinIO&reg; values configurations please refere [here](https://github.com/bitnami/charts/tree/main/bitnami/minio) |                                                    |
+| `minio.enabled`                                     | Enable/disable MinIO&reg; chart installation                                                                                      | `true`                                             |
+| `minio.containerPorts.api`                          | MinIO&reg; container port to open for MinIO&reg; API                                                                              | `9000`                                             |
+| `minio.auth.rootUser`                               | MinIO&reg; root username                                                                                                          | `admin`                                            |
+| `minio.auth.rootPassword`                           | Password for MinIO&reg; root user                                                                                                 | `""`                                               |
+| `minio.auth.existingSecret`                         | Name of an existing secret containing the MinIO&reg; credentials                                                                  | `""`                                               |
+| `minio.defaultBuckets`                              | Comma, semi-colon or space separated list of MinIO&reg; buckets to create                                                         | `dremio`                                           |
+| `minio.updateStrategy.type`                         | Update strategy of MinIO&reg;                                                                                                     | `RollingUpdate`                                    |
+| `minio.updateStrategy.rollingUpdate.maxSurge`       | Extra pods during the updates. The volume is ReadWriteOnce, so the old pod has to stop before the new one starts                  | `0`                                                |
+| `minio.updateStrategy.rollingUpdate.maxUnavailable` | Pods that can be unavailable during the updates                                                                                   | `1`                                                |
+| `minio.provisioning.enabled`                        | Enable/disable MinIO&reg; provisioning job                                                                                        | `true`                                             |
+| `minio.provisioning.extraCommands`                  | Extra commands to run on MinIO&reg; provisioning job                                                                              | `["mc anonymous set private provisioning/dremio"]` |
+| `minio.tls.enabled`                                 | Enable TLS configuration for MinIO&reg;                                                                                           | `true`                                             |
+| `minio.tls.autoGenerated.enabled`                   | Enable automatic generation of TLS certificates                                                                                   | `true`                                             |
+| `minio.service.type`                                | MinIO&reg; service type                                                                                                           | `ClusterIP`                                        |
+| `minio.service.loadBalancerIP`                      | MinIO&reg; service LoadBalancer IP                                                                                                | `""`                                               |
+| `minio.service.ports.api`                           | MinIO&reg; service port                                                                                                           | `9000`                                             |
+| `minio.console.enabled`                             | Enable MinIO&reg; Console                                                                                                         | `false`                                            |
 
 ### Prometheus metrics parameters
 
@@ -1340,6 +1346,14 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/dremi
 ## Troubleshooting
 
 ## Upgrading
+
+### To 4.1.0
+
+**MinIO 的数据桶不再公开**，升级时会收回以前的匿名读权限。依赖匿名下载的程序请改用账号密码，或者把 `minio.provisioning.extraCommands` 改回 `mc anonymous set download provisioning/dremio`。
+
+升级时自带的 MinIO 会短暂中断。
+
+主协调节点和协调节点的 Pod 会重启一次。
 
 ### To 4.0.0
 

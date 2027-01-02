@@ -148,6 +148,38 @@ Init container definition for generating the configuration
 {{- end -}}
 
 {{/*
+Init container definition for restricting the access to the security directory. Dremio does not start
+when the group has access, and the kubelet grants it when it applies the fsGroup to the volume
+*/}}
+{{- define "dremio.init-containers.secure-data" -}}
+- name: secure-data
+  image: {{ include "dremio.init-containers.default-image" .context }}
+  imagePullPolicy: {{ .context.Values.defaultInitContainers.defaultImage.pullPolicy | quote }}
+  command:
+    - /bin/bash
+    - -ec
+    - |
+      security_dir={{ printf "%s/security" .componentValues.persistence.mountPath | quote }}
+      if [[ -d "$security_dir" ]]; then
+        chmod -R g-rwxs,o-rwx "$security_dir"
+      fi
+  {{- if .componentValues.containerSecurityContext.enabled }}
+  securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .componentValues.containerSecurityContext "context" .context) | nindent 4 }}
+  {{- end }}
+  {{- if .context.Values.defaultInitContainers.volumePermissions.resources }}
+  resources: {{- toYaml .context.Values.defaultInitContainers.volumePermissions.resources | nindent 4 }}
+  {{- else if ne .context.Values.defaultInitContainers.volumePermissions.resourcesPreset "none" }}
+  resources: {{- include "common.resources.preset" (dict "type" .context.Values.defaultInitContainers.volumePermissions.resourcesPreset) | nindent 4 }}
+  {{- end }}
+  volumeMounts:
+    - name: data
+      mountPath: {{ .componentValues.persistence.mountPath }}
+      {{- if .componentValues.persistence.subPath }}
+      subPath: {{ .componentValues.persistence.subPath }}
+      {{- end }}
+{{- end -}}
+
+{{/*
 Init container definition for waiting for the database to be ready
 */}}
 {{- define "dremio.init-containers.wait-for-zookeeper" -}}

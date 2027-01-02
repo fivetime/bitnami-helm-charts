@@ -1,5 +1,9 @@
 # Changelog
 
+## 13.1.0 (2027-01-02)
+
+* [bitnami/redis-cluster] Accept connections to the cluster bus only from the nodes of the cluster
+
 ## 13.0.4 (2025-08-23)
 
 * [bitnami/redis-cluster] :zap: :arrow_up: Update dependency references ([#36172](https://github.com/bitnami/charts/pull/36172))

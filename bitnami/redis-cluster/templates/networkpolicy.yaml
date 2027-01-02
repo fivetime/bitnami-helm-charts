@@ -46,7 +46,9 @@ spec:
     # Allow inbound connections
     - ports:
         - port: {{ .Values.redis.containerPorts.redis }}
+        {{- if .Values.cluster.externalAccess.enabled }}
         - port: {{ .Values.redis.containerPorts.bus }}
+        {{- end }}
         {{- if .Values.metrics.enabled }}
         # Allow prometheus scrapes for metrics
         - port: {{ .Values.metrics.containerPorts.http }}
@@ -75,6 +77,14 @@ spec:
               {{ $key | quote }}: {{ $value | quote }}
               {{- end }}
       {{- end }}
+    {{- if not .Values.cluster.externalAccess.enabled }}
+    # The cluster bus has no authentication. Only the nodes of the cluster use it
+    - ports:
+        - port: {{ .Values.redis.containerPorts.bus }}
+      from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 14 }}
+    {{- end }}
     {{- if .Values.networkPolicy.extraIngress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.networkPolicy.extraIngress "context" $ ) | nindent 4 }}
     {{- end }}

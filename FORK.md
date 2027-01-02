@@ -81,6 +81,7 @@ helm repo update
 | [pytorch](bitnami/pytorch) | 存活和就绪探针不再导入 torch |
 | [rabbitmq-cluster-operator](bitnami/rabbitmq-cluster-operator) | 改用 RabbitMQ 官方镜像，CRD 与官方版本一致（以前以 `rabbitmq-operator` 的名字发布） |
 | [redis](bitnami/redis) | 默认使用官方 Redis 镜像和 redis_exporter，启动脚本不依赖 Bitnami 镜像里的脚本和 `openssl` |
+| [redis-cluster](bitnami/redis-cluster) | 集群总线只接受同一个 release 的节点访问 |
 | [seaweedfs](bitnami/seaweedfs) | filer、master、volume 默认只接受同一个 release 和带指定标签的 Pod 访问 |
 | [sonarqube](bitnami/sonarqube) | 修复默认密码无效，升级时保留密码，延长首次启动的等待时间 |
 | [spark](bitnami/spark) | 默认只接受同一个 release 和带指定标签的 Pod 访问 |

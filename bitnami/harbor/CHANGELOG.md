@@ -1,5 +1,9 @@
 # Changelog
 
+## 28.0.0 (2027-01-02)
+
+* [bitnami/harbor] Restrict the access to Redis, the job service and Trivy by default
+
 ## 27.0.2 (2025-08-13)
 
 * [bitnami/harbor] :zap: :arrow_up: Update dependency references ([#35850](https://github.com/bitnami/charts/pull/35850))

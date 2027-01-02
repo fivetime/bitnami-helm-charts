@@ -2396,7 +2396,7 @@ jobservice:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param jobservice.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -3434,7 +3434,7 @@ trivy:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param trivy.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -3918,6 +3918,25 @@ externalDatabase:
 ##
 redis:
   enabled: true
+  ## Redis&reg; Network Policy parameters
+  ## Redis&reg; has no password by default and keeps the sessions of the users, so only Harbor has access
+  ## @param redis.networkPolicy.allowExternal Accept connections to Redis&reg; from everywhere
+  ## @param redis.networkPolicy.extraIngress [array] Ingress rules of Redis&reg;. Keep the default one when adding others
+  ##
+  networkPolicy:
+    allowExternal: false
+    extraIngress:
+      - ports:
+          - port: 6379
+          - port: 26379
+        from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values: [core, jobservice, registry, trivy, exporter]
   tls:
     ## Redis TLS configuration
     enabled: false

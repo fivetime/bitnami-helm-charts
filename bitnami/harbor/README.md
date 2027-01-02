@@ -9,25 +9,37 @@ Harbor is an open source trusted cloud-native registry to store, sign, and scan 
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/harbor
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/harbor \
+  --set global.security.allowInsecureImages=true \
+  --set volumePermissions.image.repository=bitnamilegacy/os-shell \
+  --set nginx.image.repository=bitnamilegacy/nginx \
+  --set portal.image.repository=bitnamilegacy/harbor-portal \
+  --set core.image.repository=bitnamilegacy/harbor-core \
+  --set jobservice.image.repository=bitnamilegacy/harbor-jobservice \
+  --set registry.server.image.repository=bitnamilegacy/harbor-registry \
+  --set registry.controller.image.repository=bitnamilegacy/harbor-registryctl \
+  --set trivy.image.repository=bitnamilegacy/harbor-adapter-trivy \
+  --set exporter.image.repository=bitnamilegacy/harbor-exporter \
+  --set postgresql.image.repository=bitnamilegacy/postgresql \
+  --set redis.image.repository=bitnamilegacy/redis
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/harbor) 27.0.4，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 28.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制 Redis 的访问来源**：自带的 Redis 默认没有密码，里面保存着登录会话和任务队列。上游默认接受任何来源，现在只接受 Harbor 自己的组件。
+- **默认限制任务服务和 Trivy 的访问来源**：它们有一部分接口不需要登录，现在只接受同一个 release 的 Harbor 组件。Harbor 的页面、API 和镜像推拉不受影响。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- **只能挡住其他命名空间的访问**：能在同一个命名空间里创建 Pod 的人，给 Pod 打上被放行的标签就能连接。不信任的程序请放到其他命名空间。
+- **全新安装时建议同时给 Redis 设置密码**：`redis.auth.enabled=true`，并用 `redis.auth.password` 或 `redis.auth.existingSecret` 指定密码。它没有默认开启，因为会影响已有的安装。
+- 自己设置 `redis.networkPolicy.extraIngress` 时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Harbor 连不上 Redis。
+- 启用 `metrics.enabled` 后，Prometheus 在其他命名空间时，请用 `jobservice.networkPolicy.ingressNSMatchLabels`、`trivy.networkPolicy.ingressNSMatchLabels` 等放行。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -866,7 +878,7 @@ You can enable this initContainer by setting `volumePermissions.enabled` to `tru
 | `jobservice.service.ports.https`                               | Harbor Jobservice HTTPS service port                                                                                                                                                                                                    | `443`                               |
 | `jobservice.service.ports.metrics`                             | Harbor Jobservice HTTPS service port                                                                                                                                                                                                    | `8001`                              |
 | `jobservice.networkPolicy.enabled`                             | Specifies whether a NetworkPolicy should be created                                                                                                                                                                                     | `true`                              |
-| `jobservice.networkPolicy.allowExternal`                       | Don't require server label for connections                                                                                                                                                                                              | `true`                              |
+| `jobservice.networkPolicy.allowExternal`                       | Don't require server label for connections                                                                                                                                                                                              | `false`                             |
 | `jobservice.networkPolicy.allowExternalEgress`                 | Allow the pod to access any range of port and all destinations.                                                                                                                                                                         | `true`                              |
 | `jobservice.networkPolicy.extraIngress`                        | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                            | `[]`                                |
 | `jobservice.networkPolicy.extraEgress`                         | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                            | `[]`                                |
@@ -1139,7 +1151,7 @@ You can enable this initContainer by setting `volumePermissions.enabled` to `tru
 | `trivy.service.ports.http`                                | Trivy HTTP service port                                                                                                                                                                                                       | `8080`                                 |
 | `trivy.service.ports.https`                               | Trivy HTTPS service port                                                                                                                                                                                                      | `8443`                                 |
 | `trivy.networkPolicy.enabled`                             | Specifies whether a NetworkPolicy should be created                                                                                                                                                                           | `true`                                 |
-| `trivy.networkPolicy.allowExternal`                       | Don't require server label for connections                                                                                                                                                                                    | `true`                                 |
+| `trivy.networkPolicy.allowExternal`                       | Don't require server label for connections                                                                                                                                                                                    | `false`                                |
 | `trivy.networkPolicy.allowExternalEgress`                 | Allow the pod to access any range of port and all destinations.                                                                                                                                                               | `true`                                 |
 | `trivy.networkPolicy.extraIngress`                        | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                  | `[]`                                   |
 | `trivy.networkPolicy.extraEgress`                         | Add extra ingress rules to the NetworkPolicy                                                                                                                                                                                  | `[]`                                   |
@@ -1282,6 +1294,8 @@ You can enable this initContainer by setting `volumePermissions.enabled` to `tru
 | `redis.sentinel.enabled`                      | Use Redis&reg; Sentinel on Redis&reg; pods.                                                                                                                                                                              | `false`      |
 | `redis.sentinel.masterSet`                    | Master set name                                                                                                                                                                                                          | `mymaster`   |
 | `redis.sentinel.service.ports.sentinel`       | Redis&reg; service port for Redis&reg; Sentinel                                                                                                                                                                          | `26379`      |
+| `redis.networkPolicy.allowExternal`           | Accept connections to Redis&reg; from everywhere                                                                                                                                                                         | `false`      |
+| `redis.networkPolicy.extraIngress`            | Ingress rules of Redis&reg;. Keep the default one when adding others                                                                                                                                                     | `[]`         |
 | `redis.master.resourcesPreset`                | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if master.resources is set (master.resources is recommended for production). | `nano`       |
 | `redis.master.resources`                      | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                                        | `{}`         |
 | `externalRedis.host`                          | Redis&reg; host                                                                                                                                                                                                          | `localhost`  |
@@ -1393,6 +1407,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/harbo
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 28.0.0
+
+**从其他程序直接连接自带 Redis、任务服务或 Trivy 的会被拦下。** 需要时请用 `redis.networkPolicy`、`jobservice.networkPolicy` 和 `trivy.networkPolicy` 下的 `ingressNSMatchLabels` 放行。需要保持原样的，把对应的 `allowExternal` 设为 `true`。
 
 ### To 27.0.0
 

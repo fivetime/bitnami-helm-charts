@@ -4550,6 +4550,51 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 2.8.2
+    created: "2027-01-02T06:37:41.675737538Z"
+    dependencies:
+    - condition: memcached.enabled
+      name: memcached
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 7.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Grafana Tempo is a distributed tracing system that has out-of-the-box
+      integration with Grafana. It is highly scalable and works with many popular
+      tracing protocols.
+    digest: 7a8430ed5f156bbe0a88ebc7677283d871fce65687556ac0b1e178371dad95f1
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/grafana-tempo/img/grafana-tempo-stack-220x234.png
+    keywords:
+    - grafana
+    - tracing
+    - metrics
+    - infrastructure
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: grafana-tempo
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/grafana-tempo
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/grafana-tempo-6.0.0/grafana-tempo-6.0.0.tgz
+    version: 6.0.0
+  - annotations:
+      images: |
+        - name: grafana-tempo
+          image: docker.io/bitnami/grafana-tempo:2.8.2-debian-12-r1
+        - name: grafana-tempo-query
+          image: docker.io/bitnami/grafana-tempo-query:2.8.2-debian-12-r1
+        - name: grafana-tempo-vulture
+          image: docker.io/bitnami/grafana-tempo-vulture:2.8.2-debian-12-r1
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 2.8.2
     created: "2026-02-05T02:55:25.142351829Z"
     dependencies:
     - condition: memcached.enabled
@@ -4927,6 +4972,50 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/jaeger-6.0.6/jaeger-6.0.6.tgz
     version: 6.0.6
   janusgraph:
+  - annotations:
+      images: |
+        - name: janusgraph
+          image: docker.io/bitnami/janusgraph:1.1.0-debian-12-r21
+        - name: jmx-exporter
+          image: docker.io/bitnami/jmx-exporter:1.4.0-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r51
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 1.1.0
+    created: "2027-01-02T06:37:42.112228396Z"
+    dependencies:
+    - condition: storageBackend.cassandra.enabled
+      name: cassandra
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 12.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: JanusGraph is a scalable graph database optimized for storing and
+      querying graphs containing hundreds of billions of vertices and edges distributed
+      across a multi-machine cluster.
+    digest: 6dfb825bc6980ee7d3336226a86f861eabbf33fd354b844de4a6810f5681dc93
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/janusgraph/img/janusgraph-stack-220x234.png
+    keywords:
+    - janusgraph
+    - graph
+    - database
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: janusgraph
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/janusgraph
+    - https://github.com/bitnami/containers/tree/main/bitnami/janusgraph
+    - https://github.com/janusgraph/janusgraph
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/janusgraph-3.0.0/janusgraph-3.0.0.tgz
+    version: 3.0.0
   - annotations:
       images: |
         - name: janusgraph
@@ -10669,6 +10758,46 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 9.9.0
+    created: "2027-01-02T06:37:42.578867766Z"
+    dependencies:
+    - condition: zookeeper.enabled
+      name: zookeeper
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 13.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Apache Solr is an extremely powerful, open source enterprise search
+      platform built on Apache Lucene. It is highly reliable and flexible, scalable,
+      and designed to add value very quickly after launch.
+    digest: 8a1ca4383506658f421429752a14b9ffab6871ec04c51300cb572da46e0f745d
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/solr/img/solr-stack-220x234.png
+    keywords:
+    - solr
+    - zookeeper
+    - apache
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: solr
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/solr
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/solr-11.0.0/solr-11.0.0.tgz
+    version: 11.0.0
+  - annotations:
+      images: |
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+        - name: solr
+          image: docker.io/bitnami/solr:9.9.0-debian-12-r1
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 9.9.0
     created: "2027-01-02T03:43:05.826629781Z"
     dependencies:
     - condition: zookeeper.enabled
@@ -12628,4 +12757,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T06:11:18.729181958Z"
+generated: "2027-01-02T06:37:42.579366794Z"

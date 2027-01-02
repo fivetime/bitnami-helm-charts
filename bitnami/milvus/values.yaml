@@ -227,6 +227,10 @@ milvus:
     # Common configuration
     common:
       storageType: remote
+      # Milvus 2.6.0 writes the data of the new storage format to the local file system instead of the
+      # object storage, and crashes because the file system is read-only
+      storage:
+        enablev2: false
       security:
         authorizationEnabled: {{ .Values.milvus.auth.enabled }}
         {{- if .Values.milvus.auth.enabled }}

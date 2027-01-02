@@ -83,7 +83,7 @@ helm repo update
 | [kube-arangodb](bitnami/kube-arangodb) | 补上 `ArangoPlatformService` 的 CRD 和权限，提醒设置数据库的 root 密码 |
 | [mastodon](bitnami/mastodon) | 更新时先停旧的 MinIO，避免卡住 |
 | [matomo](bitnami/matomo) | 定时任务默认与 Matomo 排在同一节点 |
-| [milvus](bitnami/milvus) | 默认启用登录，修复默认安装不能建集合，管理界面和自带的 etcd 默认限制访问来源，MinIO 的数据桶默认不公开 |
+| [milvus](bitnami/milvus) | 默认启用登录，修复默认安装不能建集合和写入后崩溃，管理界面和自带的 etcd 默认限制访问来源，MinIO 的数据桶默认不公开 |
 | [mlflow](bitnami/mlflow) | 修复开启登录或 TLS 后不能用的问题，MinIO 的数据桶默认不公开，更新时先停旧的 Pod |
 | [multus-cni](bitnami/multus-cni) | 改用官方镜像，增加 thick 模式、监控指标和相关 CRD，支持自定义 CNI 目录 |
 | [oauth2-proxy](bitnami/oauth2-proxy) | 会话密钥默认随机生成，不再使用公开的固定值，没有客户端凭据时拒绝安装 |

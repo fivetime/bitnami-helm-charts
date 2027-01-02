@@ -30,6 +30,7 @@ helm install my-release fivetime/milvus \
 本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/milvus) 16.0.2，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 17.0.0 以后的升级说明外，其余内容都来自上游。
 
 - **修复默认安装后不能建集合**：流节点的进程里还有一个查询节点，两者配置了同一个端口，流节点就会改用随机端口，被本 chart 自己的 NetworkPolicy 拦住。现在两者使用不同的固定端口，并且都已放行。
+- **修复写入数据后反复崩溃**：Milvus 2.6.0 默认启用新的存储格式（`common.storage.enablev2`），它没有把数据写到 MinIO，而是写到容器的本地目录，几分钟后就会因为目录只读而崩溃。现在默认关闭。
 - **默认需要用户名和密码**：上游默认不用登录，能连上的人可以读写和删除全部数据。现在密码自动生成，保存在与部署同名的 Secret 里：管理员 `root` 的密码是 `root-password`，普通用户 `user` 的密码是 `password`。`user` 默认不能访问任何集合，需要先用 `root` [给它授权](https://milvus.io/docs/rbac.md)。
 - **默认限制管理界面 Attu 的访问来源**：只接受 Milvus 自己的 Pod，以及同一命名空间里带标签 `<fullname>-client: "true"` 的 Pod。用 `kubectl port-forward` 访问不受影响。
 - **修复升级后 Secret 里的 `root-password` 变成普通用户密码的问题**。
@@ -1460,6 +1461,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/milvu
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 18.0.2
+
+不需要改动参数。
+
+**已经出现过 `Read-only file system` 崩溃的实例，升级后仍然不能查询，需要重新安装并重新导入数据**：旧数据已经按新格式登记，目前没有找到恢复办法。重新安装前请确认数据另有来源，再删除这个 release 的 PVC。
 
 ### To 18.0.1
 

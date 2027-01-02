@@ -833,6 +833,10 @@ networkPolicy:
   ## (with the correct destination port).
   ##
   allowExternal: true
+  ## @param networkPolicy.allowExternalInterserver Accept connections from everywhere to the port for the replication, which has no authentication
+  ## When set to false, only the ClickHouse pods of this release have access
+  ##
+  allowExternalInterserver: false
   ## @param networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
   ##
   allowExternalEgress: true
@@ -1375,7 +1379,7 @@ keeper:
     ## on. When true, ClickHouse Keeper will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param keeper.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true

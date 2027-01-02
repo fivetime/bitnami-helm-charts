@@ -1,5 +1,9 @@
 # Changelog
 
+## 10.0.0 (2027-01-02)
+
+* [bitnami/clickhouse] Restrict the access to ClickHouse Keeper and to the replication port by default
+
 ## 9.4.7 (2026-04-15)
 
 * [bitnami/clickhouse] Clickhouse "configuration" value template ([#36510](https://github.com/bitnami/charts/pull/36510))

@@ -11,25 +11,30 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/clickhouse
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/clickhouse \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/clickhouse \
+  --set keeper.image.repository=bitnamilegacy/clickhouse-keeper \
+  --set defaultInitContainers.volumePermissions.image.repository=bitnamilegacy/os-shell
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/clickhouse) 9.4.7，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 10.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制 ClickHouse Keeper 的访问来源**：Keeper 没有认证，里面保存着副本的协调数据，改掉或删掉会让复制中断。上游默认接受任何来源，现在只接受同一个 release 的 ClickHouse 和 Keeper，以及同一命名空间里带标签 `<fullname>-client: "true"` 的 Pod。
+- **默认限制副本同步端口（9009）的访问来源**：它也没有认证，能连上的人可能直接取走数据。现在只接受同一个 release 的 ClickHouse。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+查询端口（HTTP、原生协议、MySQL 和 PostgreSQL）没有改，仍然接受任何来源，需要用户名和密码。
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
+使用时请注意：
 
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- **访问限制只能挡住其他命名空间和没有标签的程序**：能在同一个命名空间里创建 Pod 的人，可以给 Pod 打上标签，也可以挂载这个命名空间里的密钥。不信任的程序请放到其他命名空间。
+- **有标签 `<fullname>-client: "true"` 的 Pod 也能连接 Keeper。** 只需要查询的程序，默认不用加这个标签。
+- 副本分布在多个 release 或多个集群时，请用 `networkPolicy.extraIngress` 和 `keeper.networkPolicy.extraIngress` 放行，例如按地址。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -422,60 +427,61 @@ The [Bitnami ClickHouse](https://github.com/bitnami/containers/tree/main/bitnami
 
 ### ClickHouse Traffic Exposure parameters
 
-| Name                                    | Description                                                                                                                                                 | Value                    |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `service.type`                          | ClickHouse service type                                                                                                                                     | `ClusterIP`              |
-| `service.perReplicaAccess`              | Enable per-replica service creation                                                                                                                         | `false`                  |
-| `service.ports.http`                    | ClickHouse service HTTP port                                                                                                                                | `8123`                   |
-| `service.ports.https`                   | ClickHouse service HTTPS port                                                                                                                               | `443`                    |
-| `service.ports.tcp`                     | ClickHouse service TCP port                                                                                                                                 | `9000`                   |
-| `service.ports.tcpSecure`               | ClickHouse service TCP (secure) port                                                                                                                        | `9440`                   |
-| `service.ports.mysql`                   | ClickHouse service MySQL port                                                                                                                               | `9004`                   |
-| `service.ports.postgresql`              | ClickHouse service PostgreSQL port                                                                                                                          | `9005`                   |
-| `service.ports.interserver`             | ClickHouse service Interserver port                                                                                                                         | `9009`                   |
-| `service.ports.metrics`                 | ClickHouse service metrics port                                                                                                                             | `8001`                   |
-| `service.nodePorts.http`                | Node port for HTTP                                                                                                                                          | `""`                     |
-| `service.nodePorts.https`               | Node port for HTTPS                                                                                                                                         | `""`                     |
-| `service.nodePorts.tcp`                 | Node port for TCP                                                                                                                                           | `""`                     |
-| `service.nodePorts.tcpSecure`           | Node port for TCP (with TLS)                                                                                                                                | `""`                     |
-| `service.nodePorts.mysql`               | Node port for MySQL                                                                                                                                         | `""`                     |
-| `service.nodePorts.postgresql`          | Node port for PostgreSQL                                                                                                                                    | `""`                     |
-| `service.nodePorts.interserver`         | Node port for Interserver                                                                                                                                   | `""`                     |
-| `service.nodePorts.metrics`             | Node port for metrics                                                                                                                                       | `""`                     |
-| `service.clusterIP`                     | ClickHouse service Cluster IP                                                                                                                               | `""`                     |
-| `service.loadBalancerIP`                | ClickHouse service Load Balancer IP (only if per-replica access is disabled)                                                                                | `""`                     |
-| `service.loadBalancerIPs`               | Array of ClickHouse service Load Balancer IPs (only if per-replica access is enabled). Length must be the same as shards multiplied by replicaCount         | `[]`                     |
-| `service.loadBalancerAnnotations`       | Array of ClickHouse service Load Balancer annotations (only if per-replica access is enabled). Length must be the same as shards multiplied by replicaCount | `[]`                     |
-| `service.loadBalancerSourceRanges`      | ClickHouse service Load Balancer sources                                                                                                                    | `[]`                     |
-| `service.externalTrafficPolicy`         | ClickHouse service external traffic policy                                                                                                                  | `Cluster`                |
-| `service.annotations`                   | Additional custom annotations for ClickHouse service                                                                                                        | `{}`                     |
-| `service.extraPorts`                    | Extra ports to expose in ClickHouse service (normally used with the `sidecars` value)                                                                       | `[]`                     |
-| `service.sessionAffinity`               | Control where client requests go, to the same pod or round-robin                                                                                            | `None`                   |
-| `service.sessionAffinityConfig`         | Additional settings for the sessionAffinity                                                                                                                 | `{}`                     |
-| `service.headless.annotations`          | Annotations for the headless service.                                                                                                                       | `{}`                     |
-| `service.headless.extraPorts`           | Optionally specify extra ports to expose for the headless service.                                                                                          | `[]`                     |
-| `ingress.enabled`                       | Enable ingress record generation for ClickHouse                                                                                                             | `false`                  |
-| `ingress.pathType`                      | Ingress path type                                                                                                                                           | `ImplementationSpecific` |
-| `ingress.apiVersion`                    | Force Ingress API version (automatically detected if not set)                                                                                               | `""`                     |
-| `ingress.hostname`                      | Default host for the ingress record                                                                                                                         | `clickhouse.local`       |
-| `ingress.ingressClassName`              | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                                               | `""`                     |
-| `ingress.path`                          | Default path for the ingress record                                                                                                                         | `/`                      |
-| `ingress.annotations`                   | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.                            | `{}`                     |
-| `ingress.tls`                           | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                                               | `false`                  |
-| `ingress.selfSigned`                    | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                                                | `false`                  |
-| `ingress.extraHosts`                    | An array with additional hostname(s) to be covered with the ingress record                                                                                  | `[]`                     |
-| `ingress.extraPaths`                    | An array with additional arbitrary paths that may need to be added to the ingress under the main host                                                       | `[]`                     |
-| `ingress.extraTls`                      | TLS configuration for additional hostname(s) to be covered with this ingress record                                                                         | `[]`                     |
-| `ingress.secrets`                       | Custom TLS certificates as secrets                                                                                                                          | `[]`                     |
-| `ingress.extraRules`                    | Additional rules to be covered with this ingress record                                                                                                     | `[]`                     |
-| `networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                                                         | `true`                   |
-| `networkPolicy.allowExternal`           | Don't require client label for connections                                                                                                                  | `true`                   |
-| `networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                                                             | `true`                   |
-| `networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `networkPolicy.allowExternal` is true.                                                   | `true`                   |
-| `networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                                                | `[]`                     |
-| `networkPolicy.extraEgress`             | Add extra ingress rules to the NetworkPolicy                                                                                                                | `[]`                     |
-| `networkPolicy.ingressNSMatchLabels`    | Labels to match to allow traffic from other namespaces                                                                                                      | `{}`                     |
-| `networkPolicy.ingressNSPodMatchLabels` | Pod labels to match to allow traffic from other namespaces                                                                                                  | `{}`                     |
+| Name                                     | Description                                                                                                                                                 | Value                    |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `service.type`                           | ClickHouse service type                                                                                                                                     | `ClusterIP`              |
+| `service.perReplicaAccess`               | Enable per-replica service creation                                                                                                                         | `false`                  |
+| `service.ports.http`                     | ClickHouse service HTTP port                                                                                                                                | `8123`                   |
+| `service.ports.https`                    | ClickHouse service HTTPS port                                                                                                                               | `443`                    |
+| `service.ports.tcp`                      | ClickHouse service TCP port                                                                                                                                 | `9000`                   |
+| `service.ports.tcpSecure`                | ClickHouse service TCP (secure) port                                                                                                                        | `9440`                   |
+| `service.ports.mysql`                    | ClickHouse service MySQL port                                                                                                                               | `9004`                   |
+| `service.ports.postgresql`               | ClickHouse service PostgreSQL port                                                                                                                          | `9005`                   |
+| `service.ports.interserver`              | ClickHouse service Interserver port                                                                                                                         | `9009`                   |
+| `service.ports.metrics`                  | ClickHouse service metrics port                                                                                                                             | `8001`                   |
+| `service.nodePorts.http`                 | Node port for HTTP                                                                                                                                          | `""`                     |
+| `service.nodePorts.https`                | Node port for HTTPS                                                                                                                                         | `""`                     |
+| `service.nodePorts.tcp`                  | Node port for TCP                                                                                                                                           | `""`                     |
+| `service.nodePorts.tcpSecure`            | Node port for TCP (with TLS)                                                                                                                                | `""`                     |
+| `service.nodePorts.mysql`                | Node port for MySQL                                                                                                                                         | `""`                     |
+| `service.nodePorts.postgresql`           | Node port for PostgreSQL                                                                                                                                    | `""`                     |
+| `service.nodePorts.interserver`          | Node port for Interserver                                                                                                                                   | `""`                     |
+| `service.nodePorts.metrics`              | Node port for metrics                                                                                                                                       | `""`                     |
+| `service.clusterIP`                      | ClickHouse service Cluster IP                                                                                                                               | `""`                     |
+| `service.loadBalancerIP`                 | ClickHouse service Load Balancer IP (only if per-replica access is disabled)                                                                                | `""`                     |
+| `service.loadBalancerIPs`                | Array of ClickHouse service Load Balancer IPs (only if per-replica access is enabled). Length must be the same as shards multiplied by replicaCount         | `[]`                     |
+| `service.loadBalancerAnnotations`        | Array of ClickHouse service Load Balancer annotations (only if per-replica access is enabled). Length must be the same as shards multiplied by replicaCount | `[]`                     |
+| `service.loadBalancerSourceRanges`       | ClickHouse service Load Balancer sources                                                                                                                    | `[]`                     |
+| `service.externalTrafficPolicy`          | ClickHouse service external traffic policy                                                                                                                  | `Cluster`                |
+| `service.annotations`                    | Additional custom annotations for ClickHouse service                                                                                                        | `{}`                     |
+| `service.extraPorts`                     | Extra ports to expose in ClickHouse service (normally used with the `sidecars` value)                                                                       | `[]`                     |
+| `service.sessionAffinity`                | Control where client requests go, to the same pod or round-robin                                                                                            | `None`                   |
+| `service.sessionAffinityConfig`          | Additional settings for the sessionAffinity                                                                                                                 | `{}`                     |
+| `service.headless.annotations`           | Annotations for the headless service.                                                                                                                       | `{}`                     |
+| `service.headless.extraPorts`            | Optionally specify extra ports to expose for the headless service.                                                                                          | `[]`                     |
+| `ingress.enabled`                        | Enable ingress record generation for ClickHouse                                                                                                             | `false`                  |
+| `ingress.pathType`                       | Ingress path type                                                                                                                                           | `ImplementationSpecific` |
+| `ingress.apiVersion`                     | Force Ingress API version (automatically detected if not set)                                                                                               | `""`                     |
+| `ingress.hostname`                       | Default host for the ingress record                                                                                                                         | `clickhouse.local`       |
+| `ingress.ingressClassName`               | IngressClass that will be be used to implement the Ingress (Kubernetes 1.18+)                                                                               | `""`                     |
+| `ingress.path`                           | Default path for the ingress record                                                                                                                         | `/`                      |
+| `ingress.annotations`                    | Additional annotations for the Ingress resource. To enable certificate autogeneration, place here your cert-manager annotations.                            | `{}`                     |
+| `ingress.tls`                            | Enable TLS configuration for the host defined at `ingress.hostname` parameter                                                                               | `false`                  |
+| `ingress.selfSigned`                     | Create a TLS secret for this ingress record using self-signed certificates generated by Helm                                                                | `false`                  |
+| `ingress.extraHosts`                     | An array with additional hostname(s) to be covered with the ingress record                                                                                  | `[]`                     |
+| `ingress.extraPaths`                     | An array with additional arbitrary paths that may need to be added to the ingress under the main host                                                       | `[]`                     |
+| `ingress.extraTls`                       | TLS configuration for additional hostname(s) to be covered with this ingress record                                                                         | `[]`                     |
+| `ingress.secrets`                        | Custom TLS certificates as secrets                                                                                                                          | `[]`                     |
+| `ingress.extraRules`                     | Additional rules to be covered with this ingress record                                                                                                     | `[]`                     |
+| `networkPolicy.enabled`                  | Specifies whether a NetworkPolicy should be created                                                                                                         | `true`                   |
+| `networkPolicy.allowExternal`            | Don't require client label for connections                                                                                                                  | `true`                   |
+| `networkPolicy.allowExternalInterserver` | Accept connections from everywhere to the port for the replication, which has no authentication                                                             | `false`                  |
+| `networkPolicy.allowExternalEgress`      | Allow the pod to access any range of port and all destinations.                                                                                             | `true`                   |
+| `networkPolicy.addExternalClientAccess`  | Allow access from pods with client label set to "true". Ignored if `networkPolicy.allowExternal` is true.                                                   | `true`                   |
+| `networkPolicy.extraIngress`             | Add extra ingress rules to the NetworkPolicy                                                                                                                | `[]`                     |
+| `networkPolicy.extraEgress`              | Add extra ingress rules to the NetworkPolicy                                                                                                                | `[]`                     |
+| `networkPolicy.ingressNSMatchLabels`     | Labels to match to allow traffic from other namespaces                                                                                                      | `{}`                     |
+| `networkPolicy.ingressNSPodMatchLabels`  | Pod labels to match to allow traffic from other namespaces                                                                                                  | `{}`                     |
 
 ### ClickHouse Persistence parameters
 
@@ -618,7 +624,7 @@ The [Bitnami ClickHouse](https://github.com/bitnami/containers/tree/main/bitnami
 | `keeper.service.headless.annotations`          | Annotations for the headless service.                                                                            | `{}`        |
 | `keeper.service.headless.extraPorts`           | Optionally specify extra ports to expose for the headless service.                                               | `[]`        |
 | `keeper.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                              | `true`      |
-| `keeper.networkPolicy.allowExternal`           | Don't require client label for connections                                                                       | `true`      |
+| `keeper.networkPolicy.allowExternal`           | Don't require client label for connections                                                                       | `false`     |
 | `keeper.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                  | `true`      |
 | `keeper.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `keeper.networkPolicy.allowExternal` is true. | `true`      |
 | `keeper.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                     | `[]`        |
@@ -715,6 +721,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/click
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 10.0.0
+
+**从其他程序直接连接 Keeper 或副本同步端口（9009）的会被拦下。** 查询不受影响。需要时请用 `keeper.networkPolicy.ingressNSMatchLabels`、`keeper.networkPolicy.extraIngress` 和 `networkPolicy.extraIngress` 放行。需要保持原样的，把 `keeper.networkPolicy.allowExternal` 和 `networkPolicy.allowExternalInterserver` 设为 `true`。
 
 ### To 9.0.0
 

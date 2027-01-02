@@ -3251,6 +3251,45 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 1.5.0
+    created: "2027-01-02T01:21:46.070476729Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Envoy Gateway simplifies traffic management by extending Envoy Proxy's
+      features, offering Kubernetes Gateway API integration for secure, scalable,
+      and observable application routing
+    digest: 0eee90360ec6f8cea4cc38c10992fd940bca41c09e38aa2e619b0493cd0dd7e4
+    home: https://bitnami.com
+    icon: https://bitnami.com/assets/stacks/envoy-gateway/img/envoy-gateway-stack-220x234.png
+    keywords:
+    - envoy-gateway
+    - traffic
+    - gateway
+    - ingress
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: envoy-gateway
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/envoy-gateway
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/envoy-gateway-2.1.1/envoy-gateway-2.1.1.tgz
+    version: 2.1.1
+  - annotations:
+      images: |
+        - name: envoy
+          image: docker.io/bitnami/envoy:1.35.1-debian-12-r0
+        - name: envoy-gateway
+          image: docker.io/bitnami/envoy-gateway:1.5.0-debian-12-r1
+        - name: envoy-ratelimit
+          image: docker.io/bitnami/envoy-ratelimit:2025.8.15-debian-12-r0
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 1.5.0
     created: "2027-01-02T00:10:53.422946379Z"
     dependencies:
     - name: common
@@ -11541,4 +11580,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-02T00:10:54.192960586Z"
+generated: "2027-01-02T01:21:46.070711622Z"

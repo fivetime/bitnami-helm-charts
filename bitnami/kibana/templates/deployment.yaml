@@ -35,6 +35,10 @@ spec:
       {{- end }}
       labels: {{- include "common.labels.standard" ( dict "customLabels" $podLabels "context" $ ) | nindent 8 }}
         app: kibana
+        {{- if not (hasKey ($podLabels | fromYaml) "app.kubernetes.io/component") }}
+        # The network policy selects the pods by this label
+        app.kubernetes.io/component: server
+        {{- end }}
     spec:
       {{- include "kibana.imagePullSecrets" . | nindent 6 }}
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}

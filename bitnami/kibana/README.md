@@ -11,25 +11,27 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/kibana --set elasticsearch.hosts[0]=<Hostname of your ES instance> --set elasticsearch.port=<port of your ES instance>
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/kibana \
+  --set global.security.allowInsecureImages=true \
+  --set image.repository=bitnamilegacy/kibana \
+  --set volumePermissions.image.repository=bitnamilegacy/os-shell \
+  --set elasticsearch.hosts[0]=ELASTICSEARCH_HOST \
+  --set elasticsearch.port=9200
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/kibana) 12.1.11，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 12.1.12 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **修复 NetworkPolicy 不生效**：它按标签 `app.kubernetes.io/component: server` 选择 Pod，而上游的 Pod 没有这个标签，所以设置 `networkPolicy.allowExternal=false` 也不起作用。
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+使用时请注意：
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
-
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+- **默认仍然接受任何来源。** Elasticsearch 没有开启登录时，能连上 Kibana 的人就能读写全部数据，这时建议设置 `networkPolicy.allowExternal=false`：只接受同一命名空间里带标签 `<fullname>-client: "true"` 的 Pod。Ingress 控制器等其他命名空间的程序用 `networkPolicy.ingressNSMatchLabels` 放行。
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- 用 `podLabels` 设置过 `app.kubernetes.io/component` 的，值必须是 `server`，否则 NetworkPolicy 仍然不生效。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -516,6 +518,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/kiban
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 12.1.12
+
+不需要改动参数。升级时 Kibana 会重启一次。
+
+**以前设置的 `networkPolicy` 参数从这个版本开始生效。** 设置过 `networkPolicy.allowExternal=false` 或 `networkPolicy.allowExternalEgress=false` 的，升级前请确认需要的来源和目标都已放行。
 
 ### To 11.4.0
 

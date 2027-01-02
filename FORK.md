@@ -81,6 +81,7 @@ helm repo update
 | [harbor](bitnami/harbor) | 自带的 Redis、任务服务和 Trivy 默认只接受同一个 release 的 Harbor 访问，修复升级时卡住 |
 | [jaeger](bitnami/jaeger) | 查询界面默认只接受同一个 release 和带指定标签的 Pod 访问，修正它的 NetworkPolicy，停用自带 Cassandra 的默认账号并限制来源 |
 | [janusgraph](bitnami/janusgraph) | Gremlin 端口默认需要密码，并且只接受同一个 release 和带指定标签的 Pod 访问，停用自带 Cassandra 的默认账号并限制来源 |
+| [kibana](bitnami/kibana) | 修复 NetworkPolicy 因为标签不一致而不生效 |
 | [kong](bitnami/kong) | 管理接口默认只能在 Pod 内访问，停用自带 Cassandra 的默认账号并限制来源 |
 | [kube-arangodb](bitnami/kube-arangodb) | 补上 `ArangoPlatformService` 的 CRD 和权限，提醒设置数据库的 root 密码 |
 | [mastodon](bitnami/mastodon) | 更新时先停旧的 MinIO，避免卡住，自带的 Elasticsearch 默认限制访问来源并启用启动探针 |

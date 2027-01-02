@@ -1,5 +1,9 @@
 # Changelog
 
+## 12.1.12 (2027-01-02)
+
+* [bitnami/kibana] Add the label that the network policy uses to select the pods
+
 ## 12.1.10 (2025-08-21)
 
 * [bitnami/kibana] add revisionHistoryLimit for deployments ([#35298](https://github.com/bitnami/charts/pull/35298))

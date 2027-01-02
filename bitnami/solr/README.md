@@ -25,7 +25,7 @@ helm install my-release fivetime/solr \
 
 - **去掉三个密码公开的账号**：集群模式下，Solr 自带的工具会多建 `superadmin`、`index`、`search` 三个账号，密码就是用户名，能连上 Solr 的人都能登录，`superadmin` 还能改账号和配置。现在只建管理员账号，升级时也会删掉仍在使用公开密码的这三个账号。用 `auth.adminUsername` 改过管理员名字的，还会多一个 `admin`，也一样处理。
 - **从一开始就需要登录**：上游在首次安装时先启动 Solr，再启用登录，中间有几十秒谁都能访问。现在先写好登录配置，再启动 Solr。
-- **默认限制 ZooKeeper 的访问来源**：Solr 的登录配置（`/solr/security.json`）就存在自带的 ZooKeeper 里，能连上的人可以改掉它，绕过 Solr 的密码。上游默认接受任何来源，现在只接受同一个 release 的 Solr。
+- **默认限制 ZooKeeper 的访问来源**：Solr 的登录配置（`/solr/security.json`）就存在自带的 ZooKeeper 里，能连上的人可以改掉它，绕过 Solr 的密码。上游默认接受任何来源，现在只接受同一个 release 的 Solr 和它的指标组件。
 - **ZooKeeper 默认需要密码**：密码自动生成，保存在 Secret `<release>-zookeeper-solr-auth` 里，Solr 和指标采集会自动使用。上游只打开 `zookeeper.auth.client.enabled` 时，没有密码的客户端仍然能读写数据，所以还通过 `zookeeper.jvmFlags` 让 ZooKeeper 拒绝没有认证的连接。
 
 使用时请注意：
@@ -581,6 +581,12 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/solr
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 12.0.1
+
+不需要改动参数。修复启用 `metrics.enabled` 后，指标组件连不上 ZooKeeper、反复重启的问题。
+
+自己设置过 `zookeeper.networkPolicy.extraIngress` 的，需要时请加上指标组件（`app.kubernetes.io/component: metrics`）。
 
 ### To 12.0.0
 

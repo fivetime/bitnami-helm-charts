@@ -1,5 +1,9 @@
 # Changelog
 
+## 12.0.1 (2027-01-02)
+
+* [bitnami/solr] Accept the connections from the metrics exporter to ZooKeeper
+
 ## 12.0.0 (2027-01-02)
 
 * [bitnami/solr] Remove the default users with public passwords and enable the authentication before Solr starts

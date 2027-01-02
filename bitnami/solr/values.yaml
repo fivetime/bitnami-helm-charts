@@ -1224,6 +1224,10 @@ zookeeper:
               matchLabels:
                 app.kubernetes.io/instance: "{{ .Release.Name }}"
                 app.kubernetes.io/component: solr
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+                app.kubernetes.io/component: metrics
   ## @param zookeeper.replicaCount Number of ZooKeeper nodes
   ##
   replicaCount: 3

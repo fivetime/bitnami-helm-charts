@@ -1,5 +1,9 @@
 # Changelog
 
+## 11.0.0 (2027-01-02)
+
+* [bitnami/solr] Enable the authentication in ZooKeeper by default
+
 ## 10.0.0 (2027-01-02)
 
 * [bitnami/solr] Accept connections to ZooKeeper only from Solr by default

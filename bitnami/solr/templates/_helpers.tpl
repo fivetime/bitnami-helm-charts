@@ -177,3 +177,26 @@ solr: tls.enabled
     enable auto-generated certificates.
 {{- end -}}
 {{- end -}}
+
+{{/*
+Return true if Solr has to authenticate in the ZooKeeper subchart
+*/}}
+{{- define "solr.zookeeper.auth.enabled" -}}
+{{- if and .Values.cloudEnabled .Values.zookeeper.enabled .Values.zookeeper.auth.client.enabled (empty .Values.externalZookeeper.servers) -}}
+    {{- true -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Return the name of the secret with the ZooKeeper credentials
+*/}}
+{{- define "solr.zookeeper.auth.secretName" -}}
+{{- tpl .Values.zookeeper.auth.client.existingSecret . -}}
+{{- end -}}
+
+{{/*
+Return the Java options to authenticate in ZooKeeper
+*/}}
+{{- define "solr.zookeeper.auth.javaOpts" -}}
+-Djava.security.auth.login.config=/opt/bitnami/solr/zookeeper-auth/jaas.conf
+{{- end -}}

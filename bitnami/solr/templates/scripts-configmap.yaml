@@ -53,6 +53,9 @@ data:
         export SOLR_CLOUD_BOOTSTRAP=yes
     fi
     {{- end }}
+    {{- if (include "solr.zookeeper.auth.enabled" .) }}
+    export SOLR_OPTS="${SOLR_OPTS:-} {{ include "solr.zookeeper.auth.javaOpts" . }}"
+    {{- end }}
     # Use hostname instead of IP to register in ZooKeeper
     export SOLR_HOST="${MY_POD_NAME}.{{ printf "%s-headless" (include "common.names.fullname" .) | trunc 63 | trimSuffix "-" }}.{{ include "common.names.namespace" . }}.svc.{{ .Values.clusterDomain }}"
     /opt/bitnami/scripts/solr/entrypoint.sh /opt/bitnami/scripts/solr/run.sh

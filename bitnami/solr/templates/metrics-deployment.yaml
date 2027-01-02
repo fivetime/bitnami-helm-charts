@@ -144,6 +144,10 @@ spec:
           {{- if .Values.metrics.extraEnvVars }}
             {{- include "common.tplvalues.render" (dict "value" .Values.metrics.extraEnvVars "context" $) | nindent 12 }}
           {{- end }}
+          {{- if (include "solr.zookeeper.auth.enabled" .) }}
+            - name: ZK_CREDS_AND_ACLS
+              value: {{ include "solr.zookeeper.auth.javaOpts" . | quote }}
+          {{- end }}
           {{- if .Values.auth.enabled }}
             - name: JAVA_OPTS
               value: "-Dsolr.httpclient.builder.factory=org.apache.solr.client.solrj.impl.PreemptiveBasicAuthClientBuilderFactory -Dsolr.httpclient.config=/basicauth-properties/basicauth.properties"
@@ -203,6 +207,11 @@ spec:
               subPath: app-basicauth-properties-dir
               readOnly: true
             {{- end }}
+            {{- if (include "solr.zookeeper.auth.enabled" .) }}
+            - name: zookeeper-auth
+              mountPath: /opt/bitnami/solr/zookeeper-auth
+              readOnly: true
+            {{- end }}
             {{- if .Values.metrics.extraVolumeMounts }}
             {{- include "common.tplvalues.render" (dict "value" .Values.metrics.extraVolumeMounts "context" $) | nindent 12 }}
             {{- end }}
@@ -216,6 +225,14 @@ spec:
         - name: solr-pass-secret
           secret:
             secretName: {{ include "solr.secretName" . }}
+        {{- end }}
+        {{- if (include "solr.zookeeper.auth.enabled" .) }}
+        - name: zookeeper-auth
+          secret:
+            secretName: {{ include "solr.zookeeper.auth.secretName" . }}
+            items:
+              - key: jaas.conf
+                path: jaas.conf
         {{- end }}
         {{- if .Values.metrics.extraVolumes }}
         {{- include "common.tplvalues.render" (dict "value" .Values.metrics.extraVolumes "context" $) | nindent 8 }}

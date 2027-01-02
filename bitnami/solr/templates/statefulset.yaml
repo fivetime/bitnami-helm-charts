@@ -254,6 +254,11 @@ spec:
             {{- end }}
             - name: SOLR_ZK_HOSTS
               value: {{ include "solr.zookeeper.hosts" . | quote }}
+            {{- if (include "solr.zookeeper.auth.enabled" .) }}
+            # Used by the Solr command line tools. The setup script adds it to SOLR_OPTS for the server
+            - name: SOLR_ZK_CREDS_AND_ACLS
+              value: {{ include "solr.zookeeper.auth.javaOpts" . | quote }}
+            {{- end }}
             {{- if .Values.tls.enabled }}
             - name: SOLR_SSL_ENABLED
               value: "yes"
@@ -380,6 +385,11 @@ spec:
             - name: solr-tls-secret
               mountPath: /opt/bitnami/solr/secrets/tls
             {{- end }}
+            {{- if (include "solr.zookeeper.auth.enabled" .) }}
+            - name: zookeeper-auth
+              mountPath: /opt/bitnami/solr/zookeeper-auth
+              readOnly: true
+            {{- end }}
             - name: data
               mountPath: {{ .Values.persistence.mountPath }}
             {{- if .Values.persistence.subPath }}
@@ -409,6 +419,14 @@ spec:
         - name: solr-pass-secret
           secret:
             secretName: {{ include "solr.secretName" . }}
+        {{- end }}
+        {{- if (include "solr.zookeeper.auth.enabled" .) }}
+        - name: zookeeper-auth
+          secret:
+            secretName: {{ include "solr.zookeeper.auth.secretName" . }}
+            items:
+              - key: jaas.conf
+                path: jaas.conf
         {{- end }}
         {{- if and .Values.usePasswordFiles .Values.tls.enabled }}
         - name: solr-tls-secret

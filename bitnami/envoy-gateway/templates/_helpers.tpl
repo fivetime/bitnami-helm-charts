@@ -32,6 +32,13 @@ Return the proper Envoy image name
 {{- end -}}
 
 {{/*
+Return the name of the service. Envoy Gateway has this name hardcoded in the configuration of the proxies and in the certificates
+*/}}
+{{- define "envoy-gateway.serviceName" -}}
+envoy-gateway
+{{- end -}}
+
+{{/*
 Create the name of the service account to use (envoy-gateway)
 */}}
 {{- define "envoy-gateway.serviceAccountName" -}}

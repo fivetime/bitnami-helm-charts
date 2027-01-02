@@ -68,7 +68,7 @@ helm repo update
 | Chart | 改动 |
 | --- | --- |
 | [ejbca](bitnami/ejbca) | 默认打开启动探针，避免首次初始化被中断 |
-| [envoy-gateway](bitnami/envoy-gateway) | 修正控制器与证书任务写反的 ServiceAccount，补齐 `list` 权限 |
+| [envoy-gateway](bitnami/envoy-gateway) | 修正控制器与证书任务写反的 ServiceAccount，补齐 `list` 权限，服务名固定为 `envoy-gateway` |
 | [etcd](bitnami/etcd) | 改用自行维护的 etcd 镜像（etcd 本身和 `volumePermissions`） |
 | [kube-arangodb](bitnami/kube-arangodb) | 补上 `ArangoPlatformService` 的 CRD 和权限，提醒设置数据库的 root 密码 |
 | [matomo](bitnami/matomo) | 定时任务默认与 Matomo 排在同一节点 |

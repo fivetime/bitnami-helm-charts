@@ -21,13 +21,16 @@ helm install my-release fivetime/envoy-gateway \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/envoy-gateway) 2.0.5，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 2.1.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/envoy-gateway) 2.0.5，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 2.1.x 的升级说明外，其余内容都来自上游。
 
 - **修正 ServiceAccount**：上游把控制器和证书任务的账号名写反了，控制器用的是 `<fullname>-certgen`，`serviceAccount.*` 里的名字实际给了证书任务。现在各用各的。
 - **补齐权限**：给 `serviceaccounts`、`services`、`configmaps`、`horizontalpodautoscalers` 和 `poddisruptionbudgets` 加上 `list`，与 Envoy Gateway 1.5.0 的官方清单一致。缺少时控制器会反复报 `cannot list resource`。
+- **服务名固定为 `envoy-gateway`**：Envoy Gateway 把这个名字写死在代理的配置和证书里。上游按 release 命名，名字不同时代理连不上控制器，Gateway 无法使用。
+- **Wasm 缓存目录**：给 `/var/lib/eg` 挂了可写的临时目录。上游的根文件系统只读，启动时会报 `Failed to create Wasm cache directory`。
 
 使用时请注意：
 
+- 服务名和证书名都是固定的，所以同一个命名空间只能安装一个。
 - Gateway API 的 CRD 和 Envoy Gateway 自己的 CRD 都在 `crds/` 目录，Helm 只能整个安装或整个跳过。集群里已经有 Gateway API 时，用 `--skip-crds` 安装，再手工安装 `crds/gateway.envoyproxy.io_*.yaml`。
 - 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
@@ -551,13 +554,18 @@ Find more information about how to deal with common errors related to Bitnami's 
 
 ## Upgrading
 
-### To 2.1.0
+### To 2.1.1
 
-- **先删除已经完成的证书任务**：Job 创建后不能修改，不删除时升级会失败。已经生成的证书不受影响。
+- **每次升级 chart 前，都要先删除已经完成的证书任务**：Job 创建后不能修改，不删除时升级会失败。已经生成的证书不受影响。
 
   ```console
   kubectl delete job --namespace NAMESPACE --selector app.kubernetes.io/instance=my-release,app.kubernetes.io/component=certgen
   ```
+
+- 服务名从 `<fullname>` 变为 `envoy-gateway`。release 名就是 `envoy-gateway` 的不受影响；其他的，请把用到旧服务名的地方改掉。
+- 自己在 `/var/lib/eg` 挂过卷的，请先去掉，否则挂载路径会重复。
+
+### To 2.1.0
 
 - 控制器的账号名从 `<fullname>-certgen` 变为 `<fullname>`。自己给旧账号绑定过权限的，请改到新账号。
 - 设置过 `serviceAccount.name` 或 `certgen.serviceAccount.name` 的，请检查：它们以前的作用是反的。

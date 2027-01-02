@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1 (2027-01-02)
+
+* [bitnami/envoy-gateway] Always name the service envoy-gateway, and add a writable directory for the Wasm cache
+
 ## 2.1.0 (2027-01-02)
 
 * [bitnami/envoy-gateway] Fix the service accounts and add the missing list permissions

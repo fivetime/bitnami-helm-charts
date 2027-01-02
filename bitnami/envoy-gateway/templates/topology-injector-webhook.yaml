@@ -19,7 +19,7 @@ webhooks:
     sideEffects: None
     clientConfig:
       service:
-        name: {{ include "common.names.fullname" . }}
+        name: {{ include "envoy-gateway.serviceName" . }}
         namespace: {{ include "common.names.namespace" . | quote }}
         path: "/inject-pod-topology"
         port: 9443

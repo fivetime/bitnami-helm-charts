@@ -189,6 +189,8 @@ spec:
             - mountPath: /certs
               name: certs
               readOnly: true
+            - mountPath: /var/lib/eg
+              name: wasm-cache
               {{- if .Values.extraVolumeMounts }}
               {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumeMounts "context" $) | nindent 12 }}
               {{- end }}
@@ -204,6 +206,8 @@ spec:
             defaultMode: 420
             optional: true
             secretName: {{ include "envoy-gateway.certsSecret" . }}
+        - name: wasm-cache
+          emptyDir: {}
         {{- if .Values.extraVolumes }}
         {{- include "common.tplvalues.render" (dict "value" .Values.extraVolumes "context" $) | nindent 8 }}
         {{- end }}

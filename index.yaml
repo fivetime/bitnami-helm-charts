@@ -2894,6 +2894,46 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 9.1.1
+    created: "2027-01-02T00:10:53.179886586Z"
+    dependencies:
+    - condition: mariadb.enabled
+      name: mariadb
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - ejbca-database
+      version: 22.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: EJBCA is an enterprise class PKI Certificate Authority software,
+      built using Java (JEE) technology.
+    digest: e7f533359b7654b0595156227e81f3fe7492c3ab6cf6e4f39a4e9ada9795511b
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/ejbca/img/ejbca-stack-220x234.png
+    keywords:
+    - ejbca
+    - ca
+    - pki
+    - certificate
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: ejbca
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/ejbca
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/ejbca-19.1.0/ejbca-19.1.0.tgz
+    version: 19.1.0
+  - annotations:
+      images: |
+        - name: ejbca
+          image: docker.io/bitnami/ejbca:9.1.1-debian-12-r12
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 9.1.1
     created: "2026-02-05T02:55:25.032842161Z"
     dependencies:
     - condition: mariadb.enabled
@@ -3198,6 +3238,46 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/envoy-1.0.0/envoy-1.0.0.tgz
     version: 1.0.0
+  envoy-gateway:
+  - annotations:
+      images: |
+        - name: envoy
+          image: docker.io/bitnami/envoy:1.35.1-debian-12-r0
+        - name: envoy-gateway
+          image: docker.io/bitnami/envoy-gateway:1.5.0-debian-12-r1
+        - name: envoy-ratelimit
+          image: docker.io/bitnami/envoy-ratelimit:2025.8.15-debian-12-r0
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 1.5.0
+    created: "2027-01-02T00:10:53.422946379Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Envoy Gateway simplifies traffic management by extending Envoy Proxy's
+      features, offering Kubernetes Gateway API integration for secure, scalable,
+      and observable application routing
+    digest: e29f222da0aba39587fd509312239d1cbe720d735bbdc721fab017d2152a86b2
+    home: https://bitnami.com
+    icon: https://bitnami.com/assets/stacks/envoy-gateway/img/envoy-gateway-stack-220x234.png
+    keywords:
+    - envoy-gateway
+    - traffic
+    - gateway
+    - ingress
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: envoy-gateway
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/envoy-gateway
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/envoy-gateway-2.1.0/envoy-gateway-2.1.0.tgz
+    version: 2.1.0
   etcd:
   - annotations:
       images: |
@@ -5276,6 +5356,42 @@ entries:
       tanzuCategory: service
     apiVersion: v2
     appVersion: 1.3.0
+    created: "2027-01-02T00:10:53.632160037Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: kube-arangodb is a Kubernetes Operator that manages ArangoDB clusters,
+      ensuring automatic deployment, scaling, and healing of database instances.
+    digest: f775b52c8091f0b1785ae368f34b3f1fc6db3d47e2d210a50d6098645d1c4bf2
+    home: https://bitnami.com
+    icon: https://bitnami.com/assets/stacks/kube-arangodb/img/kube-arangodb-stack-220x234.png
+    keywords:
+    - kube-arangodb
+    - operator
+    - arangodb
+    - database
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: kube-arangodb
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/kube-arangodb
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/kube-arangodb-0.1.25/kube-arangodb-0.1.25.tgz
+    version: 0.1.25
+  - annotations:
+      images: |
+        - name: arangodb
+          image: docker.io/bitnami/arangodb:3.11.14-debian-12-r3
+        - name: kube-arangodb
+          image: docker.io/bitnami/kube-arangodb:1.3.0-debian-12-r4
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 1.3.0
     created: "2026-02-05T02:55:25.22778768Z"
     dependencies:
     - name: common
@@ -5863,6 +5979,50 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/mastodon-14.0.1/mastodon-14.0.1.tgz
     version: 14.0.1
   matomo:
+  - annotations:
+      images: |
+        - name: apache-exporter
+          image: docker.io/bitnami/apache-exporter:1.0.10-debian-12-r55
+        - name: matomo
+          image: docker.io/bitnami/matomo:5.3.2-debian-12-r12
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 5.3.2
+    created: "2027-01-02T00:10:53.814403551Z"
+    dependencies:
+    - condition: mariadb.enabled
+      name: mariadb
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 22.x.x
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Matomo, formerly known as Piwik, is a real time web analytics program.
+      It provides detailed reports on website visitors.
+    digest: 87914b3967ee34ca76a459867c61320acc748f62ae52115db68dfae4f6afca5e
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/matomo/img/matomo-stack-220x234.png
+    keywords:
+    - matomo
+    - analytics
+    - http
+    - web
+    - application
+    - php
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: matomo
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/matomo
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/matomo-11.1.0/matomo-11.1.0.tgz
+    version: 11.1.0
   - annotations:
       images: |
         - name: apache-exporter
@@ -8840,6 +9000,45 @@ entries:
       tanzuCategory: application
     apiVersion: v2
     appVersion: 2.8.0
+    created: "2027-01-02T00:10:54.020715408Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: PyTorch is a deep learning platform that accelerates the transition
+      from research prototyping to production deployment. Bitnami image includes Torchvision
+      for specific computer vision support.
+    digest: 4127b673869a65cf02b7fd43a57218c776444597ada91de9f97f09c6909ce749
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/pytorch/img/pytorch-stack-220x234.png
+    keywords:
+    - pytorch
+    - python
+    - machine
+    - learning
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: pytorch
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/pytorch
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/pytorch-5.1.0/pytorch-5.1.0.tgz
+    version: 5.1.0
+  - annotations:
+      images: |
+        - name: git
+          image: docker.io/bitnami/git:2.51.0-debian-12-r0
+        - name: os-shell
+          image: docker.io/bitnami/os-shell:12-debian-12-r50
+        - name: pytorch
+          image: docker.io/bitnami/pytorch:2.8.0-debian-12-r2
+      licenses: Apache-2.0
+      tanzuCategory: application
+    apiVersion: v2
+    appVersion: 2.8.0
     created: "2026-02-05T02:55:25.493869583Z"
     dependencies:
     - name: common
@@ -9660,6 +9859,39 @@ entries:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/sonarqube-8.1.18/sonarqube-8.1.18.tgz
     version: 8.1.18
   spark:
+  - annotations:
+      images: |
+        - name: spark
+          image: docker.io/bitnami/spark:4.0.0-debian-12-r20
+      licenses: Apache-2.0
+      tanzuCategory: service
+    apiVersion: v2
+    appVersion: 4.0.0
+    created: "2027-01-02T00:10:54.192750713Z"
+    dependencies:
+    - name: common
+      repository: oci://registry-1.docker.io/bitnamicharts
+      tags:
+      - bitnami-common
+      version: 2.x.x
+    description: Apache Spark is a high-performance engine for large-scale computing
+      tasks, such as data processing, machine learning and real-time data streaming.
+      It includes APIs for Java, Python, Scala and R.
+    digest: d40f051444934c837f8c48a358b0c87256f63ddadac63392752a4a004d7224c3
+    home: https://bitnami.com
+    icon: https://dyltqmyl993wv.cloudfront.net/assets/stacks/spark/img/spark-stack-220x234.png
+    keywords:
+    - apache
+    - spark
+    maintainers:
+    - name: Broadcom, Inc. All Rights Reserved.
+      url: https://github.com/bitnami/charts
+    name: spark
+    sources:
+    - https://github.com/bitnami/charts/tree/main/bitnami/spark
+    urls:
+    - https://github.com/fivetime/bitnami-helm-charts/releases/download/spark-11.0.0/spark-11.0.0.tgz
+    version: 11.0.0
   - annotations:
       images: |
         - name: spark
@@ -11309,4 +11541,4 @@ entries:
     urls:
     - https://github.com/fivetime/bitnami-helm-charts/releases/download/zookeeper-13.8.8/zookeeper-13.8.8.tgz
     version: 13.8.8
-generated: "2027-01-01T23:59:55.248666043Z"
+generated: "2027-01-02T00:10:54.192960586Z"

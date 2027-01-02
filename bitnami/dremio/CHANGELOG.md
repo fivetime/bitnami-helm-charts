@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.0.0 (2027-01-02)
+
+* [bitnami/dremio] Accept connections to ZooKeeper only from Dremio by default
+
 ## 3.1.0 (2025-10-22)
 
 * [bitnami/dremio] Make Dremio work with AWS S3 storage ([#36365](https://github.com/bitnami/charts/pull/36365))

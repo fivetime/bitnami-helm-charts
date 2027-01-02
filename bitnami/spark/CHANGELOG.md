@@ -1,5 +1,9 @@
 # Changelog
 
+## 11.0.1 (2027-01-02)
+
+* [bitnami/spark] Fix the spark-submit commands in the installation notes
+
 ## 11.0.0 (2027-01-02)
 
 * [bitnami/spark] Accept connections only from the same release and from labeled pods by default

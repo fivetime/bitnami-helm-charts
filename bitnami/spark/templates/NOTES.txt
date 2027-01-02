@@ -82,6 +82,7 @@ In order to replicate the container startup scripts execute this command:
     --labels="{{ include "common.names.fullname" . }}-master=true,{{ include "common.names.fullname" . }}-worker=true" \
     --image {{ template "spark.image" . }} \
     -- spark-submit --master spark://$SUBMIT_IP:$SUBMIT_PORT \
+    --conf spark.jars.ivy=/tmp/.ivy \
     --class org.apache.spark.examples.SparkPi \
     --deploy-mode cluster \
     $EXAMPLE_JAR 1000
@@ -94,12 +95,14 @@ In order to replicate the container startup scripts execute this command:
     --image {{ template "spark.image" . }} \
     -- spark-submit --master spark://$SUBMIT_IP:{{ .Values.service.ports.cluster }} \
     --deploy-mode cluster \
+    --conf spark.jars.ivy=/tmp/.ivy \
     --class org.apache.spark.examples.SparkPi \
     $EXAMPLE_JAR 1000
 
 {{- else }}
 
   kubectl exec -ti --namespace {{ include "common.names.namespace" . }} {{ printf "%s-worker-0" (include "common.names.fullname" .) }} -- spark-submit --master spark://{{ printf "%s-master-svc" (include "common.names.fullname" .) }}:{{ .Values.service.ports.cluster }} \
+    --conf spark.jars.ivy=/tmp/.ivy \
     --class org.apache.spark.examples.SparkPi \
     $EXAMPLE_JAR 5
 

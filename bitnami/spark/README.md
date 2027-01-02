@@ -19,7 +19,7 @@ helm install my-release fivetime/spark \
 
 ## 本 fork 的改动
 
-本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/spark) 10.0.4，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 11.0.0 的升级说明外，其余内容都来自上游。
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/spark) 10.0.4，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 11.0.x 的升级说明外，其余内容都来自上游。
 
 - **默认限制访问来源**：Spark 默认没有认证，能连上 master 的人就能在 worker 上运行任意代码，而上游默认接受任何来源。现在 `master.networkPolicy.allowExternal` 和 `worker.networkPolicy.allowExternal` 默认为 `false`，只接受同一个 release 的 Pod，以及同一命名空间里带下面标签的 Pod：
 
@@ -28,8 +28,11 @@ helm install my-release fivetime/spark \
 <fullname>-worker: "true"   # 连接 worker 和 executor
 ```
 
+- **修正安装提示里的提交命令**：加上 `--conf spark.jars.ivy=/tmp/.ivy`。镜像里的用户没有主目录，不加时 `spark-submit` 会报 `basedir must be absolute: ?/.ivy2.5.2/local`。
+
 使用时请注意：
 
+- 在容器里自己写提交命令时，也要加上 `--conf spark.jars.ivy=/tmp/.ivy`。默认规格（`resourcesPreset`）很小，任务跑得很慢，实际使用请设置 `master.resources` 和 `worker.resources`。
 - **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
 - 从其他命名空间访问时，用 `*.networkPolicy.ingressNSMatchLabels` 放行；Ingress 控制器也属于这种情况。从集群外面访问时，用 `*.networkPolicy.extraIngress` 按地址放行。
 - 没有改为默认打开 `security.rpc.authenticationEnabled`，因为打开后不能再向集群提交任务，见 [SPARK-25078](https://issues.apache.org/jira/browse/SPARK-25078)。
@@ -530,6 +533,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/spark
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 11.0.1
+
+不需要改动任何参数。
 
 ### To 11.0.0
 

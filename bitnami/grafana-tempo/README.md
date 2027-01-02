@@ -11,25 +11,35 @@ Trademarks: This software listing is packaged by Bitnami. The respective tradema
 ## TL;DR
 
 ```console
-helm install my-release oci://registry-1.docker.io/bitnamicharts/grafana-tempo
+helm repo add fivetime https://fivetime.github.io/bitnami-helm-charts
+helm install my-release fivetime/grafana-tempo \
+  --set global.security.allowInsecureImages=true \
+  --set tempo.image.repository=bitnamilegacy/grafana-tempo \
+  --set queryFrontend.query.image.repository=bitnamilegacy/grafana-tempo-query \
+  --set vulture.image.repository=bitnamilegacy/grafana-tempo-vulture \
+  --set volumePermissions.image.repository=bitnamilegacy/os-shell \
+  --set memcached.image.repository=bitnamilegacy/memcached
 ```
 
-## Why use Bitnami Secure Images?
+## 本 fork 的改动
 
-Those are hardened, minimal CVE images built and maintained by Bitnami. Bitnami Secure Images are based on the cloud-optimized, security-hardened enterprise [OS Photon Linux](https://vmware.github.io/photon/). Why choose BSI images?
+本 chart 基于 [bitnami/charts](https://github.com/bitnami/charts/tree/main/bitnami/grafana-tempo) 5.0.1，改了下面的内容，并去掉了 Bitnami 镜像的订阅提示。除本节、"TL;DR" 和 6.0.0 的升级说明外，其余内容都来自上游。
 
-- Hardened secure images of popular open source software with Near-Zero Vulnerabilities
-- Vulnerability Triage & Prioritization with VEX Statements, KEV and EPSS Scores
-- Compliance focus with FIPS, STIG, and air-gap options, including secure bill of materials (SBOM)
-- Software supply chain provenance attestation through in-toto
-- First class support for the internet’s favorite Helm charts
+- **默认限制查询接口、内部端口和缓存的访问来源**：Tempo 没有登录功能，能连上的人可以查看全部链路数据，还能读写缓存、访问各组件的内部接口。上游默认接受任何来源，现在只接受同一个 release 的 Pod，以及同一命名空间里带指定标签的 Pod。查询接口（query-frontend）的标签是：
 
-Each image comes with valuable security metadata. You can view the metadata in [our public catalog here](https://app-catalog.vmware.com/bitnami/apps). Note: Some data is only available with [commercial subscriptions to BSI](https://bitnami.com/).
+```yaml
+<fullname>-query-frontend-query-frontend: "true"
+```
 
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%201.png?raw=true "Application details")
-![Alt text](https://github.com/bitnami/containers/blob/main/BSI%20UI%202.png?raw=true "Packaging report")
+- **写入端口没有限制**：distributor 接收链路数据的端口仍然接受任何来源，这样应用才能上报数据。不需要时把 `distributor.networkPolicy.allowExternal` 设为 `false`。
 
-If you are looking for our previous generation of images based on Debian Linux, please see the [Bitnami Legacy registry](https://hub.docker.com/u/bitnamilegacy).
+使用时请注意：
+
+- **集群的网络插件必须支持 NetworkPolicy**，否则没有任何限制。
+- **Grafana 在其他命名空间时，需要用 `queryFrontend.networkPolicy.ingressNSMatchLabels` 放行。** Prometheus 在其他命名空间时，要给每个被采集的组件都设置 `ingressNSMatchLabels`。从集群外面访问时，用 `extraIngress` 按地址放行。
+- 自己设置 `memcached.networkPolicy.extraIngress` 时，会替换掉默认的规则，请把 `values.yaml` 里的默认规则一起写上，否则 Tempo 连不上缓存。
+- **访问限制只能挡住其他命名空间和没有标签的程序**：能在同一个命名空间里创建 Pod 的人，可以给 Pod 打上标签，也可以挂载这个命名空间里的密钥。不信任的程序请放到其他命名空间。
+- 默认的 `docker.io/bitnami` 镜像已从 Docker Hub 下架，需要改用其他镜像，例如 `bitnamilegacy`（不再更新），并设置 `global.security.allowInsecureImages=true`，见 "TL;DR"。
 
 ## Introduction
 
@@ -345,7 +355,7 @@ The [Bitnami grafana-tempo](https://github.com/bitnami/containers/tree/main/bitn
 | `compactor.service.annotations`                   | Additional custom annotations for Compactor service                                                                     | `{}`        |
 | `compactor.service.extraPorts`                    | Extra ports to expose in the Compactor service                                                                          | `[]`        |
 | `compactor.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                     | `true`      |
-| `compactor.networkPolicy.allowExternal`           | Don't require server label for connections                                                                              | `true`      |
+| `compactor.networkPolicy.allowExternal`           | Don't require server label for connections                                                                              | `false`     |
 | `compactor.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                         | `true`      |
 | `compactor.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `compactor.networkPolicy.allowExternal` is true.     | `true`      |
 | `compactor.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                            | `[]`        |
@@ -447,7 +457,8 @@ The [Bitnami grafana-tempo](https://github.com/bitnami/containers/tree/main/bitn
 | `distributor.service.annotations`                   | Additional custom annotations for Distributor service                                                                     | `{}`        |
 | `distributor.service.extraPorts`                    | Extra ports to expose in the Distributor service                                                                          | `[]`        |
 | `distributor.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                       | `true`      |
-| `distributor.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                | `true`      |
+| `distributor.networkPolicy.allowExternal`           | Don't require server label for connections to the ports that receive the traces                                           | `true`      |
+| `distributor.networkPolicy.allowExternalInternal`   | Don't require server label for connections to the HTTP API, gossip and gRPC ports                                         | `false`     |
 | `distributor.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                           | `true`      |
 | `distributor.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `distributor.networkPolicy.allowExternal` is true.     | `true`      |
 | `distributor.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                              | `[]`        |
@@ -562,7 +573,7 @@ The [Bitnami grafana-tempo](https://github.com/bitnami/containers/tree/main/bitn
 | `metricsGenerator.service.annotations`                   | Additional custom annotations for metricsGenerator service                                                                     | `{}`        |
 | `metricsGenerator.service.extraPorts`                    | Extra ports to expose in the metricsGenerator service                                                                          | `[]`        |
 | `metricsGenerator.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                            | `true`      |
-| `metricsGenerator.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                     | `true`      |
+| `metricsGenerator.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                     | `false`     |
 | `metricsGenerator.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `metricsGenerator.networkPolicy.allowExternal` is true.     | `true`      |
 | `metricsGenerator.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                                | `true`      |
 | `metricsGenerator.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                   | `[]`        |
@@ -677,7 +688,7 @@ The [Bitnami grafana-tempo](https://github.com/bitnami/containers/tree/main/bitn
 | `ingester.service.annotations`                   | Additional custom annotations for Ingester service                                                                     | `{}`        |
 | `ingester.service.extraPorts`                    | Extra ports to expose in the Ingester service                                                                          | `[]`        |
 | `ingester.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                    | `true`      |
-| `ingester.networkPolicy.allowExternal`           | Don't require server label for connections                                                                             | `true`      |
+| `ingester.networkPolicy.allowExternal`           | Don't require server label for connections                                                                             | `false`     |
 | `ingester.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                        | `true`      |
 | `ingester.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `ingester.networkPolicy.allowExternal` is true.     | `true`      |
 | `ingester.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                           | `[]`        |
@@ -779,7 +790,7 @@ The [Bitnami grafana-tempo](https://github.com/bitnami/containers/tree/main/bitn
 | `querier.service.annotations`                   | Additional custom annotations for Querier service                                                                     | `{}`        |
 | `querier.service.extraPorts`                    | Extra ports to expose in the Querier service                                                                          | `[]`        |
 | `querier.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                   | `true`      |
-| `querier.networkPolicy.allowExternal`           | Don't require server label for connections                                                                            | `true`      |
+| `querier.networkPolicy.allowExternal`           | Don't require server label for connections                                                                            | `false`     |
 | `querier.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                       | `true`      |
 | `querier.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `querier.networkPolicy.allowExternal` is true.     | `true`      |
 | `querier.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                          | `[]`        |
@@ -933,7 +944,7 @@ The [Bitnami grafana-tempo](https://github.com/bitnami/containers/tree/main/bitn
 | `queryFrontend.service.extraPorts`                    | Extra ports to expose in the queryFrontend service                                                                          | `[]`        |
 | `queryFrontend.service.headless.annotations`          | Annotations for the headless service.                                                                                       | `{}`        |
 | `queryFrontend.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                         | `true`      |
-| `queryFrontend.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                  | `true`      |
+| `queryFrontend.networkPolicy.allowExternal`           | Don't require server label for connections                                                                                  | `false`     |
 | `queryFrontend.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                             | `true`      |
 | `queryFrontend.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `queryFrontend.networkPolicy.allowExternal` is true.     | `true`      |
 | `queryFrontend.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                                | `[]`        |
@@ -1040,7 +1051,7 @@ The [Bitnami grafana-tempo](https://github.com/bitnami/containers/tree/main/bitn
 | `vulture.service.annotations`                   | Additional custom annotations for Vulture service                                                                     | `{}`        |
 | `vulture.service.extraPorts`                    | Extra ports to expose in the Vulture service                                                                          | `[]`        |
 | `vulture.networkPolicy.enabled`                 | Specifies whether a NetworkPolicy should be created                                                                   | `true`      |
-| `vulture.networkPolicy.allowExternal`           | Don't require server label for connections                                                                            | `true`      |
+| `vulture.networkPolicy.allowExternal`           | Don't require server label for connections                                                                            | `false`     |
 | `vulture.networkPolicy.allowExternalEgress`     | Allow the pod to access any range of port and all destinations.                                                       | `true`      |
 | `vulture.networkPolicy.addExternalClientAccess` | Allow access from pods with client label set to "true". Ignored if `vulture.networkPolicy.allowExternal` is true.     | `true`      |
 | `vulture.networkPolicy.extraIngress`            | Add extra ingress rules to the NetworkPolicy                                                                          | `[]`        |
@@ -1098,15 +1109,17 @@ The [Bitnami grafana-tempo](https://github.com/bitnami/containers/tree/main/bitn
 
 ### Memcached Sub-chart Parameters
 
-| Name                                | Description                                                                                                                                                                                                | Value   |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `memcached.enabled`                 | Deploy memcached sub-chart                                                                                                                                                                                 | `true`  |
-| `memcached.auth.enabled`            | Enable Memcached authentication                                                                                                                                                                            | `false` |
-| `memcached.auth.username`           | Memcached admin user                                                                                                                                                                                       | `""`    |
-| `memcached.auth.password`           | Memcached admin password                                                                                                                                                                                   | `""`    |
-| `memcached.service.ports.memcached` | Memcached service port                                                                                                                                                                                     | `11211` |
-| `memcached.resourcesPreset`         | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`  |
-| `memcached.resources`               | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`    |
+| Name                                    | Description                                                                                                                                                                                                | Value   |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `memcached.enabled`                     | Deploy memcached sub-chart                                                                                                                                                                                 | `true`  |
+| `memcached.auth.enabled`                | Enable Memcached authentication                                                                                                                                                                            | `false` |
+| `memcached.auth.username`               | Memcached admin user                                                                                                                                                                                       | `""`    |
+| `memcached.auth.password`               | Memcached admin password                                                                                                                                                                                   | `""`    |
+| `memcached.service.ports.memcached`     | Memcached service port                                                                                                                                                                                     | `11211` |
+| `memcached.networkPolicy.allowExternal` | Accept connections to Memcached from everywhere                                                                                                                                                            | `false` |
+| `memcached.networkPolicy.extraIngress`  | Ingress rules of Memcached. Keep the default one when adding others                                                                                                                                        | `[]`    |
+| `memcached.resourcesPreset`             | Set container resources according to one common preset (allowed values: none, nano, small, medium, large, xlarge, 2xlarge). This is ignored if resources is set (resources is recommended for production). | `nano`  |
+| `memcached.resources`                   | Set container requests and limits for different resources like CPU or memory (essential for production workloads)                                                                                          | `{}`    |
 
 Specify each parameter using the `--set key=value[,key=value]` argument to `helm install`. For example,
 
@@ -1134,6 +1147,10 @@ helm install my-release -f values.yaml oci://REGISTRY_NAME/REPOSITORY_NAME/grafa
 Find more information about how to deal with common errors related to Bitnami's Helm charts in [this troubleshooting guide](https://docs.bitnami.com/general/how-to/troubleshoot-helm-chart-issues).
 
 ## Upgrading
+
+### To 6.0.0
+
+**从 release 以外连接查询接口、内部端口和缓存的客户端会被拦下，包括 Grafana 和 Prometheus。** 升级前请给它们加上标签，或者按[本 fork 的改动](#本-fork-的改动)里的说明放行。上报链路数据的应用不受影响。需要保持原样的，把各组件的 `networkPolicy.allowExternal` 和 `distributor.networkPolicy.allowExternalInternal` 设为 `true`。
 
 ### To 5.0.0
 

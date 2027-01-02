@@ -98,7 +98,31 @@ spec:
         - port: {{ .Values.tempo.containerPorts.web }}
         - port: {{ .Values.tempo.containerPorts.gossipRing }}
         - port: {{ .Values.tempo.containerPorts.grpc }}
-        {{/* The following ports are hardcoded in grafana-tempo */}}
+      {{- if not .Values.distributor.networkPolicy.allowExternalInternal }}
+      from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 14 }}
+        {{- if .Values.distributor.networkPolicy.addExternalClientAccess }}
+        - podSelector:
+            matchLabels:
+              {{ template "grafana-tempo.distributor.fullname" . }}-distributor: "true"
+        {{- end }}
+        {{- if .Values.distributor.networkPolicy.ingressPodMatchLabels }}
+        - podSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.distributor.networkPolicy.ingressPodMatchLabels "context" $ ) | nindent 14 }}
+        {{- end }}
+        {{- if .Values.distributor.networkPolicy.ingressNSMatchLabels }}
+        - namespaceSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.distributor.networkPolicy.ingressNSMatchLabels "context" $ ) | nindent 14 }}
+          {{- if .Values.distributor.networkPolicy.ingressNSPodMatchLabels }}
+          podSelector:
+            matchLabels: {{- include "common.tplvalues.render" (dict "value" .Values.distributor.networkPolicy.ingressNSPodMatchLabels "context" $ ) | nindent 14 }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{/* The following ports are hardcoded in grafana-tempo */}}
+    {{- if or .Values.tempo.traces.jaeger.thriftCompact .Values.tempo.traces.jaeger.thriftBinary .Values.tempo.traces.jaeger.thriftHttp .Values.tempo.traces.jaeger.grpc .Values.tempo.traces.zipkin .Values.tempo.traces.otlp.http .Values.tempo.traces.otlp.grpc .Values.tempo.traces.opencensus }}
+    - ports:
         {{- if .Values.tempo.traces.jaeger.thriftCompact }}
         - port: 6831
           protocol: UDP
@@ -127,6 +151,8 @@ spec:
         {{- end }}
       {{- if not .Values.distributor.networkPolicy.allowExternal }}
       from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 14 }}
         {{- if .Values.distributor.networkPolicy.addExternalClientAccess }}
         - podSelector:
             matchLabels:
@@ -145,6 +171,7 @@ spec:
           {{- end }}
         {{- end }}
       {{- end }}
+    {{- end }}
     {{- if .Values.distributor.networkPolicy.extraIngress }}
     {{- include "common.tplvalues.render" ( dict "value" .Values.distributor.networkPolicy.extraIngress "context" $ ) | nindent 4 }}
     {{- end }}

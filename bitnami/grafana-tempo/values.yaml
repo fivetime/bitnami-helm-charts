@@ -592,7 +592,7 @@ compactor:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param compactor.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -960,13 +960,16 @@ distributor:
     ## @param distributor.networkPolicy.enabled Specifies whether a NetworkPolicy should be created
     ##
     enabled: true
-    ## @param distributor.networkPolicy.allowExternal Don't require server label for connections
+    ## @param distributor.networkPolicy.allowExternal Don't require server label for connections to the ports that receive the traces
     ## The Policy model to apply. When set to false, only pods with the correct
     ## server label will have network access to the ports server is listening
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
     allowExternal: true
+    ## @param distributor.networkPolicy.allowExternalInternal Don't require server label for connections to the HTTP API, gossip and gRPC ports
+    ##
+    allowExternalInternal: false
     ## @param distributor.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -1379,7 +1382,7 @@ metricsGenerator:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param metricsGenerator.networkPolicy.addExternalClientAccess Allow access from pods with client label set to "true". Ignored if `metricsGenerator.networkPolicy.allowExternal` is true.
     ##
     addExternalClientAccess: true
@@ -1795,7 +1798,7 @@ ingester:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param ingester.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -2169,7 +2172,7 @@ querier:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param querier.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -2719,7 +2722,7 @@ queryFrontend:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param queryFrontend.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -3123,7 +3126,7 @@ vulture:
     ## on. When true, server will accept connections from any source
     ## (with the correct destination port).
     ##
-    allowExternal: true
+    allowExternal: false
     ## @param vulture.networkPolicy.allowExternalEgress Allow the pod to access any range of port and all destinations.
     ##
     allowExternalEgress: true
@@ -3330,6 +3333,21 @@ memcached:
     password: ""
   ## @param memcached.service.ports.memcached Memcached service port
   ##
+  ## Memcached Network Policy parameters
+  ## Memcached keeps the traces that were queried and has no authentication by default, so only Grafana Tempo has access
+  ## @param memcached.networkPolicy.allowExternal Accept connections to Memcached from everywhere
+  ## @param memcached.networkPolicy.extraIngress [array] Ingress rules of Memcached. Keep the default one when adding others
+  ##
+  networkPolicy:
+    allowExternal: false
+    extraIngress:
+      - ports:
+          - port: 11211
+        from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/instance: "{{ .Release.Name }}"
+                app.kubernetes.io/part-of: grafana-tempo
   service:
     ports:
       memcached: 11211

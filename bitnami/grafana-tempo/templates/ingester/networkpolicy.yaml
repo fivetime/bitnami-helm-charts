@@ -100,6 +100,8 @@ spec:
         - port: {{ .Values.tempo.containerPorts.grpc }}
       {{- if not .Values.ingester.networkPolicy.allowExternal }}
       from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 14 }}
         {{- if .Values.ingester.networkPolicy.addExternalClientAccess }}
         - podSelector:
             matchLabels:

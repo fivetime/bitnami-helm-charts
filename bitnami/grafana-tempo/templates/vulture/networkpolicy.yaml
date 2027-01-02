@@ -98,6 +98,8 @@ spec:
         - port: {{ .Values.vulture.containerPorts.http }}
       {{- if not .Values.vulture.networkPolicy.allowExternal }}
       from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 14 }}
         {{- if .Values.vulture.networkPolicy.addExternalClientAccess }}
         - podSelector:
             matchLabels:

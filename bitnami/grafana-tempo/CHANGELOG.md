@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.0.0 (2027-01-02)
+
+* [bitnami/grafana-tempo] Restrict the access to the queries, the internal ports and the cache by default
+
 ## 5.0.0 (2025-08-28)
 
 * [bitnami/grafana-tempo] Adapt chart to changes included in the latest grafana-tempo-query images ([#36205](https://github.com/bitnami/charts/pull/36205))
